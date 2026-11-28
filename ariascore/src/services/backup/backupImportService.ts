@@ -2,10 +2,12 @@ import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import { unzip } from "react-native-zip-archive";
 
+import { validateAnnotationRecords } from "../annotations/annotationBackup";
 import { BackupError } from "./backup.errors";
 import {
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
+  LEGACY_BACKUP_FORMAT_VERSION,
   type AriaScoreBackupManifest,
   type AriaScoreLibraryBackup,
   type PortableBackupScore,
@@ -74,7 +76,7 @@ export class BackupImportService {
   public async restoreBackup(
     archiveUri: string,
     options: RestoreBackupOptions
-  ): Promise<RestoreBackupResult> {
+  ): Promise<RestoreBackupResult | null> {
     const cacheDirectory = requireCacheDirectory();
 
     const operationId =
@@ -86,6 +88,9 @@ export class BackupImportService {
       cacheDirectory,
       `ariascore-restore-${operationId}`
     );
+
+    const stagedFiles: RestoredScoreFile[] = [];
+    let libraryRestoreStarted = false;
 
     try {
       await ensureDirectory(
@@ -128,65 +133,81 @@ export class BackupImportService {
           libraryUri
         );
 
-      this.validateLibrary(library);
+      this.validateLibrary(library, manifest.formatVersion);
+      const warnings: RestoreBackupWarning[] = [];
 
-      const restoredFiles =
-        await this.restoreScoreFiles(
-            library.scores,
-            extractionDirectoryUri,
-            manifest
-        );
+      if (manifest.formatVersion === LEGACY_BACKUP_FORMAT_VERSION) {
+        if (!options.confirmLegacyRestore) {
+          throw new BackupError("This version 2 backup does not contain annotations. Confirm before replacing the current library.");
+        }
+        if (!await options.confirmLegacyRestore()) return null;
+        warnings.push({
+          reason: "legacy-annotations-unavailable",
+          message: "This version 2 backup contained no annotation data. Previous annotations were replaced.",
+        });
+      }
 
-      if (
-        options.mode === "replace" &&
-        restoredFiles.warnings.length > 0
-      ) {
-        await this.deleteRestoredFiles(
-                restoredFiles.files
-        );
+      for (const musicId of manifest.orphanedAnnotationMusicIds ?? []) {
+        warnings.push({
+          reason: "orphaned-annotations-omitted",
+          musicId,
+          message: `The backup omitted annotations for score ${musicId} because the source library did not contain that score.`,
+        });
+      }
 
+      const pdfWarnings = await this.restoreScoreFiles(
+        library.scores,
+        extractionDirectoryUri,
+        manifest,
+        stagedFiles
+      );
+
+      if (pdfWarnings.length > 0) {
+        const unavailableIds = new Set(pdfWarnings.map((warning) => warning.musicId));
+        const skippedAnnotations = library.annotations.filter(
+          (record) => unavailableIds.has(record.musicId)
+        ).length;
+        const annotationMessage = skippedAnnotations > 0
+          ? ` Annotation records for ${skippedAnnotations} score(s) could not be restored.`
+          : "";
         throw new BackupError(
-            "One or more score files could not be restored. " +
-            "Your existing library was not changed."
+          `${pdfWarnings[0].message}${annotationMessage} Your existing library was not changed.`
         );
       }
 
-      try {
-            const restoreResult =
-                await this.repository.restoreLibrary({
-                    library,
-                    restoredFiles,
-                    mode: options.mode,
-                });
+      libraryRestoreStarted = true;
+      const result = await this.repository.restoreLibrary({
+        library,
+        restoredFiles: { files: stagedFiles, warnings },
+        mode: options.mode,
+      });
 
-            await this.deleteReplacedManagedFiles(
-                restoreResult.replacedFileUris,
-                new Set(
-                    restoredFiles.files.map(
-                    (file) => file.localUri
-                    )
-                )
-            );
+      await this.deleteReplacedManagedFiles(
+        result.replacedFileUris,
+        new Set(stagedFiles.map((file) => file.localUri))
+      );
 
-            return restoreResult;
-        } catch (error) {
-        /*
-        * The PDFs were copied before the SQLite transaction.
-        * Remove them if the database restore fails.
-        */
-        await this.deleteRestoredFiles(
-            restoredFiles.files
-        );
-
-        throw error;
-      }
+      return result;
     } catch (error) {
+      // If a native transaction reports an ambiguous failure, keep every PDF
+      // the current library references. Preserve staged files if that check fails.
+      if (!libraryRestoreStarted) {
+        await this.deleteRestoredFiles(stagedFiles);
+      } else {
+        await this.repository.getCurrentMusicUris().then(
+          (uris) => {
+            const referenced = new Set(uris);
+            return this.deleteRestoredFiles(stagedFiles.filter((file) => !referenced.has(file.localUri)));
+          },
+          (cleanupError) => console.warn("[Backup] Staged PDFs were retained:", cleanupError)
+        );
+      }
       if (error instanceof BackupError) {
         throw error;
       }
 
       throw new BackupError(
-        "AriaScore could not restore the selected backup.",
+        error instanceof Error ? error.message : "AriaScore could not restore the selected backup.",
         error
       );
     } finally {
@@ -238,15 +259,15 @@ export class BackupImportService {
   private validateManifest(
     manifest: AriaScoreBackupManifest
   ): void {
-    if (manifest.format !== BACKUP_FORMAT) {
+    if (manifest?.format !== BACKUP_FORMAT) {
       throw new BackupError(
         "The selected archive is not an AriaScore backup."
       );
     }
 
     if (
-      manifest.formatVersion !==
-      BACKUP_FORMAT_VERSION
+      manifest.formatVersion !== BACKUP_FORMAT_VERSION &&
+      manifest.formatVersion !== LEGACY_BACKUP_FORMAT_VERSION
     ) {
       throw new BackupError(
         "This backup uses an incompatible AriaScore backup format."
@@ -254,8 +275,12 @@ export class BackupImportService {
     }
 
     if (
-      !manifest.contents?.libraryFile ||
-      !manifest.contents?.scoresDirectory
+      manifest.contents?.libraryFile !== "library.json" ||
+      manifest.contents?.scoresDirectory !== "scores" ||
+      typeof manifest.complete !== "boolean" ||
+      (manifest.orphanedAnnotationMusicIds !== undefined &&
+        (!Array.isArray(manifest.orphanedAnnotationMusicIds) ||
+          !manifest.orphanedAnnotationMusicIds.every((id) => Number.isSafeInteger(id) && id > 0)))
     ) {
       throw new BackupError(
         "The backup manifest does not describe its contents correctly."
@@ -264,7 +289,8 @@ export class BackupImportService {
   }
 
   private validateLibrary(
-    library: AriaScoreLibraryBackup
+    library: AriaScoreLibraryBackup,
+    version: AriaScoreBackupManifest["formatVersion"]
   ): void {
     const requiredCollections: Array<
       keyof AriaScoreLibraryBackup
@@ -282,24 +308,49 @@ export class BackupImportService {
     ];
 
     for (const key of requiredCollections) {
-      if (!Array.isArray(library[key])) {
+      if (!Array.isArray(library?.[key])) {
         throw new BackupError(
           `The backup contains an invalid ${key} collection.`
         );
       }
     }
 
+    const musicIds = new Set<number>();
+    const pdfNames = new Set<string>();
+    for (const score of library.scores) {
+      if (!score || !Number.isSafeInteger(score.id) || score.id <= 0 || musicIds.has(score.id) ||
+          typeof score.title !== "string" || typeof score.fileIncluded !== "boolean" ||
+          (score.fileIncluded && (
+            typeof score.storedFileName !== "string" ||
+            !/^[a-z0-9_-]+\.pdf$/i.test(score.storedFileName) ||
+            pdfNames.has(score.storedFileName.toLowerCase())
+          ))) {
+        throw new BackupError("The backup contains an invalid or duplicated score record.");
+      }
+      musicIds.add(score.id);
+      if (score.fileIncluded && score.storedFileName) {
+        pdfNames.add(score.storedFileName.toLowerCase());
+      }
+
+      if (version === LEGACY_BACKUP_FORMAT_VERSION) {
+        score.isFavourite = score.isFavourite === true;
+      } else if (typeof score.isFavourite !== "boolean") {
+        throw new BackupError(`Score ${score.id} has invalid favourite status.`);
+      }
+    }
+
+    library.annotations = version === LEGACY_BACKUP_FORMAT_VERSION
+      ? []
+      : validateAnnotationRecords(library.annotations);
     this.validateRelations(library);
   }
 
   private async restoreScoreFiles(
     scores: PortableBackupScore[],
     extractionDirectoryUri: string,
-    manifest: AriaScoreBackupManifest
-  ): Promise<{
-    files: RestoredScoreFile[];
-    warnings: RestoreBackupWarning[];
-  }> {
+    manifest: AriaScoreBackupManifest,
+    files: RestoredScoreFile[]
+  ): Promise<RestoreBackupWarning[]> {
     if (!FileSystem.documentDirectory) {
       throw new BackupError(
         "Application document storage is unavailable."
@@ -322,7 +373,6 @@ export class BackupImportService {
         manifest.contents.scoresDirectory
       );
 
-    const files: RestoredScoreFile[] = [];
     const warnings: RestoreBackupWarning[] =
       [];
 
@@ -351,7 +401,7 @@ export class BackupImportService {
           sourceUri
         );
 
-      if (!sourceInfo.exists) {
+      if (!sourceInfo.exists || sourceInfo.isDirectory || sourceInfo.size === 0) {
         warnings.push({
           reason:
             "pdf-missing-from-archive",
@@ -377,6 +427,7 @@ export class BackupImportService {
         destinationFileName
       );
 
+      files.push({ musicId: score.id, localUri: destinationUri });
       try {
         await FileSystem.copyAsync({
           from: sourceUri,
@@ -388,16 +439,12 @@ export class BackupImportService {
             destinationUri
           );
 
-        if (!copiedInfo.exists) {
+        if (!copiedInfo.exists || copiedInfo.isDirectory || copiedInfo.size !== sourceInfo.size) {
           throw new Error(
             "The copied file could not be verified."
           );
         }
 
-        files.push({
-          musicId: score.id,
-          localUri: destinationUri,
-        });
       } catch (error) {
         warnings.push({
           reason: "pdf-copy-failed",
@@ -410,10 +457,7 @@ export class BackupImportService {
       }
     }
 
-    return {
-      files,
-      warnings,
-    };
+    return warnings;
   }
 
   private async deleteRestoredFiles(

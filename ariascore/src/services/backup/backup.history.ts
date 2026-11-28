@@ -21,6 +21,7 @@ export async function getLastBackupSummary():
       JSON.parse(value) as BackupSummary;
 
     if (
+      !parsed ||
       typeof parsed.createdAt !== "string" ||
       typeof parsed.scoreCount !== "number" ||
       typeof parsed.setlistCount !== "number" ||
@@ -30,6 +31,17 @@ export async function getLastBackupSummary():
       return null;
     }
 
+    // Older summaries have no coverage counts. Keep their original display.
+    const coverageCounts = [
+      parsed.annotatedScoreCount, parsed.annotationCount, parsed.favouriteScoreCount,
+    ];
+    if (!coverageCounts.every((count) =>
+      typeof count === "number" && Number.isSafeInteger(count) && count >= 0
+    )) {
+      delete parsed.annotatedScoreCount;
+      delete parsed.annotationCount;
+      delete parsed.favouriteScoreCount;
+    }
     return parsed;
   } catch (error) {
     console.warn(

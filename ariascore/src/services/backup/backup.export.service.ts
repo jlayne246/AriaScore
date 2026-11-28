@@ -3,6 +3,8 @@ import * as FileSystem from "expo-file-system/legacy";
 // import * as Sharing from "expo-sharing";
 import { zip } from "react-native-zip-archive";
 
+import { countAnnotations } from "../annotations/annotationBackup";
+import { snapshotAnnotations } from "../annotations/annotationRepository";
 import { BackupError } from "./backup.errors";
 import {
   ensureDirectory,
@@ -18,7 +20,6 @@ import {
 } from "./backup.naming";
 import { BackupRepository } from "./backup.repository";
 import {
-  AriaScoreBackupManifest,
   AriaScoreLibraryBackup,
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
@@ -81,8 +82,10 @@ export class BackupExportService {
 
       console.log("[Backup] Reading database snapshot");
 
-      const snapshot =
-        await this.repository.createSnapshot();
+      const { library: snapshot, annotations: annotationSnapshot } =
+        await snapshotAnnotations(() => this.repository.createSnapshot()).catch((error) => {
+          throw new BackupError("AriaScore could not read the library and annotation snapshot. No backup was created.", error);
+        });
 
       console.log(
         `[Backup] Copying ${snapshot.scores.length} score PDFs`
@@ -93,8 +96,15 @@ export class BackupExportService {
         scoresDirectoryUri
       );
 
+      const libraryMusicIds = new Set(snapshot.scores.map((score) => score.id));
+      const orphanedAnnotationMusicIds = annotationSnapshot
+        .filter((record) => !libraryMusicIds.has(record.musicId) && record.annotations.length > 0)
+        .map((record) => record.musicId);
+      const annotations = annotationSnapshot.filter((record) => libraryMusicIds.has(record.musicId));
+
       const library: AriaScoreLibraryBackup = {
         scores: copiedScores.portableScores,
+        annotations,
 
         setlists: snapshot.setlists,
         setlistItems: snapshot.setlistItems,
@@ -112,7 +122,7 @@ export class BackupExportService {
 
       this.validateRelations(library);
 
-      const manifest: AriaScoreBackupManifest = {
+      const manifest: CreatedBackup["manifest"] = {
         format: BACKUP_FORMAT,
         formatVersion: BACKUP_FORMAT_VERSION,
         databaseSchemaVersion:
@@ -136,6 +146,8 @@ export class BackupExportService {
 
         statistics: {
           scoreCount: library.scores.length,
+          ...countAnnotations(annotations),
+          favouriteScoreCount: library.scores.filter((score) => score.isFavourite).length,
 
           setlistCount:
             library.setlists.length,
@@ -172,6 +184,7 @@ export class BackupExportService {
         },
 
         fileIssues: copiedScores.fileIssues,
+        orphanedAnnotationMusicIds,
 
         complete:
           copiedScores.fileIssues.length === 0,
@@ -363,7 +376,6 @@ export class BackupExportService {
         fileIssues.push({
           scoreId: score.id,
           title: score.title,
-          sourceUri: "",
           reason: "missing",
           message:
             "The score does not have a stored PDF URI.",
@@ -386,11 +398,10 @@ export class BackupExportService {
             score.sourceUri
           );
 
-        if (!sourceInfo.exists) {
+        if (!sourceInfo.exists || sourceInfo.isDirectory || sourceInfo.size === 0) {
           fileIssues.push({
             scoreId: score.id,
             title: score.title,
-            sourceUri: score.sourceUri,
             reason: "missing",
             message:
               "The managed PDF could not be found.",
@@ -422,7 +433,7 @@ export class BackupExportService {
             destinationUri
           );
 
-        if (!copiedInfo.exists) {
+        if (!copiedInfo.exists || copiedInfo.isDirectory || copiedInfo.size !== sourceInfo.size) {
           throw new Error(
             "The copied PDF could not be verified."
           );
@@ -437,16 +448,12 @@ export class BackupExportService {
         );
 
         includedPdfCount += 1;
-      } catch (error) {
+      } catch {
         fileIssues.push({
           scoreId: score.id,
           title: score.title,
-          sourceUri: score.sourceUri,
           reason: "copy-failed",
-          message:
-            error instanceof Error
-              ? error.message
-              : "The PDF could not be copied.",
+          message: "The PDF could not be copied.",
         });
 
         portableScores.push(

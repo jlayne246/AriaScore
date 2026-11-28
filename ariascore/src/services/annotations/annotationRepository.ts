@@ -1,15 +1,24 @@
-
 import * as SQLite from "expo-sqlite";
 
-import type {
-  StrokeAnnotation,
-} from "./types";
+import { validateAnnotationRecords, type AnnotationRecord } from "./annotationBackup";
+
+import type { StrokeAnnotation } from "./types";
 
 const DATABASE_NAME = "ariascore-annotations.db";
 
 type AnnotationRow = {
   annotations_json: string;
 };
+
+let restoreInProgress = false;
+let recoveryRequired = false;
+let snapshotReaders = 0;
+
+function assertAnnotationsAvailable(): void {
+  if (restoreInProgress || recoveryRequired) {
+    throw new Error("Annotations are unavailable until backup restoration or recovery finishes.");
+  }
+}
 
 let databasePromise:
   Promise<SQLite.SQLiteDatabase> | null = null;
@@ -51,10 +60,11 @@ async function getDatabase() {
 export async function loadAnnotations(
   musicId: number
 ): Promise<StrokeAnnotation[]> {
+  assertAnnotationsAvailable();
   // Wait for any outstanding write for this score.
   await pendingWrites.get(musicId);
-
   const db = await getDatabase();
+  assertAnnotationsAvailable();
 
   const row = await db.getFirstAsync<AnnotationRow>(
     `
@@ -82,10 +92,11 @@ export async function loadAnnotations(
   return parsed as StrokeAnnotation[];
 }
 
-export function saveAnnotations(
+export async function saveAnnotations(
   musicId: number,
   annotations: StrokeAnnotation[]
 ): Promise<void> {
+  assertAnnotationsAvailable();
   // Capture a snapshot, not the mutable state object.
   const json = JSON.stringify(annotations);
 
@@ -131,15 +142,165 @@ export function saveAnnotations(
 }
 
 
-export async function clearAllAnnotations(): Promise<void> {
-  // Let all queued annotation saves finish before deleting.
-  await Promise.allSettled([
-    ...pendingWrites.values(),
-  ]);
+export async function snapshotAnnotations<T>(
+  readLibrary: () => Promise<T>
+): Promise<{ library: T; annotations: AnnotationRecord[] }> {
+  assertAnnotationsAvailable();
+  snapshotReaders += 1;
 
-  const db = await getDatabase();
+  try {
+    const [library, queuedWrites] = await Promise.allSettled([
+      readLibrary(),
+      Promise.all(pendingWrites.values()),
+    ]);
+    if (library.status === "rejected") throw library.reason;
+    if (queuedWrites.status === "rejected") throw queuedWrites.reason;
 
-  await db.runAsync(
-    "DELETE FROM document_annotations"
+    const db = await getDatabase();
+    await Promise.all(pendingWrites.values());
+    const rows = await db.getAllAsync<AnnotationRow & { musicId: number; updatedAt: number }>(
+      `SELECT music_id AS musicId, annotations_json, updated_at AS updatedAt
+       FROM document_annotations ORDER BY music_id`
+    );
+    const annotations = validateAnnotationRecords(rows.map(({ musicId, updatedAt, annotations_json }) => ({
+      musicId,
+      updatedAt,
+      annotations: JSON.parse(annotations_json) as unknown,
+    })));
+    return { library: library.value, annotations };
+  } finally {
+    snapshotReaders -= 1;
+  }
+}
+
+export async function recoverAnnotationRestore(libraryDb: SQLite.SQLiteDatabase): Promise<void> {
+  // The library marker table is created only by the restore flow.
+  const markerTable = await libraryDb.getFirstAsync(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'backup_restore_commit'"
   );
+  if (!markerTable) {
+    recoveryRequired = false;
+    return;
+  }
+
+  recoveryRequired = true;
+  const db = await getDatabase();
+  await resolveAnnotationRestore(db, libraryDb);
+  recoveryRequired = false;
+}
+
+async function resolveAnnotationRestore(
+  db: SQLite.SQLiteDatabase,
+  libraryDb: SQLite.SQLiteDatabase
+): Promise<void> {
+  const journalTable = await db.getFirstAsync(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'annotation_restore_pending'"
+  );
+  if (!journalTable) return;
+
+  const pending = await db.getFirstAsync<{ token: string }>(
+    "SELECT token FROM annotation_restore_pending WHERE id = 1"
+  );
+  if (!pending) return;
+
+  const committed = await libraryDb.getFirstAsync<{ token: string }>(
+    "SELECT token FROM backup_restore_commit WHERE id = 1"
+  );
+
+  await db.withExclusiveTransactionAsync(async (transaction) => {
+    if (committed?.token !== pending.token) {
+      await transaction.execAsync(`
+        DELETE FROM document_annotations;
+        INSERT INTO document_annotations (music_id, annotations_json, updated_at)
+          SELECT music_id, annotations_json, updated_at FROM annotation_restore_previous;
+      `);
+    }
+
+    await transaction.execAsync(`
+      DELETE FROM annotation_restore_previous;
+      DELETE FROM annotation_restore_pending;
+    `);
+  });
+}
+
+/**
+ * Stage annotation replacement while the library transaction is still open.
+ * The raw previous rows and new rows commit together. The library transaction
+ * records the same token so interruption recovery can pick the matching rows.
+ */
+export async function withAnnotationReplacement(
+  libraryDb: SQLite.SQLiteDatabase,
+  token: string,
+  records: AnnotationRecord[],
+  replaceLibrary: (stageAnnotations: () => Promise<void>) => Promise<void>
+): Promise<void> {
+  const rows = validateAnnotationRecords(records).map((record) => ({
+    ...record,
+    json: JSON.stringify(record.annotations),
+  }));
+
+  if (restoreInProgress || snapshotReaders > 0) {
+    throw new Error("Another library snapshot or restoration is in progress.");
+  }
+  restoreInProgress = true;
+
+  try {
+    await Promise.all(pendingWrites.values());
+    await libraryDb.execAsync(`
+      CREATE TABLE IF NOT EXISTS backup_restore_commit (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        token TEXT NOT NULL
+      );
+    `);
+    await recoverAnnotationRestore(libraryDb);
+    const db = await getDatabase();
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS annotation_restore_previous (
+        music_id INTEGER PRIMARY KEY NOT NULL,
+        annotations_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS annotation_restore_pending (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        token TEXT NOT NULL
+      );
+    `);
+
+    try {
+      await replaceLibrary(async () => {
+        await db.withExclusiveTransactionAsync(async (transaction) => {
+          await transaction.runAsync(
+            "INSERT INTO annotation_restore_pending (id, token) VALUES (1, ?)", token
+          );
+          await transaction.execAsync(`
+            INSERT INTO annotation_restore_previous (music_id, annotations_json, updated_at)
+              SELECT music_id, annotations_json, updated_at FROM document_annotations;
+            DELETE FROM document_annotations;
+          `);
+          for (const row of rows) {
+            await transaction.runAsync(
+              "INSERT INTO document_annotations (music_id, annotations_json, updated_at) VALUES (?, ?, ?)",
+              row.musicId, row.json, row.updatedAt
+            );
+          }
+        });
+      });
+    } catch (error) {
+      try {
+        recoveryRequired = true;
+        await recoverAnnotationRestore(libraryDb);
+      } catch (recoveryError) {
+        console.error("[Backup] Annotation recovery remains pending:", recoveryError);
+        throw new Error("Restore failed and annotation recovery is pending. Restart AriaScore to retry recovery.");
+      }
+      throw error;
+    }
+
+    // Both commits succeeded. Retain the journal for startup if cleanup fails.
+    await resolveAnnotationRestore(db, libraryDb).catch((error) => {
+      console.warn("[Backup] Could not clean up the committed restore journal:", error);
+    });
+  } finally {
+    restoreInProgress = false;
+  }
 }
