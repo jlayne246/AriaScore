@@ -6,7 +6,6 @@ import type {
 import type {
   LibraryCollection,
   LibraryFilters,
-  LibrarySearchScope,
   LibraryQuery,
   LibraryCategoryType,
 } from "./types";
@@ -60,10 +59,10 @@ export const filterByCollection = (
  * Determines whether a score matches a text query
  * within the selected search scope.
  */
+
 export const matchesLibrarySearch = (
   item: MusicItemWithAllData,
-  searchQuery: string,
-  scope: LibrarySearchScope = "any"
+  searchQuery: string
 ): boolean => {
   const query =
     normalizeSearchValue(searchQuery);
@@ -72,48 +71,17 @@ export const matchesLibrarySearch = (
 
   const metadata = item.metadata;
 
-  const title =
-    getScoreTitle(item);
-
-  const contributors =
-    getScoreContributors(item);
-
-  const setlists =
-    item.setlists ?? [];
-
-  const labels =
-    metadata?.labels ?? [];
-
-  let fields: (string | null | undefined)[];
-
-  switch (scope) {
-    case "title":
-      fields = [title];
-      break;
-
-    case "creator":
-      fields = contributors;
-      break;
-
-    case "setlist":
-      fields = setlists;
-      break;
-
-    case "any":
-    default:
-      fields = [
-        title,
-        item.original_filename,
-        ...contributors,
-        metadata?.genre,
-        metadata?.document_type,
-        metadata?.key_signature,
-        metadata?.time_signature,
-        ...labels,
-        ...setlists,
-      ];
-      break;
-  }
+  const fields = [
+    getScoreTitle(item),
+    item.original_filename,
+    ...getScoreContributors(item),
+    metadata?.genre,
+    metadata?.document_type,
+    metadata?.key_signature,
+    metadata?.time_signature,
+    ...(metadata?.labels ?? []),
+    ...(item.setlists ?? []),
+  ];
 
   const searchableFields =
     fields.map(normalizeSearchValue);
@@ -128,6 +96,7 @@ export const matchesLibrarySearch = (
     )
   );
 };
+
 
 /**
  * Matches selected values within a single
@@ -218,6 +187,7 @@ export const hasActiveLibraryFilters = (
  * Applies the complete Library filtering pipeline.
  * Sorting is performed separately.
  */
+
 export const filterLibraryMusic = (
   items: MusicItemWithAllData[],
   query: LibraryQuery
@@ -240,8 +210,7 @@ export const filterLibraryMusic = (
       ) &&
       matchesLibrarySearch(
         item,
-        query.searchQuery,
-        query.searchScope
+        query.searchQuery
       )
   );
 };

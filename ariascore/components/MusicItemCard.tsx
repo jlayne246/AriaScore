@@ -45,23 +45,30 @@ type Props = {
   displayTitle?: string;
   displaySubtitle?: string;
   displayPageCount?: number | null;
+
+  onToggleFavourite?: () => void;
+  favouriteBusy?: boolean;
 };
 
 
 function MusicMenuItem({
   icon,
+  iconColor,
   label,
   onPress,
+  disabled = false,
   destructive = false,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
+  iconColor?: string;
   label: string;
   onPress: () => void;
+  disabled?: boolean;
   destructive?: boolean;
 }) {
   const { colors } = useAppTheme();
   return (
-    <MenuOption onSelect={onPress}>
+    <MenuOption onSelect={onPress} disabled={disabled}>
       <View
         style={{
           flexDirection: "row",
@@ -73,7 +80,7 @@ function MusicMenuItem({
         <Ionicons
           name={icon}
           size={20}
-          color={destructive ? colors.danger : colors.text}
+          color={iconColor || (destructive ? colors.danger : colors.text)}
           style={{ width: 28 }}
         />
 
@@ -106,6 +113,8 @@ const MusicItemCard: React.FC<Props> = ({
   displayTitle,
   displaySubtitle,
   displayPageCount,
+  onToggleFavourite,
+  favouriteBusy = false,
 }) => {
   const { colors } = useAppTheme();
   const navigation =
@@ -175,11 +184,13 @@ const MusicItemCard: React.FC<Props> = ({
 
   const detailParts = [
     metadata?.document_type,
-    metadata?.genre,
     resolvedPageCount != null
       ? `${resolvedPageCount} pages`
       : null,
   ].filter(Boolean);
+
+  const isFavourite =
+    item.is_favourite === 1;
   // const title = item.metadata?.title ?? item.title ?? "Untitled";
 
   return (
@@ -287,6 +298,25 @@ const MusicItemCard: React.FC<Props> = ({
         
       </View>
 
+
+      {isFavourite && (
+        <View
+          accessibilityLabel="Favourite score"
+          style={{
+            marginRight: 6,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Ionicons
+            name="star"
+            size={20}
+            color={colors.favourite}
+          />
+        </View>
+      )}
+
+
       <Menu>
         <MenuTrigger style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
           <Ionicons name="ellipsis-vertical" size={22} color={colors.secondaryText} />
@@ -295,7 +325,7 @@ const MusicItemCard: React.FC<Props> = ({
         <MenuOptions
           customStyles={{
             optionsContainer: {
-              width: 220,
+              width: 260,
               borderRadius: 14,
               paddingVertical: 6,
               backgroundColor: colors.elevated,
@@ -308,6 +338,25 @@ const MusicItemCard: React.FC<Props> = ({
             label="Open"
             onPress={() => onOpen?.()}
           />
+
+
+          {onToggleFavourite && (
+            <MusicMenuItem
+              icon={isFavourite ? "star" : "star-outline"}
+              iconColor={
+                isFavourite
+                  ? colors.favourite
+                  : colors.secondaryText
+              }
+              label={
+                isFavourite
+                  ? "Remove from Favourites"
+                  : "Add to Favourites"
+              }
+              disabled={favouriteBusy}
+              onPress={onToggleFavourite}
+            />
+          )}
 
           <MusicMenuItem
             icon="create-outline"

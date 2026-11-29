@@ -213,7 +213,7 @@ const ReaderScoreInfo = ({
             style={styles.toolbarTitle}
             numberOfLines={1}
           >
-            {title}
+            {title}{attribution ? ` by ${attribution}` : ""}
           </Text>
 
           {!compact && setlistLabel && (

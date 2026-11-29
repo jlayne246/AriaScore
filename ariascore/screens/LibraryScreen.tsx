@@ -1,194 +1,255 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
 import {
   Alert,
-  Animated,
+  Keyboard,
   RefreshControl,
   SectionList,
+  StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
-} from 'react-native';
+  useWindowDimensions,
+} from "react-native";
 
-import { Ionicons } from '@expo/vector-icons';
-import { Menu, MenuOption, MenuOptions, MenuTrigger } from 'react-native-popup-menu';
-import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useAppTheme } from "../utils/theme/useAppTheme";
+import { Ionicons, Feather } from "@expo/vector-icons";
 
 import {
+  RouteProp,
+  useFocusEffect,
+  useNavigation,
+  useRoute,
+} from "@react-navigation/native";
+
+import {
+  NativeStackNavigationProp,
+} from "@react-navigation/native-stack";
+
+import {
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+
+import type {
   RootStackParamList,
   MusicItemWithAllData,
-} from '../types';
+} from "../types";
 
-import { UploadLocalPDF } from '../utils/fileUtils';
+import {
+  useAppTheme,
+} from "../utils/theme/useAppTheme";
+
+import {
+  UploadLocalPDF,
+} from "../utils/fileUtils";
+
 import {
   getMusicWithAllData,
   deleteMusic,
-} from '../utils/database';
+  toggleMusicFavourite,
+} from "../utils/database";
 
-import MusicItemCard from '../components/MusicItemCard';
-import DeleteModal from '../components/DeleteModal';
+import MusicItemCard from "../components/MusicItemCard";
+import DeleteModal from "../components/DeleteModal";
 
-type FilterOption = 'title' | 'composer' | 'setlist' | 'any';
+import LibraryHeader from "../components/library/LibraryHeader";
+import LibraryTabs from "../components/library/LibraryTabs";
+import LibrarySearchBar from "../components/library/LibrarySearchBar";
+import LibraryBrowseMenu from "../components/library/LibraryBrowseMenu";
+import LibraryBrowseSidebar from "../components/library/LibraryBrowseSidebar";
+import LibrarySortMenu from "../components/library/LibrarySortMenu";
+import LibraryFilterMenu from "../components/library/LibraryFilterMenu";
+import LibraryAlphabetIndex from "../components/library/LibraryAlphabetIndex";
+import LibraryEmptyState from "../components/library/LibraryEmptyState";
 
-const filterButtons = ['Any', 'Title', 'Creator', 'Setlist'];
+import type {
+  LibraryCollection,
+  LibraryBrowseSelection,
+  LibraryQuery,
+  LibrarySection,
+} from "../utils/library/types";
 
-const filterMap: Record<number, FilterOption> = {
-  0: 'any',
-  1: 'title',
-  2: 'composer',
-  3: 'setlist',
-};
+import {
+  createDefaultLibraryQuery,
+  createEmptyLibraryFilters,
+  DEFAULT_LIBRARY_SORT,
+  DEFAULT_RECENT_SORT,
+} from "../utils/library/types";
 
-// type LibraryScreenProps = {
-//     pendingImport?: {
-//         uri: string;
-//         originalFilename: string;
-//     }
-// };
+import {
+  buildAllLibraryCategories,
+} from "../utils/library/categories";
 
+import {
+  filterByCollection,
+  getActiveFilterCount,
+  hasActiveLibraryFilters,
+} from "../utils/library/filters";
+
+import {
+  processLibraryMusic,
+  isAlphabeticalSort,
+} from "../utils/library/sorting";
+
+type LibraryNavigation =
+  NativeStackNavigationProp<
+    RootStackParamList,
+    "Library"
+  >;
+
+type LibraryRoute =
+  RouteProp<
+    RootStackParamList,
+    "Library"
+  >;
+
+const SIDEBAR_BREAKPOINT = 700;
 
 const LibraryScreen = () => {
   const navigation =
-    useNavigation<NativeStackNavigationProp<RootStackParamList, 'Library'>>();
+    useNavigation<LibraryNavigation>();
 
-  const [musicList, setMusicList] = useState<MusicItemWithAllData[]>([]);
-  const [deletedMusicId, setDeletedMusicId] = useState<number | undefined>();
+  const route =
+    useRoute<LibraryRoute>();
 
-  const [showDeleteForm, setShowDeleteForm] = useState(false);
-
-  const [refreshing, setRefreshing] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterBy, setFilterBy] = useState<FilterOption>('any');
-
-  const [showAZ, setShowAZ] = useState(false);
-  const [indicatorLetter, setIndicatorLetter] = useState('');
-  const fadeAnim = useRef(new Animated.Value(0)).current;
   const { colors } = useAppTheme();
-  const sectionListRef = useRef<SectionList<MusicItemWithAllData>>(null);
 
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  const insets =
+    useSafeAreaInsets();
 
+  const { width } =
+    useWindowDimensions();
 
+  // -----------------------------
+  // Library state
+  // -----------------------------
 
-  const route = useRoute<RouteProp<RootStackParamList, "Library">>();
+  const [musicList, setMusicList] =
+    useState<MusicItemWithAllData[]>([]);
 
-    useEffect(() => {
-      const pendingImport =
-        route.params?.pendingImport;
+  const [loading, setLoading] =
+    useState(true);
 
-      if (!pendingImport) return;
+  const [refreshing, setRefreshing] =
+    useState(false);
 
-      const filename =
-        pendingImport.originalFilename ??
-        "Imported PDF.pdf";
+  const [libraryQuery, setLibraryQuery] =
+    useState<LibraryQuery>(() =>
+      createDefaultLibraryQuery(
+        route.params?.initialFilter ??
+          "all"
+      )
+    );
 
-      const title =
-        filename.replace(/\.pdf$/i, "");
+  const [searchOpen, setSearchOpen] =
+    useState(false);
 
-      navigation.navigate("Metadata", {
-        mode: "add",
-        pdfUri: pendingImport.uri,
-        initialTitle: title,
-        originalFilename: filename,
-      });
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => width >= SIDEBAR_BREAKPOINT
+  );
 
-      navigation.setParams({
-        pendingImport: undefined,
-      });
-    }, [
-      route.params?.pendingImport,
-      navigation,
-    ]);
+  // -----------------------------
+  // Deletion state
+  // -----------------------------
 
-  useLayoutEffect(() => {
+  const [deletedMusicId, setDeletedMusicId] =
+    useState<number | undefined>();
+
+  const [showDeleteForm, setShowDeleteForm] =
+    useState(false);
+
+  // -----------------------------
+  // Favourites state
+  // -----------------------------
+
+  const favouriteRequests = useRef(
+    new Set<number>()
+  );
+
+  const [
+    busyFavouriteIds,
+    setBusyFavouriteIds,
+  ] = useState<number[]>([]);
+
+  // -----------------------------
+  // List navigation
+  // -----------------------------
+
+  const sectionListRef = useRef<
+    SectionList<
+      MusicItemWithAllData,
+      LibrarySection
+    >
+  >(null);
+
+  const pendingScroll = useRef<{
+    sectionIndex: number;
+    itemIndex: number;
+    retries: number;
+  } | null>(null);
+
+  const scrollRetryTimer = useRef<
+    ReturnType<typeof setTimeout> | null
+  >(null);
+
+  // -----------------------------
+  // Responsive layout
+  // -----------------------------
+
+  const sidebarAvailable =
+    width >= SIDEBAR_BREAKPOINT;
+
+  const showSidebar =
+    sidebarAvailable && sidebarOpen;
+
+  const sidebarWidth = Math.min(
+    300,
+    Math.max(240, width * 0.25)
+  );
+
+  // -----------------------------
+  // Navigation configuration
+  // -----------------------------
+
+  useEffect(() => {
     navigation.setOptions({
-        header: () => (
-        <View
-            style={{
-            height: 92,
-            backgroundColor: colors.background,
-            borderBottomWidth: 1,
-            borderBottomColor: colors.separator,
-            justifyContent: 'flex-end',
-            paddingHorizontal: 20,
-            paddingBottom: 12,
-            }}
-        >
-            <View
-            style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-            }}
-            >
-              <View
-                    style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    flex: 1,
-                    }}
-                >
-                  <TouchableOpacity
-                      onPress={() => navigation.goBack()}
-                      style={{ marginRight: 12 }}
-                      >
-                      <Ionicons
-                          name="chevron-back"
-                          size={28}
-                          color={colors.accent}
-                      />
-                      </TouchableOpacity>
-                  <Text
-                      style={{
-                      fontSize: 24,
-                      // fontWeight: '700',
-                      color: colors.text,
-                      fontWeight: '400',
-                      }}
-                  >
-                      Library
-                  </Text>
-                </View>
-
-            <TouchableOpacity
-                onPress={handleImport}
-                style={{
-                    // width: 42,
-                    // height: 42,
-                    // borderRadius: 7,
-                    // backgroundColor: '#2563EB',
-                    // alignItems: 'center',
-                    // justifyContent: 'center',
-                }}
-            >
-                <Ionicons name="add" size={28} color={colors.accent} />
-            </TouchableOpacity>
-            </View>
-        </View>
-        ),
+      headerShown: false,
     });
-    }, [navigation, colors]);
+  }, [navigation]);
 
+  // -----------------------------
+  // Load music
+  // -----------------------------
 
-  const loadMusic = useCallback(async () => {
-    try {
-      const results =
-        await getMusicWithAllData();
+  const loadMusic = useCallback(
+    async () => {
+      try {
+        const results =
+          await getMusicWithAllData();
 
-      console.log(
-        `Music loaded: ${results.length}`
-      );
+        setMusicList(results);
+      } catch (error) {
+        console.error(
+          "Failed to load music:",
+          error
+        );
 
-      setMusicList(results);
-    } catch (error) {
-      console.error(
-        "Failed to load music:",
-        error
-      );
-    }
-  }, []);
+        Alert.alert(
+          "Library",
+          "Unable to load your music library."
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    []
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -196,42 +257,295 @@ const LibraryScreen = () => {
     }, [loadMusic])
   );
 
-  const refreshMusicList = async () => {
-    setRefreshing(true);
-    await loadMusic();
-    setRefreshing(false);
-  };
+  const refreshMusicList =
+    useCallback(async () => {
+      setRefreshing(true);
 
-  const handleImport = async () => {
-    const file = await UploadLocalPDF();
+      try {
+        await loadMusic();
+      } finally {
+        setRefreshing(false);
+      }
+    }, [loadMusic]);
 
-    if (!file) return;
+  // -----------------------------
+  // Dashboard collection navigation
+  // -----------------------------
 
-    const rawTitle =
-      file.originalFilename
-        .split("/")
-        .pop() || "Untitled";
+  useEffect(() => {
+    const initialFilter =
+      route.params?.initialFilter;
+
+    if (!initialFilter) return;
+
+    setLibraryQuery(
+      createDefaultLibraryQuery(
+        initialFilter
+      )
+    );
+
+    setSearchOpen(false);
+
+    navigation.setParams({
+      initialFilter: undefined,
+    });
+  }, [
+    route.params?.initialFilter,
+    navigation,
+  ]);
+
+  // -----------------------------
+  // Pending external PDF import
+  // -----------------------------
+
+  useEffect(() => {
+    const pendingImport =
+      route.params?.pendingImport;
+
+    if (!pendingImport) return;
+
+    const filename =
+      pendingImport.originalFilename ??
+      "Imported PDF.pdf";
 
     const title =
-      rawTitle.replace(/\.pdf$/i, "");
+      filename.replace(/\.pdf$/i, "");
+
+    navigation.setParams({
+      pendingImport: undefined,
+    });
 
     navigation.navigate("Metadata", {
       mode: "add",
-      pdfUri: file.uri,
+      pdfUri: pendingImport.uri,
       initialTitle: title,
-      originalFilename: file.originalFilename,
+      originalFilename: filename,
+    });
+  }, [
+    route.params?.pendingImport,
+    navigation,
+  ]);
+
+  // -----------------------------
+  // Derived catalogue data
+  // -----------------------------
+
+  const collectionMusic = useMemo(
+    () =>
+      filterByCollection(
+        musicList,
+        libraryQuery.collection
+      ),
+    [
+      musicList,
+      libraryQuery.collection,
+    ]
+  );
+
+  const browseCategories = useMemo(
+    () =>
+      buildAllLibraryCategories(
+        collectionMusic
+      ),
+    [collectionMusic]
+  );
+
+  const filterCategories = useMemo(
+    () =>
+      buildAllLibraryCategories(
+        musicList
+      ),
+    [musicList]
+  );
+
+  const {
+    items: filteredMusic,
+    sections,
+    availableLetters,
+  } = useMemo(
+    () =>
+      processLibraryMusic(
+        musicList,
+        libraryQuery
+      ),
+    [musicList, libraryQuery]
+  );
+
+  const activeFilterCount =
+    getActiveFilterCount(
+      libraryQuery.filters
+    );
+
+  const hasFilters =
+    hasActiveLibraryFilters(
+      libraryQuery.filters
+    );
+
+  const selectedCategory =
+    libraryQuery.browseSelection
+      ? filterCategories[
+          libraryQuery.browseSelection.type
+        ].find(
+          category =>
+            category.value ===
+            libraryQuery.browseSelection
+              ?.value
+        )
+      : undefined;
+
+  const selectedCategoryLabel =
+    selectedCategory?.label ??
+    libraryQuery.browseSelection?.value;
+
+  const showAlphabetIndex =
+    isAlphabeticalSort(
+      libraryQuery.sort
+    ) &&
+    availableLetters.length > 0;
+
+  // -----------------------------
+  // Collection and query handlers
+  // -----------------------------
+
+  const handleCollectionChange = (
+    collection: LibraryCollection
+  ) => {
+    setLibraryQuery(previous => {
+      if (
+        previous.collection ===
+        collection
+      ) {
+        return previous;
+      }
+
+      return {
+        ...previous,
+
+        collection,
+
+        browseSelection: null,
+
+        sort:
+          collection === "recent"
+            ? { ...DEFAULT_RECENT_SORT }
+            : { ...DEFAULT_LIBRARY_SORT },
+      };
     });
   };
 
-  const handleDelete = (id: number) => {
-    setDeletedMusicId(id);
-    setShowDeleteForm(true);
+  const handleToggleSearch = () => {
+    if (searchOpen) {
+      Keyboard.dismiss();
+
+      setLibraryQuery(previous => ({
+        ...previous,
+        searchQuery: "",
+      }));
+
+      setSearchOpen(false);
+    } else {
+      setSearchOpen(true);
+    }
   };
+
+  const handleSearchChange = (
+    searchQuery: string
+  ) => {
+    setLibraryQuery(previous => ({
+      ...previous,
+      searchQuery,
+    }));
+  };
+
+  const handleBrowseChange = (
+    browseSelection:
+      LibraryBrowseSelection | null
+  ) => {
+    setLibraryQuery(previous => ({
+      ...previous,
+      browseSelection,
+    }));
+  };
+
+  const handleClearFilters = () => {
+    setLibraryQuery(previous => ({
+      ...previous,
+      filters:
+        createEmptyLibraryFilters(),
+    }));
+  };
+
+  const handleClearSearch = () => {
+    setLibraryQuery(previous => ({
+      ...previous,
+      searchQuery: "",
+    }));
+  };
+
+  const handleResetView = () => {
+    setLibraryQuery(previous => ({
+      ...previous,
+
+      browseSelection: null,
+
+      filters:
+        createEmptyLibraryFilters(),
+
+      searchQuery: "",
+    }));
+  };
+
+  // -----------------------------
+  // Import
+  // -----------------------------
+
+  const handleImport = async () => {
+    try {
+      const file =
+        await UploadLocalPDF();
+
+      if (!file) return;
+
+      const rawTitle =
+        file.originalFilename
+          .split("/")
+          .pop() || "Untitled";
+
+      const title =
+        rawTitle.replace(/\.pdf$/i, "");
+
+      navigation.navigate("Metadata", {
+        mode: "add",
+        pdfUri: file.uri,
+        initialTitle: title,
+        originalFilename:
+          file.originalFilename,
+      });
+    } catch (error) {
+      console.error(
+        "PDF import failed:",
+        error
+      );
+
+      Alert.alert(
+        "Import Score",
+        "Unable to import the selected PDF."
+      );
+    }
+  };
+
+  // -----------------------------
+  // Open score
+  // -----------------------------
 
   const openPDF = (
     item: MusicItemWithAllData
   ) => {
-    if (!item.uri || !item.id) return;
+    if (!item.uri || item.id == null) {
+      return;
+    }
+
+    Keyboard.dismiss();
 
     navigation.navigate("Reader", {
       uri: item.uri,
@@ -240,371 +554,898 @@ const LibraryScreen = () => {
     });
   };
 
-  const query = searchQuery.trim().toLowerCase();
+  // -----------------------------
+  // Delete score
+  // -----------------------------
 
-  const filteredMusic = musicList.filter((item) => {
-    if (!query) return true;
+  const handleDelete = (
+    id: number
+  ) => {
+    setDeletedMusicId(id);
+    setShowDeleteForm(true);
+  };
 
-    const metadata = item.metadata;
+  const handleConfirmDelete =
+    async () => {
+      if (deletedMusicId == null) {
+        return;
+      }
 
-    const title = (metadata?.title ?? item.title ?? '').toLowerCase();
-    const composer = (metadata?.composer ?? '').toLowerCase();
-    const editor = (metadata?.editor ?? '').toLowerCase();
-    const publisher = (metadata?.publisher ?? '').toLowerCase();
-    const genre = (metadata?.genre ?? '').toLowerCase();
-    const documentType = (metadata?.document_type ?? '').toLowerCase();
+      try {
+        await deleteMusic(
+          deletedMusicId
+        );
 
-    const setlists = item.setlists ?? [];
-    const labels = metadata?.labels ?? [];
+        setShowDeleteForm(false);
+        setDeletedMusicId(undefined);
 
-    const setlistMatch = setlists.some((setlist) =>
-      setlist.toLowerCase().includes(query)
-    );
+        await loadMusic();
+      } catch (error) {
+        console.error(
+          "Failed to delete score:",
+          error
+        );
 
-    const labelMatch = labels.some((label) =>
-      label.toLowerCase().includes(query)
-    );
+        Alert.alert(
+          "Delete Score",
+          "Unable to delete the selected score."
+        );
+      }
+    };
 
-    if (filterBy === 'title') return title.includes(query);
+  // -----------------------------
+  // Toggle favourite
+  // -----------------------------
 
-    if (filterBy === 'composer') {
-      return (
-        composer.includes(query) ||
-        editor.includes(query) ||
-        publisher.includes(query)
+  const handleToggleFavourite =
+    async (
+      musicId: number | undefined
+    ) => {
+      if (
+        musicId == null ||
+        favouriteRequests.current.has(
+          musicId
+        )
+      ) {
+        return;
+      }
+
+      favouriteRequests.current.add(
+        musicId
+      );
+
+      setBusyFavouriteIds(previous => [
+        ...previous,
+        musicId,
+      ]);
+
+      try {
+        const isFavourite =
+          await toggleMusicFavourite(
+            musicId
+          );
+
+        setMusicList(previous =>
+          previous.map(item =>
+            item.id === musicId
+              ? {
+                  ...item,
+
+                  is_favourite:
+                    isFavourite
+                      ? 1
+                      : 0,
+                }
+              : item
+          )
+        );
+      } catch (error) {
+        console.error(
+          "Failed to update favourite:",
+          error
+        );
+
+        Alert.alert(
+          "Favourites",
+          "Unable to update favourite status."
+        );
+      } finally {
+        favouriteRequests.current.delete(
+          musicId
+        );
+
+        setBusyFavouriteIds(previous =>
+          previous.filter(
+            id => id !== musicId
+          )
+        );
+      }
+    };
+
+  // -----------------------------
+  // Alphabetical navigation
+  // -----------------------------
+
+  const cancelPendingScroll =
+    useCallback(() => {
+      pendingScroll.current = null;
+
+      if (
+        scrollRetryTimer.current
+      ) {
+        clearTimeout(
+          scrollRetryTimer.current
+        );
+
+        scrollRetryTimer.current = null;
+      }
+    }, []);
+
+  useEffect(() => {
+    return cancelPendingScroll;
+  }, [cancelPendingScroll]);
+
+  useEffect(() => {
+    cancelPendingScroll();
+  }, [
+    sections,
+    cancelPendingScroll,
+  ]);
+
+  const scrollToLetter = (
+    letter: string
+  ) => {
+    const sectionIndex =
+      sections.findIndex(
+        section =>
+          section.title === letter
+      );
+
+    if (sectionIndex === -1) return;
+
+    cancelPendingScroll();
+
+    pendingScroll.current = {
+      sectionIndex,
+      itemIndex: 0,
+      retries: 0,
+    };
+
+    sectionListRef.current
+      ?.scrollToLocation({
+        sectionIndex,
+        itemIndex: 0,
+        viewPosition: 0,
+        animated: true,
+      });
+  };
+
+  const handleScrollToIndexFailed = (
+    info: {
+      index: number;
+      highestMeasuredFrameIndex: number;
+      averageItemLength: number;
+    }
+  ) => {
+    const request =
+      pendingScroll.current;
+
+    if (
+      !request ||
+      request.retries >= 3
+    ) {
+      cancelPendingScroll();
+      return;
+    }
+
+    request.retries += 1;
+
+    const approximateOffset =
+      info.averageItemLength *
+      info.index;
+
+    sectionListRef.current
+      ?.getScrollResponder()
+      ?.scrollTo({
+        y: approximateOffset,
+        animated: false,
+      });
+
+    if (
+      scrollRetryTimer.current
+    ) {
+      clearTimeout(
+        scrollRetryTimer.current
       );
     }
 
-    if (filterBy === 'setlist') return setlistMatch;
-
-    return (
-      title.includes(query) ||
-      composer.includes(query) ||
-      editor.includes(query) ||
-      publisher.includes(query) ||
-      genre.includes(query) ||
-      documentType.includes(query) ||
-      setlistMatch ||
-      labelMatch
-    );
-  });
-
-  const groupMusicByLetter = (items: MusicItemWithAllData[]) => {
-    const grouped: Record<string, MusicItemWithAllData[]> = {};
-
-    items.forEach((item) => {
-      const title = item.metadata?.title ?? item.title ?? '';
-      const letter = title[0]?.toUpperCase() || '#';
-
-      if (!grouped[letter]) grouped[letter] = [];
-      grouped[letter].push(item);
-    });
-
-    return Object.keys(grouped)
-      .sort()
-      .map((letter) => ({
-        title: letter,
-        data: grouped[letter],
-      }));
-  };
-
-  const sections = groupMusicByLetter(filteredMusic);
-
-  const flashLetter = (letter: string) => {
-    setIndicatorLetter(letter);
-
-    Animated.timing(fadeAnim, {
-      toValue: 1,
-      duration: 150,
-      useNativeDriver: true,
-    }).start(() => {
+    scrollRetryTimer.current =
       setTimeout(() => {
-        Animated.timing(fadeAnim, {
-          toValue: 0,
-          duration: 250,
-          useNativeDriver: true,
-        }).start();
-      }, 700);
-    });
+        const pending =
+          pendingScroll.current;
+
+        if (!pending) return;
+
+        sectionListRef.current
+          ?.scrollToLocation({
+            sectionIndex:
+              pending.sectionIndex,
+
+            itemIndex:
+              pending.itemIndex,
+
+            viewPosition: 0,
+
+            animated: true,
+          });
+      }, 250);
   };
 
-  const scrollToLetter = (letter: string) => {
-    const index = sections.findIndex((section) => section.title === letter);
+  // -----------------------------
+  // Render score
+  // -----------------------------
 
-    if (index === -1) return;
-
-    sectionListRef.current?.scrollToLocation({
-      sectionIndex: index,
-      itemIndex: 0,
-      animated: true,
-    });
-
-    flashLetter(letter);
-    setTimeout(() => setShowAZ(false), 1000);
-  };
-
-  const renderMusicItem = ({ item }: { item: MusicItemWithAllData }) => (
+  const renderMusicItem = ({
+    item,
+  }: {
+    item: MusicItemWithAllData;
+  }) => (
     <MusicItemCard
       item={item}
+
       onOpen={() => openPDF(item)}
-      onDelete={() => item.id && handleDelete(item.id)}
-      onShare={() => console.log(`Share ${item.id}`)}
+
+      onDelete={() => {
+        if (item.id != null) {
+          handleDelete(item.id);
+        }
+      }}
+
+      onShare={() =>
+        console.log(
+          `Share ${item.id}`
+        )
+      }
+
+      onToggleFavourite={
+        item.id != null
+          ? () =>
+              handleToggleFavourite(
+                item.id
+              )
+          : undefined
+      }
+
+      favouriteBusy={
+        item.id != null &&
+        busyFavouriteIds.includes(
+          item.id
+        )
+      }
     />
   );
 
-  const filterLabel =
-    filterBy === 'any'
-      ? 'Any'
-      : filterBy === 'composer'
-      ? 'Creator'
-      : filterBy.charAt(0).toUpperCase() + filterBy.slice(1);
+  // -----------------------------
+  // Active browsing/filter summary
+  // -----------------------------
 
-  return (
-    <View className="flex-1" style={{ backgroundColor: colors.background }}>
-      <View
-        style={{
-          backgroundColor: colors.background,
-          paddingHorizontal: 16,
-          paddingTop: 12,
-          paddingBottom: 10,
-          borderBottomWidth: 1,
-          borderBottomColor: colors.separator,
-        }}
-      >
+  const renderActiveSelection =
+    () => {
+      if (
+        !libraryQuery.browseSelection &&
+        !hasFilters
+      ) {
+        return null;
+      }
+
+      return (
         <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-          }}
+          style={[
+            styles.selectionBar,
+            {
+              borderBottomColor:
+                colors.separator,
+            },
+          ]}
         >
           <View
-            style={{
-              flex: 1,
-              flexDirection: 'row',
-              alignItems: 'center',
-              backgroundColor: colors.surface,
-              borderRadius: 14,
-              paddingHorizontal: 12,
-              height: 46,
-            }}
+            style={styles.selectionChips}
           >
-            <Ionicons name="search" size={20} color={colors.secondaryText} />
+            {libraryQuery.browseSelection && (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Clear browsing category"
 
-            <TextInput
-              cursorColor={colors.accent}
-              selectionColor={colors.accent}
-              placeholder="Search library..."
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholderTextColor={colors.tertiaryText}
-              style={{
-                flex: 1,
-                marginLeft: 8,
-                fontSize: 16,
-                color: colors.text,
-              }}
-            />
+                onPress={() =>
+                  handleBrowseChange(null)
+                }
 
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery('')}>
-                <Ionicons name="close-circle" size={20} color={colors.tertiaryText} />
+                style={[
+                  styles.selectionChip,
+                  {
+                    backgroundColor:
+                      colors.selectedBackground,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="albums-outline"
+                  size={15}
+                  color={colors.accent}
+                />
+
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.selectionChipText,
+                    {
+                      color: colors.accent,
+                    },
+                  ]}
+                >
+                  {selectedCategoryLabel}
+                </Text>
+
+                <Ionicons
+                  name="close"
+                  size={16}
+                  color={colors.accent}
+                />
+              </TouchableOpacity>
+            )}
+
+            {hasFilters && (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Clear active filters"
+
+                onPress={
+                  handleClearFilters
+                }
+
+                style={[
+                  styles.selectionChip,
+                  {
+                    backgroundColor:
+                      colors.selectedBackground,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="filter-outline"
+                  size={15}
+                  color={colors.accent}
+                />
+
+                <Text
+                  style={[
+                    styles.selectionChipText,
+                    {
+                      color: colors.accent,
+                    },
+                  ]}
+                >
+                  {activeFilterCount}{" "}
+                  {activeFilterCount === 1
+                    ? "filter"
+                    : "filters"}
+                </Text>
+
+                <Ionicons
+                  name="close"
+                  size={16}
+                  color={colors.accent}
+                />
               </TouchableOpacity>
             )}
           </View>
 
-          <Menu>
-            <MenuTrigger>
-              <View
-                style={{
-                  height: 46,
-                  width: 118,
-                  borderRadius: 14,
-                  backgroundColor: colors.selectedBackground,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexDirection: 'row',
-                  gap: 6,
-                }}
-              >
-                <Ionicons name="filter" size={18} color={colors.accent} />
-
-                <Text style={{ color: colors.accent, fontWeight: '600' }}>
-                  {filterLabel}
-                </Text>
-              </View>
-            </MenuTrigger>
-
-            <MenuOptions customStyles={{ optionsContainer: { backgroundColor: colors.elevated } }}>
-              {filterButtons.map((button, index) => {
-                const value = filterMap[index];
-                const selected = filterBy === value;
-
-                return (
-                  <MenuOption
-                    key={button}
-                    onSelect={() => setFilterBy(value)}
-                  >
-                    <Text
-                      style={{
-                        padding: 10,
-                        fontSize: 15,
-                        color: selected ? colors.accent : colors.text,
-                        fontWeight: selected ? '700' : '400',
-                      }}
-                    >
-                      {button}
-                    </Text>
-                  </MenuOption>
-                );
-              })}
-            </MenuOptions>
-          </Menu>
-        </View>
-
-        {query.length > 0 && (
           <Text
-            style={{
-              marginTop: 8,
-              fontSize: 14,
-              color: colors.secondaryText,
-            }}
+            style={[
+              styles.resultCount,
+              {
+                color:
+                  colors.secondaryText,
+              },
+            ]}
           >
-            {sections.length > 0
-              ? `Showing results for "${searchQuery}"`
-              : `No results found for "${searchQuery}"`}
+            {filteredMusic.length}{" "}
+            {filteredMusic.length === 1
+              ? "score"
+              : "scores"}
           </Text>
-        )}
-      </View>
+        </View>
+      );
+    };
 
-      <SectionList
-        ref={sectionListRef}
-        sections={sections}
-        keyExtractor={(item, index) =>
-          item.id?.toString() ??
-          index.toString()
+  // -----------------------------
+  // Screen
+  // -----------------------------
+
+  return (
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor:
+            colors.background,
+
+          paddingBottom:
+            insets.bottom,
+        },
+      ]}
+    >
+      <LibraryHeader
+        onBack={() =>
+          navigation.goBack()
         }
-        renderItem={renderMusicItem}
-        renderSectionHeader={({
-          section: { title },
-        }) => (
-          <View
-            style={{
-              paddingHorizontal: 16,
-              paddingTop: 12,
-              paddingBottom: 4,
-              backgroundColor: colors.background,
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 13,
-                fontWeight: "700",
-                color: colors.text,
-                letterSpacing: 0.5,
-              }}
-            >
-              {title}
-            </Text>
-          </View>
-        )}
-        refreshControl={
-          <RefreshControl
-            tintColor={colors.accent}
-            colors={[colors.accent]}
-            progressBackgroundColor={colors.elevated}
-            refreshing={refreshing}
-            onRefresh={refreshMusicList}
+
+        onImport={handleImport}
+
+        searchOpen={searchOpen}
+
+        onToggleSearch={
+          handleToggleSearch
+        }
+
+        browseMenu={
+          !sidebarAvailable ? (
+            <LibraryBrowseMenu
+              categories={browseCategories}
+              value={libraryQuery.browseSelection}
+              onChange={handleBrowseChange}
+            />
+          ) : undefined
+        }
+
+        sortMenu={
+          <LibrarySortMenu
+            value={libraryQuery.sort}
+
+            onChange={sort =>
+              setLibraryQuery(
+                previous => ({
+                  ...previous,
+                  sort,
+                })
+              )
+            }
           />
         }
-        ListEmptyComponent={
-          <View
-            style={{
-              flex: 1,
-              alignItems: "center",
-              justifyContent: "center",
-              paddingHorizontal: 16,
-              paddingTop: 80,
-            }}
-          >
-            <Text
-              style={{
-                textAlign: "center",
-                fontSize: 14,
-                color: colors.secondaryText,
-              }}
-            >
-              No music in library. Press + to add music.
-            </Text>
-          </View>
+
+        filterMenu={
+          <LibraryFilterMenu
+            categories={
+              filterCategories
+            }
+
+            value={
+              libraryQuery.filters
+            }
+
+            onChange={filters =>
+              setLibraryQuery(
+                previous => ({
+                  ...previous,
+                  filters,
+                })
+              )
+            }
+          />
         }
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingHorizontal: 16,
-          paddingTop: 12,
-          paddingBottom: 110,
-        }}
       />
 
-      <TouchableOpacity
-        className="absolute right-4 bottom-24 px-3 py-2 rounded-full"
-        style={{ backgroundColor: colors.text }}
-        onPress={() => setShowAZ(true)}
-      >
-        <Text className="text-sm font-medium" style={{ color: colors.background }}>A–Z</Text>
-      </TouchableOpacity>
+      <LibraryTabs
+        value={
+          libraryQuery.collection
+        }
 
-      {showAZ && (
-        <View className="absolute right-1 top-20 bottom-20 justify-center items-center rounded-md px-1" style={{ backgroundColor: colors.elevated }}>
-          {alphabet.map((letter) => (
-            <TouchableOpacity key={letter} onPress={() => scrollToLetter(letter)}>
-              <Text className="text-xs py-0.5 px-1" style={{ color: colors.secondaryText }}>
-                {letter}
-              </Text>
-            </TouchableOpacity>
-          ))}
+        onChange={
+          handleCollectionChange
+        }
+      />
+
+      <LibrarySearchBar
+        visible={searchOpen}
+
+        value={
+          libraryQuery.searchQuery
+        }
+
+        onChangeText={
+          handleSearchChange
+        }
+
+        resultCount={
+          filteredMusic.length
+        }
+      />
+
+      <View
+        style={[
+          styles.headerSeparator,
+          {
+            backgroundColor:
+              colors.separator,
+          },
+        ]}
+      />
+
+      <View style={styles.content}>
+        {showSidebar && (
+          <LibraryBrowseSidebar
+            categories={
+              browseCategories
+            }
+
+            value={
+              libraryQuery
+                .browseSelection
+            }
+
+            totalScores={
+              collectionMusic.length
+            }
+
+            onChange={
+              handleBrowseChange
+            }
+
+            width={sidebarWidth}
+          />
+        )}
+
+        {sidebarAvailable && (
+          <TouchableOpacity
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel={
+              showSidebar
+                ? "Collapse browse sidebar"
+                : "Expand browse sidebar"
+            }
+            accessibilityState={{
+              expanded: showSidebar,
+            }}
+            onPress={() =>
+              setSidebarOpen(previous => !previous)
+            }
+            style={[
+              styles.sidebarToggle,
+              {
+                left: showSidebar
+                  ? sidebarWidth - StyleSheet.hairlineWidth
+                  : 0,
+                backgroundColor: colors.surfaceSecondary,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Feather
+              name={showSidebar ? "chevron-left" : "chevron-right"}
+              size={20}
+              color={colors.secondaryText}
+            />
+          </TouchableOpacity>
+        )}
+
+        <View style={[styles.mainPanel, sidebarAvailable && {
+          paddingTop: 40,
+        },]}>
+          {renderActiveSelection()}
+
+          <View style={styles.listPanel}>
+            <SectionList<
+              MusicItemWithAllData,
+              LibrarySection
+            >
+              ref={sectionListRef}
+
+              sections={sections}
+
+              extraData={
+                busyFavouriteIds
+              }
+
+              keyExtractor={(
+                item,
+                index
+              ) =>
+                item.id?.toString() ??
+                `${item.uri}-${index}`
+              }
+
+              renderItem={
+                renderMusicItem
+              }
+
+              renderSectionHeader={({
+                section,
+              }) =>
+                section.title ? (
+                  <View
+                    style={[
+                      styles.sectionHeader,
+                      {
+                        backgroundColor:
+                          colors.background,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.sectionTitle,
+                        {
+                          color:
+                            colors.secondaryText,
+                        },
+                      ]}
+                    >
+                      {section.title}
+                    </Text>
+                  </View>
+                ) : null
+              }
+
+              stickySectionHeadersEnabled={
+                isAlphabeticalSort(
+                  libraryQuery.sort
+                )
+              }
+
+              onScrollToIndexFailed={
+                handleScrollToIndexFailed
+              }
+
+              keyboardShouldPersistTaps="handled"
+
+              keyboardDismissMode="on-drag"
+
+              showsVerticalScrollIndicator={
+                true
+              }
+
+              initialNumToRender={12}
+
+              maxToRenderPerBatch={12}
+
+              windowSize={7}
+
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+
+                  onRefresh={
+                    refreshMusicList
+                  }
+
+                  tintColor={
+                    colors.accent
+                  }
+
+                  colors={[
+                    colors.accent,
+                  ]}
+
+                  progressBackgroundColor={
+                    colors.elevated
+                  }
+                />
+              }
+
+              contentContainerStyle={[
+                styles.listContent,
+
+                {
+                  paddingBottom:
+                    showAlphabetIndex
+                      ? 70
+                      : 24,
+                },
+              ]}
+
+              ListEmptyComponent={
+                loading ? null : (
+                  <LibraryEmptyState
+                    collection={
+                      libraryQuery
+                        .collection
+                    }
+
+                    totalScores={
+                      musicList.length
+                    }
+
+                    searchQuery={
+                      libraryQuery
+                        .searchQuery
+                    }
+
+                    hasFilters={
+                      hasFilters
+                    }
+
+                    hasBrowseSelection={
+                      libraryQuery
+                        .browseSelection !==
+                      null
+                    }
+
+                    onImport={
+                      handleImport
+                    }
+
+                    onClearSearch={
+                      handleClearSearch
+                    }
+
+                    onClearFilters={
+                      handleClearFilters
+                    }
+
+                    onClearBrowse={() =>
+                      handleBrowseChange(
+                        null
+                      )
+                    }
+
+                    onResetView={
+                      handleResetView
+                    }
+                  />
+                )
+              }
+            />
+
+            <LibraryAlphabetIndex
+              visible={
+                showAlphabetIndex
+              }
+
+              availableLetters={
+                availableLetters
+              }
+
+              direction={
+                libraryQuery.sort
+                  .direction
+              }
+
+              onSelectLetter={
+                scrollToLetter
+              }
+            />
+          </View>
         </View>
-      )}
+      </View>
 
-      {indicatorLetter !== '' && (
-        <Animated.View
-          style={{
-            opacity: fadeAnim,
-            position: 'absolute',
-            alignSelf: 'center',
-            top: '45%',
-            backgroundColor: colors.toastBackground,
-            padding: 20,
-            borderRadius: 12,
-          }}
-        >
-          <Text className="text-3xl font-bold" style={{ color: colors.toastText }}>
-            {indicatorLetter}
-          </Text>
-        </Animated.View>
-      )}
+      {showDeleteForm &&
+        deletedMusicId != null && (
+          <DeleteModal
+            itemId={deletedMusicId}
 
-      {showDeleteForm && (
-        <DeleteModal
-          itemId={deletedMusicId!}
-          onCancel={() => setShowDeleteForm(false)}
-          onDelete={async () => {
-            if (deletedMusicId) await deleteMusic(deletedMusicId);
-            setShowDeleteForm(false);
-            setDeletedMusicId(undefined);
-            await refreshMusicList();
-          }}
-        />
-      )}
+            onCancel={() => {
+              setShowDeleteForm(false);
+              setDeletedMusicId(
+                undefined
+              );
+            }}
 
-      {/* <TouchableOpacity
-        className="absolute bottom-6 right-6 rounded w-14 h-14 justify-center items-center shadow-md shadow-black/20 elevation-5" style={{ backgroundColor: colors.accent }}
-        onPress={handleImport}
-      >
-        <Ionicons name="add" size={32} color={colors.onAccent} />
-      </TouchableOpacity> */}
+            onDelete={
+              handleConfirmDelete
+            }
+          />
+        )}
     </View>
   );
 };
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+
+  headerSeparator: {
+    height: StyleSheet.hairlineWidth,
+  },
+
+  content: {
+    flex: 1,
+    flexDirection: "row",
+    position: "relative",
+  },
+
+  mainPanel: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  sidebarToggle: {
+    position: "absolute",
+    top: 0,
+    width: 36,
+    height: 36,
+
+    borderTopRightRadius: 8,
+    borderBottomRightRadius: 8,
+
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+
+    alignItems: "center",
+    justifyContent: "center",
+
+    zIndex: 20,
+    elevation: 3,
+  },
+
+  listPanel: {
+    flex: 1,
+    position: "relative",
+  },
+
+  listContent: {
+    flexGrow: 1,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+  },
+
+  sectionHeader: {
+    paddingHorizontal: 4,
+    paddingTop: 12,
+    paddingBottom: 6,
+  },
+
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: "600",
+    letterSpacing: 0.5,
+  },
+
+  selectionBar: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderBottomWidth:
+      StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+
+  selectionChips: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+
+  selectionChip: {
+    minHeight: 30,
+    maxWidth: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 16,
+    gap: 6,
+  },
+
+  selectionChipText: {
+    flexShrink: 1,
+    fontSize: 12,
+    fontWeight: "500",
+  },
+
+  resultCount: {
+    fontSize: 12,
+    flexShrink: 0,
+  },
+});
 
 export default LibraryScreen;

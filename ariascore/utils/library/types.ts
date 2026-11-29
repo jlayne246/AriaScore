@@ -6,12 +6,6 @@ import type {
 
 export type LibraryCollection = LibraryFilter;
 
-export type LibrarySearchScope =
-  | "any"
-  | "title"
-  | "creator"
-  | "setlist";
-
 export type LibrarySortField =
   | "title"
   | "creator"
@@ -58,7 +52,6 @@ export interface LibraryFilters {
 export interface LibraryQuery {
   collection: LibraryCollection;
   searchQuery: string;
-  searchScope: LibrarySearchScope;
   browseSelection: LibraryBrowseSelection | null;
   filters: LibraryFilters;
   sort: LibrarySortOptions;
@@ -115,7 +108,6 @@ export const createDefaultLibraryQuery = (
 ): LibraryQuery => ({
   collection,
   searchQuery: "",
-  searchScope: "any",
   browseSelection: null,
   filters: createEmptyLibraryFilters(),
   sort:
