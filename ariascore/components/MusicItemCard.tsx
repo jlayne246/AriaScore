@@ -2,6 +2,7 @@ import { useAppTheme } from "../utils/theme/useAppTheme";
 import React, { useEffect, useState } from "react";
 import {
   View,
+  type ViewStyle,
   Text,
   TouchableOpacity,
   Image,
@@ -53,6 +54,7 @@ type Props = {
 
   onToggleFavourite?: () => void;
   favouriteBusy?: boolean;
+  libraryHeight?: number;
 };
 
 
@@ -120,6 +122,7 @@ const MusicItemCard: React.FC<Props> = ({
   displayPageCount,
   onToggleFavourite,
   favouriteBusy = false,
+  libraryHeight,
 }) => {
   const { colors } = useAppTheme();
   const navigation =
@@ -182,24 +185,27 @@ const MusicItemCard: React.FC<Props> = ({
 
   const isFavourite =
     item.is_favourite === 1;
-  // const title = item.metadata?.title ?? item.title ?? "Untitled";
+  const libraryLayout = libraryHeight !== undefined;
+  const cardStyle: ViewStyle = {
+    flexDirection: "row",
+    backgroundColor: colors.background,
+    borderRadius: 14,
+    marginBottom: libraryLayout ? 0 : 12,
+    alignItems: "center",
+    borderBottomWidth: 1,
+    borderBottomColor: colors.separator,
+    paddingVertical: 12,
+    height: libraryHeight,
+  };
+  const chipGroupStyle: ViewStyle | undefined = libraryLayout
+    ? { flexWrap: "nowrap", flexShrink: 1, minWidth: 0 }
+    : undefined;
+  const chipStyle: ViewStyle | undefined = libraryLayout
+    ? { flexShrink: 1, minWidth: 0 }
+    : undefined;
 
-  return (
-    <TouchableOpacity
-      style={{
-        flexDirection: "row",
-        backgroundColor: colors.background,
-        borderRadius: 14,
-        // padding: 12,
-        marginBottom: 12,
-        alignItems: "center",
-        borderBottomWidth: 1,
-        borderBottomColor: colors.separator,
-        paddingVertical: 12,
-      }}
-      onPress={onOpen}
-      activeOpacity={0.75}
-    >
+  const scoreContent = (
+    <>
       {thumbnailUri ? (
         <Image
           source={{ uri: thumbnailUri }}
@@ -214,8 +220,8 @@ const MusicItemCard: React.FC<Props> = ({
       ) : (
         <View
           style={{
-            width: 70,
-            height: 92,
+            width: 82,
+            height: 108,
             backgroundColor: colors.surfaceSecondary,
             marginRight: 14,
             borderWidth: 1,
@@ -229,17 +235,17 @@ const MusicItemCard: React.FC<Props> = ({
       )}
 
       <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 17, fontWeight: "700", color: colors.text }}>
+        <Text numberOfLines={libraryLayout ? 2 : undefined} style={{ fontSize: 17, fontWeight: "700", color: colors.text }}>
           {resolvedTitle}
         </Text>
 
         {!!resolvedSubtitle && (
-          <Text style={{ fontSize: 14, color: colors.secondaryText, marginTop: 4 }}>
+          <Text numberOfLines={libraryLayout ? 1 : undefined} style={{ fontSize: 14, color: colors.secondaryText, marginTop: 4 }}>
             {resolvedSubtitle}
           </Text>
         )}
 
-        <Text style={{ fontSize: 13, color: colors.secondaryText, marginTop: 4 }}>
+        <Text numberOfLines={libraryLayout ? 1 : undefined} style={{ fontSize: 13, color: colors.secondaryText, marginTop: 4 }}>
           {detailParts.join(" • ")}
         </Text>
 
@@ -249,38 +255,38 @@ const MusicItemCard: React.FC<Props> = ({
             justifyContent: 'flex-start',
         }}>
             {item.metadata?.genre ? (
-                <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8 }}>
+                <View style={[{ flexDirection: "row", flexWrap: "wrap", marginTop: 8 }, chipGroupStyle]}>
                     <View
                         key={item.metadata?.genre}
-                        style={{
+                        style={[{
                         backgroundColor: colors.genreBackground,
                         borderRadius: 999,
                         paddingHorizontal: 8,
                         paddingVertical: 3,
                         marginRight: 6,
                         marginBottom: 4,
-                        }}
+                        }, chipStyle]}
                     >
-                        <Text style={{ color: colors.genreText, fontSize: 12 }}>{item.metadata?.genre}</Text>
+                        <Text numberOfLines={libraryLayout ? 1 : undefined} style={{ color: colors.genreText, fontSize: 12 }}>{item.metadata?.genre}</Text>
                     </View>
                 </View>
                 ) : null}
 
                 {item.metadata?.labels?.length ? (
-                <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8 }}>
+                <View style={[{ flexDirection: "row", flexWrap: "wrap", marginTop: 8 }, chipGroupStyle]}>
                     {item.metadata.labels.slice(0, 3).map((label) => (
                     <View
                         key={label}
-                        style={{
+                        style={[{
                         backgroundColor: colors.labelBackground,
                         borderRadius: 999,
                         paddingHorizontal: 8,
                         paddingVertical: 3,
                         marginRight: 6,
                         marginBottom: 4,
-                        }}
+                        }, chipStyle]}
                     >
-                        <Text style={{ color: colors.labelText, fontSize: 12 }}>{label}</Text>
+                        <Text numberOfLines={libraryLayout ? 1 : undefined} style={{ color: colors.labelText, fontSize: 12 }}>{label}</Text>
                     </View>
                     ))}
                 </View>
@@ -308,8 +314,20 @@ const MusicItemCard: React.FC<Props> = ({
       )}
 
 
+    </>
+  );
+
+  const menu = (
       <Menu>
-        <MenuTrigger style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
+        <MenuTrigger
+          style={{ paddingHorizontal: 12, paddingVertical: 8 }}
+          customStyles={libraryLayout ? {
+            triggerTouchable: {
+              accessibilityRole: "button",
+              accessibilityLabel: `More options for ${resolvedTitle}`,
+            },
+          } : undefined}
+        >
           <Ionicons name="ellipsis-vertical" size={22} color={colors.secondaryText} />
         </MenuTrigger>
 
@@ -396,8 +414,38 @@ const MusicItemCard: React.FC<Props> = ({
           />
         </MenuOptions>
       </Menu>
+  );
+
+  if (libraryLayout) {
+    return (
+      <View style={cardStyle}>
+        <TouchableOpacity
+          style={{ flex: 1, flexDirection: "row", alignItems: "center" }}
+          accessibilityRole="button"
+          accessibilityLabel={[
+            resolvedTitle,
+            resolvedSubtitle,
+            ...detailParts,
+            item.metadata?.genre,
+            ...(item.metadata?.labels?.slice(0, 3) ?? []),
+            isFavourite ? "Favourite score" : null,
+          ].filter(Boolean).join(", ")}
+          onPress={onOpen}
+          activeOpacity={0.75}
+        >
+          {scoreContent}
+        </TouchableOpacity>
+        {menu}
+      </View>
+    );
+  }
+
+  return (
+    <TouchableOpacity style={cardStyle} onPress={onOpen} activeOpacity={0.75}>
+      {scoreContent}
+      {menu}
     </TouchableOpacity>
   );
 };
 
-export default MusicItemCard;
+export default React.memo(MusicItemCard);

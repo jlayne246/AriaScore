@@ -11,12 +11,13 @@ import {
   Alert,
   Keyboard,
   RefreshControl,
-  SectionList,
+  FlatList,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
   useWindowDimensions,
+  type FlatListProps,
 } from "react-native";
 
 import { Ionicons, Feather } from "@expo/vector-icons";
@@ -72,7 +73,6 @@ import type {
   LibraryCollection,
   LibraryBrowseSelection,
   LibraryQuery,
-  LibrarySection,
 } from "../utils/library/types";
 
 import {
@@ -96,6 +96,14 @@ import {
   processLibraryMusic,
   isAlphabeticalSort,
 } from "../utils/library/sorting";
+
+import {
+  buildLibraryLayout,
+  LIBRARY_CARD_SPACING,
+  LIBRARY_LIST_TOP_PADDING,
+  LIBRARY_LIST_BOTTOM_PADDING,
+  type LibraryRow,
+} from "../utils/library/layout";
 
 type LibraryNavigation =
   NativeStackNavigationProp<
@@ -123,7 +131,7 @@ const LibraryScreen = () => {
   const insets =
     useSafeAreaInsets();
 
-  const { width } =
+  const { width, fontScale } =
     useWindowDimensions();
 
   // -----------------------------
@@ -181,22 +189,8 @@ const LibraryScreen = () => {
   // List navigation
   // -----------------------------
 
-  const sectionListRef = useRef<
-    SectionList<
-      MusicItemWithAllData,
-      LibrarySection
-    >
-  >(null);
-
-  const pendingScroll = useRef<{
-    sectionIndex: number;
-    itemIndex: number;
-    retries: number;
-  } | null>(null);
-
-  const scrollRetryTimer = useRef<
-    ReturnType<typeof setTimeout> | null
-  >(null);
+  const listRef = useRef<FlatList<LibraryRow>>(null);
+  const [listHeight, setListHeight] = useState(0);
 
   // -----------------------------
   // Responsive layout
@@ -371,6 +365,11 @@ const LibraryScreen = () => {
     [musicList, libraryQuery]
   );
 
+  const layout = useMemo(
+    () => buildLibraryLayout(sections, fontScale),
+    [sections, fontScale]
+  );
+
   const activeFilterCount =
     getActiveFilterCount(
       libraryQuery.filters
@@ -402,6 +401,16 @@ const LibraryScreen = () => {
       libraryQuery.sort
     ) &&
     availableLetters.length > 0;
+
+  // Leave enough room below the final scrubber destination to align it at the top.
+  const lastLetter = availableLetters[availableLetters.length - 1];
+  const lastLetterIndex = layout.headerIndices.get(lastLetter);
+  const bottomPadding = showAlphabetIndex && lastLetterIndex !== undefined
+    ? Math.max(
+        LIBRARY_LIST_BOTTOM_PADDING,
+        listHeight - (layout.endOffset - layout.frames[lastLetterIndex].offset)
+      )
+    : LIBRARY_LIST_BOTTOM_PADDING;
 
   // -----------------------------
   // Collection and query handlers
@@ -666,132 +675,44 @@ const LibraryScreen = () => {
   // Alphabetical navigation
   // -----------------------------
 
-  const cancelPendingScroll =
-    useCallback(() => {
-      pendingScroll.current = null;
+  const scrollToLetter = useCallback((letter: string) => {
+    const index = layout.headerIndices.get(letter);
 
-      if (
-        scrollRetryTimer.current
-      ) {
-        clearTimeout(
-          scrollRetryTimer.current
-        );
-
-        scrollRetryTimer.current = null;
-      }
-    }, []);
-
-  useEffect(() => {
-    return cancelPendingScroll;
-  }, [cancelPendingScroll]);
-
-  useEffect(() => {
-    cancelPendingScroll();
-  }, [
-    sections,
-    cancelPendingScroll,
-  ]);
-
-  const scrollToLetter = (
-    letter: string
-  ) => {
-    const sectionIndex =
-      sections.findIndex(
-        section =>
-          section.title === letter
-      );
-
-    if (sectionIndex === -1) return;
-
-    cancelPendingScroll();
-
-    pendingScroll.current = {
-      sectionIndex,
-      itemIndex: 0,
-      retries: 0,
-    };
-
-    sectionListRef.current
-      ?.scrollToLocation({
-        sectionIndex,
-        itemIndex: 0,
-        viewPosition: 0,
-        animated: true,
-      });
-  };
-
-  const handleScrollToIndexFailed = (
-    info: {
-      index: number;
-      highestMeasuredFrameIndex: number;
-      averageItemLength: number;
-    }
-  ) => {
-    const request =
-      pendingScroll.current;
-
-    if (
-      !request ||
-      request.retries >= 3
-    ) {
-      cancelPendingScroll();
+    if (index === undefined) {
+      console.warn("Header not found:", letter);
       return;
     }
 
-    request.retries += 1;
+    const frame = layout.frames[index];
 
-    const approximateOffset =
-      info.averageItemLength *
-      info.index;
+    console.log("ALPHABET SCROLL REQUEST", {
+      letter,
+      index,
+      offset: frame.offset,
+      length: frame.length,
+      listHeight,
+      contentEnd: layout.endOffset,
+      refExists: !!listRef.current,
+    });
 
-    sectionListRef.current
-      ?.getScrollResponder()
-      ?.scrollTo({
-        y: approximateOffset,
-        animated: false,
-      });
+    listRef.current?.scrollToOffset({
+      offset: frame.offset,
+      animated: true,
+    });
+  }, [layout, listHeight]);
 
-    if (
-      scrollRetryTimer.current
-    ) {
-      clearTimeout(
-        scrollRetryTimer.current
-      );
-    }
-
-    scrollRetryTimer.current =
-      setTimeout(() => {
-        const pending =
-          pendingScroll.current;
-
-        if (!pending) return;
-
-        sectionListRef.current
-          ?.scrollToLocation({
-            sectionIndex:
-              pending.sectionIndex,
-
-            itemIndex:
-              pending.itemIndex,
-
-            viewPosition: 0,
-
-            animated: true,
-          });
-      }, 250);
-  };
+  const getItemLayout = useCallback<
+    NonNullable<FlatListProps<LibraryRow>["getItemLayout"]>
+  >((_, index) => layout.frames[index], [layout]);
 
   // -----------------------------
   // Render score
   // -----------------------------
 
-  const renderMusicItem = ({
-    item,
-  }: {
-    item: MusicItemWithAllData;
-  }) => (
+  const renderMusicItem = (item: MusicItemWithAllData) => (
     <MusicItemCard
       item={item}
+      libraryHeight={layout.cardHeight}
 
       onOpen={() => openPDF(item)}
 
@@ -1136,82 +1057,50 @@ const LibraryScreen = () => {
         },]}>
           {renderActiveSelection()}
 
-          <View style={styles.listPanel}>
-            <SectionList<
-              MusicItemWithAllData,
-              LibrarySection
-            >
-              ref={sectionListRef}
-
-              sections={sections}
-
-              extraData={
-                busyFavouriteIds
-              }
-
-              keyExtractor={(
-                item,
-                index
-              ) =>
-                item.id?.toString() ??
-                `${item.uri}-${index}`
-              }
-
-              renderItem={
-                renderMusicItem
-              }
-
-              renderSectionHeader={({
-                section,
-              }) =>
-                section.title ? (
-                  <View
-                    style={[
-                      styles.sectionHeader,
-                      {
-                        backgroundColor:
-                          colors.background,
-                      },
-                    ]}
+          <View
+            style={styles.listPanel}
+            onLayout={({ nativeEvent }) => setListHeight(nativeEvent.layout.height)}
+          >
+            <FlatList<LibraryRow>
+              ref={listRef}
+              data={layout.rows}
+              extraData={busyFavouriteIds}
+              keyExtractor={row => row.key}
+              getItemLayout={getItemLayout}
+              stickyHeaderIndices={layout.stickyHeaderIndices}
+              renderItem={({ item }) => item.type === "header" ? (
+                <View
+                  style={[
+                    styles.sectionHeader,
+                    {
+                      height: layout.headerHeight,
+                      backgroundColor: colors.background,
+                    },
+                  ]}
+                >
+                  <Text
+                    accessibilityRole="header"
+                    numberOfLines={1}
+                    style={[styles.sectionTitle, { color: colors.secondaryText }]}
                   >
-                    <Text
-                      style={[
-                        styles.sectionTitle,
-                        {
-                          color:
-                            colors.secondaryText,
-                        },
-                      ]}
-                    >
-                      {section.title}
-                    </Text>
-                  </View>
-                ) : null
-              }
-
-              stickySectionHeadersEnabled={
-                isAlphabeticalSort(
-                  libraryQuery.sort
-                )
-              }
-
-              onScrollToIndexFailed={
-                handleScrollToIndexFailed
-              }
+                    {item.title}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.scoreRow}>
+                  {renderMusicItem(item.score)}
+                </View>
+              )}
+              contentInsetAdjustmentBehavior="never"
+              automaticallyAdjustContentInsets={false}
 
               keyboardShouldPersistTaps="handled"
 
               keyboardDismissMode="on-drag"
 
-              showsVerticalScrollIndicator={
-                true
-              }
+              showsVerticalScrollIndicator={!showAlphabetIndex}
 
-              initialNumToRender={12}
-
-              maxToRenderPerBatch={12}
-
-              windowSize={7}
+              removeClippedSubviews={false}
 
               refreshControl={
                 <RefreshControl
@@ -1237,12 +1126,11 @@ const LibraryScreen = () => {
 
               contentContainerStyle={[
                 styles.listContent,
-
                 {
-                  paddingBottom:
-                    showAlphabetIndex
-                      ? 70
-                      : 24,
+                  paddingBottom: bottomPadding,
+
+                  paddingRight:
+                    showAlphabetIndex ? 40 : 16,
                 },
               ]}
 
@@ -1297,6 +1185,23 @@ const LibraryScreen = () => {
                   />
                 )
               }
+
+              scrollEventThrottle={100}
+
+              onScroll={({ nativeEvent }) => {
+                console.log("ACTUAL SCROLL", {
+                  y: nativeEvent.contentOffset.y,
+                  contentHeight: nativeEvent.contentSize.height,
+                  viewportHeight: nativeEvent.layoutMeasurement.height,
+                });
+              }}
+
+              onContentSizeChange={(width, height) => {
+                console.log("LIST CONTENT SIZE", {
+                  width,
+                  height,
+                });
+              }}
             />
 
             <LibraryAlphabetIndex
@@ -1313,9 +1218,7 @@ const LibraryScreen = () => {
                   .direction
               }
 
-              onSelectLetter={
-                scrollToLetter
-              }
+              onSelectLetter={scrollToLetter}
             />
           </View>
         </View>
@@ -1390,13 +1293,18 @@ const styles = StyleSheet.create({
   listContent: {
     flexGrow: 1,
     paddingHorizontal: 16,
-    paddingTop: 4,
+    paddingTop: LIBRARY_LIST_TOP_PADDING,
+  },
+
+  scoreRow: {
+    paddingBottom: LIBRARY_CARD_SPACING,
   },
 
   sectionHeader: {
     paddingHorizontal: 4,
     paddingTop: 12,
     paddingBottom: 6,
+    justifyContent: "center",
   },
 
   sectionTitle: {
