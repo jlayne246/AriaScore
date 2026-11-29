@@ -62,10 +62,14 @@ interface ReaderToolsMenuProps
   ) => void;
 
   onJumpToPage: (page: number) => void;
+
+  isFavourite?: boolean;
+  favouriteBusy?: boolean;
 }
 
 interface ToolItemProps {
   icon: IconName;
+  iconColor?: string;
   label: string;
   sublabel?: string;
   action: ReaderToolAction;
@@ -74,6 +78,7 @@ interface ToolItemProps {
 
 const ToolItem = ({
   icon,
+  iconColor,
   label,
   sublabel,
   action,
@@ -105,9 +110,9 @@ const ToolItem = ({
             name={icon}
             size={22}
             color={
-              disabled
-                ? colors.tertiaryText
-                : colors.accent
+                disabled
+                    ? colors.tertiaryText
+                    : iconColor ?? colors.accent
             }
           />
         </View>
@@ -179,6 +184,8 @@ const ReaderToolsMenu = ({
     minimumPage,
     maximumPage,
     onJumpToPage,
+    isFavourite = false,
+    favouriteBusy = false,
 }: ReaderToolsMenuProps) => {
   const { width, height } =
     useWindowDimensions();
@@ -383,11 +390,27 @@ const ReaderToolsMenu = ({
                     </TouchableOpacity>
 
                     <ToolItem
-                        icon="star-outline"
-                        label="Add to Favourites"
-                        sublabel="Coming soon"
+                        icon={
+                            isFavourite
+                            ? "star"
+                            : "star-outline"
+                        }
+
+                        iconColor={
+                            isFavourite
+                            ? colors.favourite
+                            : undefined
+                        }
+
+                        label={
+                            isFavourite
+                            ? "Remove from Favourites"
+                            : "Add to Favourites"
+                        }
+
                         action="favorite"
-                        disabled
+
+                        disabled={favouriteBusy}
                     />
 
                     <ToolItem

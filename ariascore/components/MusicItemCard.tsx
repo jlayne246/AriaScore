@@ -25,6 +25,11 @@ import {
   SetlistEntry,
 } from "../types";
 
+import {
+  getScoreTitle,
+  getScoreCreatorDisplay,
+} from "../utils/library/attribution";
+
 import AriaScorePdfRenderer
   from "../native/AriaScorePdfRenderer";
 
@@ -147,23 +152,9 @@ const MusicItemCard: React.FC<Props> = ({
 
   const documentType = item.metadata?.document_type ?? "Score";
 
-  const creator =
-    documentType === "Single Work"
-        ? item.metadata?.composer
-        ? item.metadata?.arranger
-            ? `${item.metadata.composer} (Arr. ${item.metadata.arranger})`
-            : item.metadata.composer
-        : item.metadata?.arranger
-            ? `Arr. ${item.metadata.arranger}`
-            : "Unknown composer"
-        : item.metadata?.editor ||
-        item.metadata?.publisher ||
-        documentType;
+  const creator = getScoreCreatorDisplay(item);
 
-  const sourceTitle =
-    metadata?.title?.trim() ||
-    item.title?.trim() ||
-    "Untitled Score";
+  const sourceTitle = getScoreTitle(item);
 
   const resolvedTitle =
     displayTitle?.trim() ||

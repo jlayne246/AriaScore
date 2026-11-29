@@ -20,6 +20,12 @@ import {
   renderers,
 } from "react-native-popup-menu";
 
+import {
+  getScoreTitle,
+  getScoreAttribution,
+  getScoreToolbarTitle,
+} from "../../utils/library/attribution";
+
 import type { ReaderContext } from "../../types";
 
 import { useAppTheme } from "../../utils/theme/useAppTheme";
@@ -154,16 +160,38 @@ const ReaderScoreInfo = ({
     ? `${context.setlistName} · Score ${context.currentIndex} of ${context.totalItems}`
     : undefined;
 
+  const attributionSource = {
+    title: score.title,
+    metadata: score,
+  };
+
+  const scoreAttribution =
+    getScoreAttribution(attributionSource);
+
   const attribution =
-    score.document_type === "Single Work"
-      ? [
-          score.composer,
-          score.arranger &&
-            `(Arr. ${score.arranger})`,
-        ]
-          .filter(Boolean)
-          .join(" ")
-      : score.editor || score.composer;
+    scoreAttribution.isUnknown
+      ? ""
+      : scoreAttribution.displayName;
+
+  const sourceTitle = getScoreTitle(attributionSource);
+
+  const attributionSuffix = (() => {
+    const { name, role } = scoreAttribution;
+
+    switch (role) {
+      case "composer":
+        return ` by ${name}`;
+
+      case "editor":
+        return ` (ed. ${name})`;
+
+      case "arranger":
+        return ` (arr. ${name})`;
+
+      default:
+        return "";
+    }
+  })();
 
   const hasMetadata = [
     score.composer,
@@ -213,7 +241,25 @@ const ReaderScoreInfo = ({
             style={styles.toolbarTitle}
             numberOfLines={1}
           >
-            {title}{attribution ? ` by ${attribution}` : ""}
+            {entryTitle && entryTitle !== sourceTitle && (
+              <>
+                {entryTitle}
+                <Text style={{ color: colors.secondaryText }}>
+                  {" from "}
+                </Text>
+              </>
+            )}
+
+            {sourceTitle}
+
+            <Text
+              style={{
+                color: colors.secondaryText,
+                fontWeight: "400",
+              }}
+            >
+              {attributionSuffix}
+            </Text>
           </Text>
 
           {!compact && setlistLabel && (

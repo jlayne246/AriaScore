@@ -35,6 +35,29 @@ import type {
   MusicItemWithAllData,
 } from "../../types";
 
+import type {
+  LibraryCollection,
+} from "../../utils/library/types";
+
+import {
+  DEFAULT_LIBRARY_SORT,
+  DEFAULT_RECENT_SORT,
+} from "../../utils/library/types";
+
+import {
+  filterByCollection,
+  matchesLibrarySearch,
+} from "../../utils/library/filters";
+
+import {
+  sortLibraryMusic,
+} from "../../utils/library/sorting";
+
+import {
+  getScoreTitle,
+  getScoreCreatorDisplay,
+} from "../../utils/library/attribution";
+
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { ThemeColors } from "../../utils/theme/types";
 
@@ -51,13 +74,6 @@ interface ReaderLibraryMenuProps {
     item: MusicItemWithAllData
   ) => void | Promise<void>;
 }
-
-type LibraryFilter = "all" | "recent";
-
-const getTitle = (item: MusicItemWithAllData) =>
-  item.metadata?.title ||
-  item.title ||
-  "Untitled";
 
 const ReaderLibraryMenu = ({
   currentMusicId,
@@ -88,7 +104,7 @@ const ReaderLibraryMenu = ({
     useState("");
 
   const [filter, setFilter] =
-    useState<LibraryFilter>("all");
+    useState<LibraryCollection>("all");
 
   const insets = useSafeAreaInsets();
 
@@ -118,56 +134,24 @@ const ReaderLibraryMenu = ({
   };
 
   const filteredScores = useMemo(() => {
-    const search = query.trim().toLowerCase();
+    const collection = filterByCollection(
+      scores,
+      filter
+    );
 
-    const results = scores.filter((item) => {
-      if (!item.id || !item.uri) {
-        return false;
-      }
+    const results = collection.filter(
+      item =>
+        item.id != null &&
+        Boolean(item.uri) &&
+        matchesLibrarySearch(item, query)
+    );
 
-      if (
-        filter === "recent" &&
-        !item.last_opened_at
-      ) {
-        return false;
-      }
-
-      if (!search) {
-        return true;
-      }
-
-      const metadata = item.metadata;
-
-      const searchableFields = [
-        getTitle(item),
-        metadata?.composer,
-        metadata?.arranger,
-        metadata?.editor,
-        metadata?.publisher,
-        metadata?.document_type,
-        metadata?.genre,
-        ...(metadata?.labels ?? []),
-      ];
-
-      return searchableFields.some(
-        (value) =>
-          value?.toLowerCase().includes(search)
-      );
-    });
-
-    return results.sort((a, b) => {
-      if (filter === "recent") {
-        return (
-          (b.last_opened_at ?? "").localeCompare(
-            a.last_opened_at ?? ""
-          )
-        );
-      }
-
-      return getTitle(a).localeCompare(
-        getTitle(b)
-      );
-    });
+    return sortLibraryMusic(
+      results,
+      filter === "recent"
+        ? DEFAULT_RECENT_SORT
+        : DEFAULT_LIBRARY_SORT
+    );
   }, [scores, query, filter]);
 
   const menuWidth = Math.min(
@@ -275,7 +259,7 @@ const ReaderLibraryMenu = ({
 
           {/* Filter tabs */}
           <View style={styles.tabs}>
-            {(["all", "recent"] as const).map(
+            {(["all", "favourites", "recent"] as const).map(
               (tab) => (
                 <TouchableOpacity
                   key={tab}
@@ -297,7 +281,9 @@ const ReaderLibraryMenu = ({
                   >
                     {tab === "all"
                       ? "All Scores"
-                      : "Recent"}
+                      : tab === "favourites"
+                        ? "Favourites"
+                        : "Recent"}
                   </Text>
                 </TouchableOpacity>
               )
@@ -360,11 +346,7 @@ const ReaderLibraryMenu = ({
                   item.id === currentMusicId;
 
                 const attribution =
-                  item.metadata?.composer ||
-                  item.metadata?.arranger ||
-                  item.metadata?.editor ||
-                  item.metadata?.document_type ||
-                  "";
+                  getScoreCreatorDisplay(item);
 
                 return (
                   <MenuOption
@@ -405,7 +387,7 @@ const ReaderLibraryMenu = ({
                         ]}
                         numberOfLines={2}
                       >
-                        {getTitle(item)}
+                        {getScoreTitle(item)}
                       </Text>
 
                       {!!attribution && (
@@ -419,6 +401,15 @@ const ReaderLibraryMenu = ({
                         </Text>
                       )}
                     </View>
+
+                    {item.is_favourite === 1 && (
+                      <Ionicons
+                        name="star"
+                        size={17}
+                        color={colors.favourite}
+                        style={{ marginRight: 8 }}
+                      />
+                    )}
 
                     <Ionicons
                       name={

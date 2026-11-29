@@ -57,7 +57,8 @@ import {
   ScoreMetadata,
 } from '../types';
 import ManageSetlistsModal from './ManageSetlistsModal';
-import { saveSetlistProgress } from "../utils/database";
+import { saveSetlistProgress, isMusicFavourite,
+toggleMusicFavourite, } from "../utils/database";
 import { ReaderSettings } from '../utils/settings/types';
 import * as ScreenOrientation from "expo-screen-orientation";
 import {
@@ -406,6 +407,26 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
 
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+
+  // FAVOURITE STATE
+
+  const [favouriteState, setFavouriteState] =
+    useState<{
+      musicId: number;
+      value: boolean;
+    } | null>(null);
+
+  const [favouriteBusy, setFavouriteBusy] =
+    useState(false);
+
+  const favouriteBusyRef = useRef(false);
+
+  const isFavourite =
+    favouriteState?.musicId === musicId &&
+    favouriteState.value;
+
+  const favouriteReady =
+    favouriteState?.musicId === musicId;
 
 
   // ANNOTATION STATE
@@ -761,6 +782,38 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
     context?.entries,
     currentPage,
   ]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    setFavouriteState(null);
+
+    if (musicId == null) return;
+
+    const loadFavourite = async () => {
+      try {
+        const value = await isMusicFavourite(musicId);
+
+        if (!cancelled) {
+          setFavouriteState({
+            musicId,
+            value,
+          });
+        }
+      } catch (error) {
+        console.error(
+          "Failed to load favourite status:",
+          error
+        );
+      }
+  };
+
+  void loadFavourite();
+
+  return () => {
+    cancelled = true;
+  };
+}, [musicId]);
 
   const effectiveSettings = useMemo(() => {
     if (!effectivePerformanceMode) {
@@ -3253,6 +3306,43 @@ const handleOpenSetlistEntry = async ({
   }
 };
 
+const handleToggleFavourite = async () => {
+  if (
+    musicId == null ||
+    !favouriteReady ||
+    favouriteBusyRef.current
+  ) {
+    return;
+  }
+
+  favouriteBusyRef.current = true;
+    setFavouriteBusy(true);
+
+    try {
+      const value = await toggleMusicFavourite(
+        musicId
+      );
+
+      setFavouriteState({
+        musicId,
+        value,
+      });
+    } catch (error) {
+      console.error(
+        "Failed to update favourite status:",
+        error
+      );
+
+      Alert.alert(
+        "Favourites",
+        "Unable to update favourite status."
+      );
+    } finally {
+      favouriteBusyRef.current = false;
+      setFavouriteBusy(false);
+    }
+  };
+
 
 const handleReaderToolAction = (
   action: ReaderToolAction
@@ -3282,7 +3372,7 @@ const handleReaderToolAction = (
       break;
 
     case "favorite":
-      // Reserved for favourites implementation.
+      void handleToggleFavourite();
       break;
 
     case "export":
@@ -3524,6 +3614,12 @@ const handleDeleteBookmark = async (
                 onDisplayModeChange={applyDisplayMode}
                 onCoverOffsetChange={applyCoverOffset}
                 onOrientationChange={applyOrientationLock}
+
+                isFavourite={isFavourite}
+
+                favouriteBusy={
+                  favouriteBusy || !favouriteReady
+                }
               />
             }
           />

@@ -1,7 +1,17 @@
 
-import type {
-  MusicItemWithAllData,
-} from "../../types";
+export interface AttributionMetadata {
+  title?: string | null;
+  document_type?: string | null;
+  composer?: string | null;
+  arranger?: string | null;
+  editor?: string | null;
+  publisher?: string | null;
+}
+
+export interface AttributionSource {
+  title?: string | null;
+  metadata?: AttributionMetadata | null;
+}
 
 export type AttributionRole =
   | "composer"
@@ -26,7 +36,7 @@ const cleanValue = (
 ): string => value?.trim() ?? "";
 
 export const getScoreTitle = (
-  item: MusicItemWithAllData
+  item: AttributionSource
 ): string => {
   return (
     cleanValue(item.metadata?.title) ||
@@ -36,7 +46,7 @@ export const getScoreTitle = (
 };
 
 export const getScoreAttribution = (
-  item: MusicItemWithAllData
+  item: AttributionSource
 ): ScoreAttribution => {
   const metadata = item.metadata;
 
@@ -121,25 +131,25 @@ export const getScoreAttribution = (
 };
 
 export const getScoreCreator = (
-  item: MusicItemWithAllData
+  item: AttributionSource
 ): string => {
   return getScoreAttribution(item).name;
 };
 
 export const getScoreCreatorDisplay = (
-  item: MusicItemWithAllData
+  item: AttributionSource
 ): string => {
   return getScoreAttribution(item).displayName;
 };
 
 export const getScoreCreatorSortName = (
-  item: MusicItemWithAllData
+  item: AttributionSource
 ): string => {
   return getScoreAttribution(item).sortName;
 };
 
 export const getScoreContributors = (
-  item: MusicItemWithAllData
+  item: AttributionSource
 ): string[] => {
   const metadata = item.metadata;
 
@@ -159,7 +169,7 @@ export const getScoreContributors = (
  * Formats a compact score title for the Reader toolbar.
  */
 export const getScoreToolbarTitle = (
-  item: MusicItemWithAllData
+  item: AttributionSource
 ): string => {
   const title = getScoreTitle(item);
 
