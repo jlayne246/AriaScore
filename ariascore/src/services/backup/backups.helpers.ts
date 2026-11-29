@@ -11,6 +11,7 @@ export function mapScoreToPortable(
   return {
     id: score.id,
     title: score.title,
+    isFavourite: score.isFavourite,
     originalFilename: score.originalFilename,
 
     documentType: score.documentType,

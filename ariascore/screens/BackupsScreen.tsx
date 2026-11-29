@@ -21,7 +21,8 @@ import { RootStackParamList } from "../types";
 import {
   BackupError,
   BackupRepository,
-  BackupSummary,
+  type BackupSummary,
+  type CreatedBackup,
 } from "../src/services/backup";
 import {
   createBackupService,
@@ -35,12 +36,51 @@ import { getLastBackupSummary, saveLastBackupSummary } from "../src/services/bac
 
 import { useAppTheme } from "../utils/theme/useAppTheme";
 
-// type BackupSummary = {
-//   createdAt: string;
-//   scoreCount: number;
-//   setlistCount: number;
-//   bookmarkCount: number;
-// };
+function summarizeBackup({ manifest, fileName }: CreatedBackup): BackupSummary {
+  const {
+    scoreCount, setlistCount, bookmarkCount, annotatedScoreCount,
+    annotationCount, favouriteScoreCount,
+  } = manifest.statistics;
+  return {
+    fileName,
+    createdAt: manifest.createdAt,
+    scoreCount,
+    setlistCount,
+    bookmarkCount,
+    annotatedScoreCount,
+    annotationCount,
+    favouriteScoreCount,
+  };
+}
+
+function describeBackup({ manifest }: CreatedBackup): string {
+  const stats = manifest.statistics;
+  const lines = [
+    `${stats.annotatedScoreCount} annotated scores · ${stats.annotationCount} annotations · ${stats.favouriteScoreCount} favourites`,
+  ];
+  if (stats.omittedPdfCount > 0) {
+    lines.push(`${stats.omittedPdfCount} PDFs were omitted. This backup is incomplete and cannot replace a library.`);
+  }
+  const orphanCount = manifest.orphanedAnnotationMusicIds.length;
+  if (orphanCount > 0) {
+    lines.push(`Annotations for ${orphanCount} missing scores were omitted.`);
+  }
+  return lines.join("\n");
+}
+
+function confirmLegacyRestore(): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      "Restore a version 2 backup?",
+      "This backup contains no annotation or favourite data. Restoring it will discard your current annotations and restore scores without favourites. Save a new backup first if you want to keep them.",
+      [
+        { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+        { text: "Replace Library", style: "destructive", onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) }
+    );
+  });
+}
 
 export default function BackupsScreen() {
   type BackupsNavigationProp =
@@ -160,47 +200,18 @@ export default function BackupsScreen() {
 
       const archive = await backupService.createBackup();
 
-      setLastBackup({
-          createdAt: archive.manifest.createdAt,
-          scoreCount: archive.manifest.statistics.scoreCount,
-          setlistCount: archive.manifest.statistics.setlistCount,
-          bookmarkCount: archive.manifest.statistics.bookmarkCount,
-          fileName: archive.fileName,
-      });
-
       const result = await exportBackupFile(archive.uri);
 
       switch (result.status) {
         case "saved": {
-          const summary: BackupSummary = {
-            createdAt:
-              archive.manifest.createdAt,
-
-            scoreCount:
-              archive.manifest.statistics
-                .scoreCount,
-
-            setlistCount:
-              archive.manifest.statistics
-                .setlistCount,
-
-            bookmarkCount:
-              archive.manifest.statistics
-                .bookmarkCount,
-
-            fileName:
-              archive.fileName,
-          };
-
-          await saveLastBackupSummary(
-            summary
-          );
-
-          setLastBackup(summary);
-
+          if (archive.manifest.complete) {
+            const summary = summarizeBackup(archive);
+            await saveLastBackupSummary(summary);
+            setLastBackup(summary);
+          }
           Alert.alert(
-            "Backup saved",
-            "Your AriaScore backup was saved successfully."
+            archive.manifest.complete ? "Backup saved" : "Incomplete backup saved",
+            describeBackup(archive)
           );
 
           break;
@@ -240,15 +251,8 @@ export default function BackupsScreen() {
 
       const archive = await backupService.createBackup();
 
-      setLastBackup({
-          createdAt: archive.manifest.createdAt,
-          scoreCount: archive.manifest.statistics.scoreCount,
-          setlistCount: archive.manifest.statistics.setlistCount,
-          bookmarkCount: archive.manifest.statistics.bookmarkCount,
-          fileName: archive.fileName,
-      });
-
       await shareBackupFile(archive.uri);
+      Alert.alert("Backup details", describeBackup(archive));
     } catch (error) {
       console.error("[Backup] Share failed:", error);
 
@@ -273,7 +277,7 @@ export default function BackupsScreen() {
       [
         "Restoring a backup will replace the current AriaScore library.",
         "",
-        "Scores, metadata, setlists, bookmarks, labels, and settings currently stored in the app will be removed.",
+        "This replaces scores, annotations, favourites, metadata, setlists, bookmarks, labels, and library settings.",
       ].join("\n"),
       [
         {
@@ -303,6 +307,7 @@ export default function BackupsScreen() {
       const result =
         await importService.pickAndRestoreBackup({
           mode: "replace",
+          confirmLegacyRestore,
         });
 
       /*
@@ -313,6 +318,8 @@ export default function BackupsScreen() {
       }
 
       const summary = [
+        `${result.restoredAnnotatedScoreCount} annotated scores · ${result.restoredAnnotationCount} annotations restored`,
+        `${result.restoredFavouriteScoreCount} favourites restored`,
         `${result.restoredScoreCount} score${
           result.restoredScoreCount === 1 ? "" : "s"
         } restored`,
@@ -337,37 +344,18 @@ export default function BackupsScreen() {
       }
 
       if (result.warnings.length > 0) {
-        summary.push(
-          "",
-          `${result.warnings.length} warning${
-            result.warnings.length === 1 ? "" : "s"
-          } occurred during restoration.`
-        );
-
-        console.warn(
-          "[Backup] Restore warnings:",
-          result.warnings
-        );
+        const visibleWarnings = result.warnings.slice(0, 5);
+        summary.push("", ...visibleWarnings.map((warning) => warning.message));
+        if (result.warnings.length > visibleWarnings.length) {
+          summary.push(`${result.warnings.length - visibleWarnings.length} more warnings.`);
+        }
+        console.warn("[Backup] Restore warnings:", result.warnings);
       }
 
       Alert.alert(
-        result.warnings.length > 0 ||
-          result.omittedScoreCount > 0
+        result.warnings.length > 0 || result.omittedScoreCount > 0
           ? "Backup restored with warnings"
           : "Backup restored",
-        summary.join("\n")
-      );
-
-      /*
-      * Refresh any screen state or cached library data here.
-      *
-      * Examples:
-      * await reloadLibrary();
-      * navigation.navigate("Library");
-      */
-
-      Alert.alert(
-        "Backup restored!",
         summary.join("\n"),
         [
           {
@@ -530,7 +518,8 @@ export default function BackupsScreen() {
         </View>
 
         {[
-          "Scores and library metadata",
+          "Scores, favourites, and library metadata",
+          "Pen and highlighter annotations",
           "Setlists and their score order",
           "Bookmarks",
           "Portable backup format information",
@@ -614,7 +603,7 @@ export default function BackupsScreen() {
             marginTop: 12,
           }}
         >
-          This version exports your entire AriaScore library, including all scores, setlists, and bookmarks. Future versions may allow for selective backup of specific items.
+          Backups include score PDFs, annotations, favourites, setlists, bookmarks, and library reader settings.
         </Text>
 
         <View
@@ -658,6 +647,8 @@ export default function BackupsScreen() {
               {lastBackup.scoreCount} scores ·{" "}
               {lastBackup.setlistCount} setlists ·{" "}
               {lastBackup.bookmarkCount} bookmarks
+              {lastBackup.annotationCount !== undefined &&
+                `\n${lastBackup.annotatedScoreCount} annotated scores · ${lastBackup.annotationCount} annotations · ${lastBackup.favouriteScoreCount} favourites`}
             </Text>
           )}
         </View>

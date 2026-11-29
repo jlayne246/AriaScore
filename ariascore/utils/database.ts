@@ -10,6 +10,8 @@ import * as SQLite from 'expo-sqlite';
  * */ 
 import * as FileSystem from "expo-file-system/legacy";
 
+import { recoverAnnotationRestore } from "../src/services/annotations/annotationRepository";
+
 import * as troubleshooting from "./troubleshooting";
 
 import {
@@ -388,6 +390,8 @@ export const initDB = async (): Promise<void> => {
         ADD COLUMN updated_at TEXT;
         `
       );
+
+      await recoverAnnotationRestore(db);
 
       console.log("Database initialized");
     } catch (error) {

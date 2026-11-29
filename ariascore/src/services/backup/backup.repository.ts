@@ -18,7 +18,11 @@ import type {
   RestoreBackupWarning,
   RestoredScoreFile,
 } from "./backup.types";
-import { clearAllAnnotations } from "../annotations/annotationRepository";
+import { randomUUID } from "expo-crypto";
+
+import { countAnnotations, validateAnnotationRecords } from "../annotations/annotationBackup";
+import { withAnnotationReplacement } from "../annotations/annotationRepository";
+import { BackupError } from "./backup.errors";
 
 interface UserVersionRow {
   user_version: number;
@@ -43,57 +47,21 @@ export class BackupRepository {
   constructor(private readonly db: SQLiteDatabase) {}
 
   public async createSnapshot(): Promise<BackupDatabaseSnapshot> {
-    const databaseList =
-        await this.db.getAllAsync<{
-            name: string;
-            file: string;
-        }>("PRAGMA database_list");
-
-    console.log(
-        "[Backup] Connected database:",
-        databaseList
-    );
-
-    const tables = await this.db.getAllAsync<{
-        name: string;
-    }>(`
-        SELECT name
-        FROM sqlite_master
-        WHERE type = 'table'
-        ORDER BY name
-      `);
-
-     console.log(
-        "[Backup] Available tables:",
-        tables.map((table) => table.name)
-     );
-
-     const count = await this.db.getFirstAsync<{
-        count: number;
-        }>("SELECT COUNT(*) AS count FROM music");
-
-        console.log("[Backup] Music count:", count?.count ?? 0);
-
     let snapshot: BackupDatabaseSnapshot | null = null;
 
-    await this.db.withTransactionAsync(async () => {
-      const databaseSchemaVersion =
-        await this.getDatabaseSchemaVersion();
-
-      const scores = await this.getScores();
-
-      const setlists = await this.getSetlists();
-      const setlistItems = await this.getSetlistItems();
-      const setlistProgress = await this.getSetlistProgress();
-
-      const bookmarks = await this.getBookmarks();
-
-      const labels = await this.getLabels();
-      const musicLabels = await this.getMusicLabels();
-
-      const readerSettings = await this.getReaderSettings();
-      const musicSettings = await this.getMusicSettings();
-      const setlistSettings = await this.getSetlistSettings();
+    await this.db.withExclusiveTransactionAsync(async (transaction) => {
+      const repository = new BackupRepository(transaction);
+      const databaseSchemaVersion = await repository.getDatabaseSchemaVersion();
+      const scores = await repository.getScores();
+      const setlists = await repository.getSetlists();
+      const setlistItems = await repository.getSetlistItems();
+      const setlistProgress = await repository.getSetlistProgress();
+      const bookmarks = await repository.getBookmarks();
+      const labels = await repository.getLabels();
+      const musicLabels = await repository.getMusicLabels();
+      const readerSettings = await repository.getReaderSettings();
+      const musicSettings = await repository.getMusicSettings();
+      const setlistSettings = await repository.getSetlistSettings();
 
       snapshot = {
         databaseSchemaVersion,
@@ -134,10 +102,11 @@ export class BackupRepository {
   }
 
   private async getScores(): Promise<BackupSourceScore[]> {
-    return this.db.getAllAsync<BackupSourceScore>(`
+    const rows = await this.db.getAllAsync<Omit<BackupSourceScore, "isFavourite"> & { isFavourite: number }>(`
       SELECT
         m.id AS id,
         m.title AS title,
+        m.is_favourite AS isFavourite,
         m.uri AS sourceUri,
         m.original_filename AS originalFilename,
 
@@ -162,6 +131,7 @@ export class BackupRepository {
 
       ORDER BY m.id ASC
     `);
+    return rows.map((row) => ({ ...row, isFavourite: row.isFavourite === 1 }));
   }
 
   private async getSetlists(): Promise<BackupSetlist[]> {
@@ -320,109 +290,76 @@ export class BackupRepository {
     restoredFiles,
     mode,
   }: RestoreLibraryOptions): Promise<RestoreBackupResult> {
-    const restoredUriMap = new Map<number, string>(
-        restoredFiles.files.map((file) => [
-            file.musicId,
-            file.localUri,
-        ])
+    const libraryMusicIds = new Set(library.scores.map((score) => score.id));
+    const restoredUriMap = new Map(
+      restoredFiles.files
+        .filter((file) => libraryMusicIds.has(file.musicId) && file.localUri)
+        .map((file) => [file.musicId, file.localUri])
     );
+    const restoredMusicIds = new Set(restoredUriMap.keys());
+    const warnings = [...restoredFiles.warnings];
 
-    const restoredMusicIds = new Set(
-        restoredFiles.files.map((file) => file.musicId)
-    );
+    const annotationRecords = validateAnnotationRecords(library.annotations).filter((record) => {
+      if (restoredMusicIds.has(record.musicId)) return true;
+      warnings.push({
+        reason: "annotation-record-skipped",
+        musicId: record.musicId,
+        message: `Annotations for score ${record.musicId} were skipped because its score was not restored.`,
+      });
+      return false;
+    });
+    const annotationCounts = countAnnotations(annotationRecords);
+    const token = randomUUID();
+    let replacedFileUris: string[] = [];
 
-    const warnings: RestoreBackupWarning[] = [
-        ...restoredFiles.warnings,
-    ];
-
-    const replacedFileUris =
-        mode === "replace"
-            ? await this.getCurrentMusicUris()
-            : [];
-
-    await this.db.withTransactionAsync(async () => {
+    await withAnnotationReplacement(this.db, token, annotationRecords, async (stageAnnotations) => {
+      await this.db.withExclusiveTransactionAsync(async (transaction) => {
+        const repository = new BackupRepository(transaction);
+        replacedFileUris = await repository.getCurrentMusicUris();
         if (mode === "replace") {
-            await this.clearRestorableData();
+          await repository.clearRestorableData();
         }
 
-        await this.restoreScores(
-            library.scores,
-            restoredUriMap,
-            warnings
-        );
+        await repository.restoreScores(library.scores, restoredUriMap, warnings);
+        await repository.restoreSetlists(library.setlists);
+        await repository.restoreSetlistItems(library.setlistItems, restoredMusicIds, warnings);
+        await repository.restoreSetlistProgress(library.setlistProgress, warnings);
+        await repository.restoreBookmarks(library.bookmarks, restoredMusicIds, warnings);
+        await repository.restoreLabels(library.labels);
+        await repository.restoreMusicLabels(library.musicLabels, restoredMusicIds, warnings);
+        await repository.restoreReaderSettings(library.readerSettings);
+        await repository.restoreMusicSettings(library.musicSettings, restoredMusicIds, warnings);
+        await repository.restoreSetlistSettings(library.setlistSettings);
 
-        await this.restoreSetlists(
-            library.setlists
+        // The exclusive Expo connection has its own PRAGMA state.
+        if (await transaction.getFirstAsync("PRAGMA foreign_key_check")) {
+          throw new BackupError("The restored library contains invalid database relationships.");
+        }
+        await transaction.runAsync(
+          `INSERT INTO backup_restore_commit (id, token) VALUES (1, ?)
+           ON CONFLICT(id) DO UPDATE SET token = excluded.token`, token
         );
-
-        await this.restoreSetlistItems(
-            library.setlistItems,
-            restoredMusicIds,
-            warnings
-        );
-
-        await this.restoreSetlistProgress(
-          library.setlistProgress,
-          warnings
-        );
-
-        await this.restoreBookmarks(
-            library.bookmarks,
-            restoredMusicIds,
-            warnings
-        );
-
-        await this.restoreLabels(
-            library.labels
-        );
-
-        await this.restoreMusicLabels(
-            library.musicLabels,
-            restoredMusicIds,
-            warnings
-        );
-
-        await this.restoreReaderSettings(
-            library.readerSettings
-        );
-
-        await this.restoreMusicSettings(
-            library.musicSettings,
-            restoredMusicIds,
-            warnings
-        );
-
-        await this.restoreSetlistSettings(
-            library.setlistSettings
-        );
-
-        await this.resetSequences();
+        await stageAnnotations();
+      });
     });
 
-    if (mode === "replace") {
-      await clearAllAnnotations();
-    }
-
     return {
-        restoredScoreCount: restoredMusicIds.size,
-        omittedScoreCount:
-        library.scores.length - restoredMusicIds.size,
-
-        restoredSetlistCount:
-        library.setlists.length,
-
-        restoredBookmarkCount:
-        library.bookmarks.filter((bookmark) =>
-            restoredMusicIds.has(bookmark.musicId)
-        ).length,
-
-        restoredLabelCount:
-        library.labels.length,
-
-        warnings,
-        replacedFileUris,
+      restoredScoreCount: restoredMusicIds.size,
+      restoredAnnotatedScoreCount: annotationCounts.annotatedScoreCount,
+      restoredAnnotationCount: annotationCounts.annotationCount,
+      restoredFavouriteScoreCount: library.scores.filter(
+        (score) => restoredMusicIds.has(score.id) && score.isFavourite
+      ).length,
+      omittedScoreCount: library.scores.length - restoredMusicIds.size,
+      restoredSetlistCount: library.setlists.length,
+      restoredBookmarkCount: library.bookmarks.filter(
+        (bookmark) => restoredMusicIds.has(bookmark.musicId)
+      ).length,
+      restoredLabelCount: library.labels.length,
+      warnings,
+      replacedFileUris,
     };
-    }
+  }
 
   private async clearRestorableData(): Promise<void> {
   await this.db.runAsync(
@@ -497,11 +434,12 @@ export class BackupRepository {
           title,
           uri,
           original_filename,
+          is_favourite,
           created_at,
           updated_at,
           last_opened_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `,
       [
         score.id,
@@ -510,6 +448,7 @@ export class BackupRepository {
         score.originalFilename ??
           score.storedFileName ??
           `${score.id}.pdf`,
+        score.isFavourite ? 1 : 0,
         score.createdAt,
         score.updatedAt,
         score.lastOpenedAt,
@@ -861,77 +800,7 @@ private async restoreSetlistSettings(
   }
 }
 
-private async resetSequences(): Promise<void> {
-  await this.db.runAsync(
-    `
-      INSERT OR REPLACE INTO sqlite_sequence (
-        name,
-        seq
-      )
-      VALUES (
-        'music',
-        COALESCE((SELECT MAX(id) FROM music), 0)
-      )
-    `
-  );
-
-  await this.db.runAsync(
-    `
-      INSERT OR REPLACE INTO sqlite_sequence (
-        name,
-        seq
-      )
-      VALUES (
-        'setlists',
-        COALESCE((SELECT MAX(id) FROM setlists), 0)
-      )
-    `
-  );
-
-  await this.db.runAsync(
-    `
-      INSERT OR REPLACE INTO sqlite_sequence (
-        name,
-        seq
-      )
-      VALUES (
-        'music_setlists',
-        COALESCE((SELECT MAX(id) FROM music_setlists), 0)
-      )
-    `
-  );
-
-  await this.db.runAsync(
-    `
-      INSERT OR REPLACE INTO sqlite_sequence (
-        name,
-        seq
-      )
-      VALUES (
-        'labels',
-        COALESCE((SELECT MAX(id) FROM labels), 0)
-      )
-    `
-  );
-
-  await this.db.runAsync(
-    `
-      INSERT OR REPLACE INTO sqlite_sequence (
-        name,
-        seq
-      )
-      VALUES (
-        'music_bookmarks',
-        COALESCE(
-          (SELECT MAX(id) FROM music_bookmarks),
-          0
-        )
-      )
-    `
-  );
-}
-
-private async getCurrentMusicUris(): Promise<string[]> {
+public async getCurrentMusicUris(): Promise<string[]> {
   const rows =
     await this.db.getAllAsync<MusicUriRow>(`
       SELECT uri
