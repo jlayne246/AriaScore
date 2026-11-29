@@ -1,5 +1,8 @@
+import type { AnnotationRecord } from "../annotations/annotationBackup";
+
 export const BACKUP_FORMAT = "ariascore-backup" as const;
-export const BACKUP_FORMAT_VERSION = 2;
+export const BACKUP_FORMAT_VERSION = 3;
+export const LEGACY_BACKUP_FORMAT_VERSION = 2;
 
 /**
  * A score as stored in the application database before its PDF is copied
@@ -8,6 +11,7 @@ export const BACKUP_FORMAT_VERSION = 2;
 export interface BackupSourceScore {
   id: number;
   title: string;
+  isFavourite: boolean;
 
   /**
    * Device-local URI to the managed PDF.
@@ -44,6 +48,7 @@ export interface BackupSourceScore {
 export interface PortableBackupScore {
   id: number;
   title: string;
+  isFavourite: boolean;
   originalFilename: string | null;
 
   documentType: string | null;
@@ -82,7 +87,6 @@ export type BackupFileIssueReason =
 export interface BackupFileIssue {
   scoreId: number;
   title: string;
-  sourceUri: string;
   reason: BackupFileIssueReason;
   message: string;
 }
@@ -184,6 +188,7 @@ export interface BackupDatabaseSnapshot {
  */
 export interface AriaScoreLibraryBackup {
   scores: PortableBackupScore[];
+  annotations: AnnotationRecord[];
 
   setlists: BackupSetlist[];
   setlistItems: BackupSetlistItem[];
@@ -199,9 +204,15 @@ export interface AriaScoreLibraryBackup {
   setlistSettings: BackupSetlistSetting[];
 }
 
+interface BackupCoverageStatistics {
+  annotatedScoreCount: number;
+  annotationCount: number;
+  favouriteScoreCount: number;
+}
+
 export interface AriaScoreBackupManifest {
   format: typeof BACKUP_FORMAT;
-  formatVersion: typeof BACKUP_FORMAT_VERSION;
+  formatVersion: typeof BACKUP_FORMAT_VERSION | typeof LEGACY_BACKUP_FORMAT_VERSION;
   databaseSchemaVersion: number;
 
   application: {
@@ -220,7 +231,7 @@ export interface AriaScoreBackupManifest {
     scoresDirectory: "scores";
   };
 
-  statistics: {
+  statistics: Partial<BackupCoverageStatistics> & {
     scoreCount: number;
 
     setlistCount: number;
@@ -246,9 +257,11 @@ export interface AriaScoreBackupManifest {
    * Metadata may still be included for affected scores.
    */
   fileIssues: BackupFileIssue[];
+  /** Annotation rows omitted because their music IDs are absent from the source library. */
+  orphanedAnnotationMusicIds?: number[];
 
   /**
-   * True only when every expected PDF was included and no file issue occurred.
+   * True when all score PDFs and their annotation data were included.
    */
   complete: boolean;
 }
@@ -256,7 +269,11 @@ export interface AriaScoreBackupManifest {
 export interface CreatedBackup {
   uri: string;
   fileName: string;
-  manifest: AriaScoreBackupManifest;
+  manifest: AriaScoreBackupManifest & {
+    formatVersion: typeof BACKUP_FORMAT_VERSION;
+    statistics: BackupCoverageStatistics;
+    orphanedAnnotationMusicIds: number[];
+  };
 }
 
 // IMPORT TYPES
@@ -268,6 +285,8 @@ export interface RestoreBackupOptions {
    * Merge mode can be added later.
    */
   mode: "replace";
+  /** Required for a legacy archive, whose missing annotations would be discarded. */
+  confirmLegacyRestore?: () => Promise<boolean>;
 }
 
 export interface RestoredScoreFile {
@@ -284,6 +303,9 @@ export interface RestoredScoreFile {
 
 export interface RestoreBackupResult {
   restoredScoreCount: number;
+  restoredAnnotatedScoreCount: number;
+  restoredAnnotationCount: number;
+  restoredFavouriteScoreCount: number;
   omittedScoreCount: number;
 
   restoredSetlistCount: number;
@@ -299,7 +321,10 @@ export type RestoreBackupWarningReason =
   | "pdf-not-included"
   | "pdf-missing-from-archive"
   | "pdf-copy-failed"
-  | "related-record-skipped";
+  | "related-record-skipped"
+  | "annotation-record-skipped"
+  | "legacy-annotations-unavailable"
+  | "orphaned-annotations-omitted";
 
 export interface RestoreBackupWarning {
   reason: RestoreBackupWarningReason;
@@ -307,7 +332,7 @@ export interface RestoreBackupWarning {
   musicId?: number;
 }
 
-export interface BackupSummary {
+export interface BackupSummary extends Partial<BackupCoverageStatistics> {
   createdAt: string;
   scoreCount: number;
   setlistCount: number;
