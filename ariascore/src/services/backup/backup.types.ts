@@ -1,7 +1,12 @@
 import type { AnnotationRecord } from "../annotations/annotationBackup";
 
-export const BACKUP_FORMAT = "ariascore-backup" as const;
-export const BACKUP_FORMAT_VERSION = 3;
+export const BACKUP_FORMAT =
+  "ariascore-backup" as const;
+
+export const BACKUP_FORMAT_VERSION = 4;
+
+export const PREVIOUS_BACKUP_FORMAT_VERSION = 3;
+
 export const LEGACY_BACKUP_FORMAT_VERSION = 2;
 
 /**
@@ -95,6 +100,8 @@ export interface BackupSetlist {
   id: number;
   name: string;
   description: string | null;
+  notes: string | null;
+
   createdAt: string | null;
   updatedAt: string | null;
   lastOpenedAt: string | null;
@@ -107,11 +114,26 @@ export interface BackupSetlistItem {
   position: number;
 
   entryTitle: string | null;
+  notes: string | null;
+
   startPage: number | null;
   endPage: number | null;
 
   createdAt: string | null;
   updatedAt: string | null;
+}
+
+export interface BackupSetlistFolder {
+  id: number;
+  name: string;
+  parentId: number | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface BackupSetlistFolderMembership {
+  folderId: number;
+  setlistId: number;
 }
 
 export interface BackupSetlistProgress {
@@ -170,6 +192,8 @@ export interface BackupDatabaseSnapshot {
   setlists: BackupSetlist[];
   setlistItems: BackupSetlistItem[];
   setlistProgress: BackupSetlistProgress[];
+  setlistFolders: BackupSetlistFolder[];
+  setlistFolderMemberships: BackupSetlistFolderMembership[];
 
   bookmarks: BackupBookmark[];
 
@@ -193,6 +217,8 @@ export interface AriaScoreLibraryBackup {
   setlists: BackupSetlist[];
   setlistItems: BackupSetlistItem[];
   setlistProgress: BackupSetlistProgress[];
+  setlistFolders: BackupSetlistFolder[];
+  setlistFolderMemberships: BackupSetlistFolderMembership[];
 
   bookmarks: BackupBookmark[];
 
@@ -210,9 +236,17 @@ interface BackupCoverageStatistics {
   favouriteScoreCount: number;
 }
 
+interface BackupFolderStatistics {
+  setlistFolderCount: number;
+  setlistFolderMembershipCount: number;
+}
+
 export interface AriaScoreBackupManifest {
   format: typeof BACKUP_FORMAT;
-  formatVersion: typeof BACKUP_FORMAT_VERSION | typeof LEGACY_BACKUP_FORMAT_VERSION;
+  formatVersion:
+    | typeof BACKUP_FORMAT_VERSION
+    | typeof PREVIOUS_BACKUP_FORMAT_VERSION
+    | typeof LEGACY_BACKUP_FORMAT_VERSION;
   databaseSchemaVersion: number;
 
   application: {
@@ -231,7 +265,7 @@ export interface AriaScoreBackupManifest {
     scoresDirectory: "scores";
   };
 
-  statistics: Partial<BackupCoverageStatistics> & {
+  statistics: Partial<BackupCoverageStatistics & BackupFolderStatistics> & {
     scoreCount: number;
 
     setlistCount: number;
@@ -271,7 +305,7 @@ export interface CreatedBackup {
   fileName: string;
   manifest: AriaScoreBackupManifest & {
     formatVersion: typeof BACKUP_FORMAT_VERSION;
-    statistics: BackupCoverageStatistics;
+    statistics: BackupCoverageStatistics & BackupFolderStatistics;
     orphanedAnnotationMusicIds: number[];
   };
 }
@@ -285,8 +319,8 @@ export interface RestoreBackupOptions {
    * Merge mode can be added later.
    */
   mode: "replace";
-  /** Required for a legacy archive, whose missing annotations would be discarded. */
-  confirmLegacyRestore?: () => Promise<boolean>;
+  /** Required when the archive predates folder and note support. */
+  confirmLegacyRestore?: (version: typeof LEGACY_BACKUP_FORMAT_VERSION | typeof PREVIOUS_BACKUP_FORMAT_VERSION) => Promise<boolean>;
 }
 
 export interface RestoredScoreFile {
@@ -309,6 +343,8 @@ export interface RestoreBackupResult {
   omittedScoreCount: number;
 
   restoredSetlistCount: number;
+  restoredSetlistFolderCount: number;
+  restoredSetlistFolderMembershipCount: number;
   restoredBookmarkCount: number;
   restoredLabelCount: number;
 
@@ -323,6 +359,7 @@ export type RestoreBackupWarningReason =
   | "pdf-copy-failed"
   | "related-record-skipped"
   | "annotation-record-skipped"
+  | "legacy-setlist-organisation-unavailable"
   | "legacy-annotations-unavailable"
   | "orphaned-annotations-omitted";
 
@@ -332,7 +369,7 @@ export interface RestoreBackupWarning {
   musicId?: number;
 }
 
-export interface BackupSummary extends Partial<BackupCoverageStatistics> {
+export interface BackupSummary extends Partial<BackupCoverageStatistics & BackupFolderStatistics> {
   createdAt: string;
   scoreCount: number;
   setlistCount: number;

@@ -9,6 +9,8 @@ import type {
   BackupReaderSetting,
   BackupSetlist,
   BackupSetlistItem,
+  BackupSetlistFolder,
+  BackupSetlistFolderMembership,
   BackupSetlistProgress,
   BackupSetlistSetting,
   BackupSourceScore,
@@ -22,6 +24,8 @@ import { randomUUID } from "expo-crypto";
 
 import { countAnnotations, validateAnnotationRecords } from "../annotations/annotationBackup";
 import { withAnnotationReplacement } from "../annotations/annotationRepository";
+import { clearCachedCatalogue } from "../../../utils/library/cache";
+import { validateSetlistOrganisation } from "./backup.validation";
 import { BackupError } from "./backup.errors";
 
 interface UserVersionRow {
@@ -56,6 +60,8 @@ export class BackupRepository {
       const setlists = await repository.getSetlists();
       const setlistItems = await repository.getSetlistItems();
       const setlistProgress = await repository.getSetlistProgress();
+      const setlistFolders = await repository.getSetlistFolders();
+      const setlistFolderMemberships = await repository.getSetlistFolderMemberships();
       const bookmarks = await repository.getBookmarks();
       const labels = await repository.getLabels();
       const musicLabels = await repository.getMusicLabels();
@@ -71,6 +77,8 @@ export class BackupRepository {
         setlists,
         setlistItems,
         setlistProgress,
+        setlistFolders,
+        setlistFolderMemberships,
 
         bookmarks,
 
@@ -140,6 +148,7 @@ export class BackupRepository {
         id,
         name,
         description,
+        notes,
         created_at AS createdAt,
         updated_at AS updatedAt,
         last_opened_at AS lastOpenedAt
@@ -160,6 +169,7 @@ export class BackupRepository {
         setlist_id AS setlistId,
         position,
         entry_title AS entryTitle,
+        notes,
         start_page AS startPage,
         end_page AS endPage,
         created_at AS createdAt,
@@ -170,6 +180,23 @@ export class BackupRepository {
         setlist_id ASC,
         position ASC,
         music_id ASC
+    `);
+  }
+
+  private async getSetlistFolders(): Promise<BackupSetlistFolder[]> {
+    return this.db.getAllAsync<BackupSetlistFolder>(`
+      SELECT id, name, parent_id AS parentId,
+        created_at AS createdAt, updated_at AS updatedAt
+      FROM setlist_folders
+      ORDER BY id
+    `);
+  }
+
+  private async getSetlistFolderMemberships(): Promise<BackupSetlistFolderMembership[]> {
+    return this.db.getAllAsync<BackupSetlistFolderMembership>(`
+      SELECT folder_id AS folderId, setlist_id AS setlistId
+      FROM setlist_folder_memberships
+      ORDER BY folder_id, setlist_id
     `);
   }
 
@@ -290,6 +317,7 @@ export class BackupRepository {
     restoredFiles,
     mode,
   }: RestoreLibraryOptions): Promise<RestoreBackupResult> {
+    const folders = validateSetlistOrganisation(library);
     const libraryMusicIds = new Set(library.scores.map((score) => score.id));
     const restoredUriMap = new Map(
       restoredFiles.files
@@ -322,6 +350,7 @@ export class BackupRepository {
 
         await repository.restoreScores(library.scores, restoredUriMap, warnings);
         await repository.restoreSetlists(library.setlists);
+        await repository.restoreSetlistFolders(folders, library.setlistFolderMemberships);
         await repository.restoreSetlistItems(library.setlistItems, restoredMusicIds, warnings);
         await repository.restoreSetlistProgress(library.setlistProgress, warnings);
         await repository.restoreBookmarks(library.bookmarks, restoredMusicIds, warnings);
@@ -343,6 +372,8 @@ export class BackupRepository {
       });
     });
 
+    clearCachedCatalogue();
+
     return {
       restoredScoreCount: restoredMusicIds.size,
       restoredAnnotatedScoreCount: annotationCounts.annotatedScoreCount,
@@ -352,6 +383,8 @@ export class BackupRepository {
       ).length,
       omittedScoreCount: library.scores.length - restoredMusicIds.size,
       restoredSetlistCount: library.setlists.length,
+      restoredSetlistFolderCount: folders.length,
+      restoredSetlistFolderMembershipCount: library.setlistFolderMemberships.length,
       restoredBookmarkCount: library.bookmarks.filter(
         (bookmark) => restoredMusicIds.has(bookmark.musicId)
       ).length,
@@ -362,6 +395,21 @@ export class BackupRepository {
   }
 
   private async clearRestorableData(): Promise<void> {
+  await this.db.runAsync("DELETE FROM setlist_folder_memberships");
+
+  // Deleting a parent first can promote its children into conflicting root names.
+  while (await this.db.getFirstAsync("SELECT id FROM setlist_folders LIMIT 1")) {
+    const { changes } = await this.db.runAsync(`
+      DELETE FROM setlist_folders
+      WHERE id NOT IN (
+        SELECT parent_id FROM setlist_folders WHERE parent_id IS NOT NULL
+      )
+    `);
+    if (changes === 0) {
+      throw new BackupError("The current library contains a circular setlist folder hierarchy.");
+    }
+  }
+
   await this.db.runAsync(
     "DELETE FROM music_bookmarks"
   );
@@ -503,20 +551,41 @@ private async restoreSetlists(
           id,
           name,
           description,
+          notes,
           created_at,
           updated_at,
           last_opened_at
         )
-        VALUES (?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
       `,
       [
         setlist.id,
         setlist.name,
         setlist.description,
+        setlist.notes,
         setlist.createdAt,
         setlist.updatedAt,
         setlist.lastOpenedAt,
       ]
+    );
+  }
+}
+
+private async restoreSetlistFolders(
+  folders: BackupSetlistFolder[],
+  memberships: BackupSetlistFolderMembership[]
+): Promise<void> {
+  for (const folder of folders) {
+    await this.db.runAsync(
+      `INSERT INTO setlist_folders (id, name, parent_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      [folder.id, folder.name, folder.parentId, folder.createdAt, folder.updatedAt]
+    );
+  }
+  for (const membership of memberships) {
+    await this.db.runAsync(
+      "INSERT INTO setlist_folder_memberships (folder_id, setlist_id) VALUES (?, ?)",
+      [membership.folderId, membership.setlistId]
     );
   }
 }
@@ -546,12 +615,13 @@ private async restoreSetlistItems(
           setlist_id,
           position,
           entry_title,
+          notes,
           start_page,
           end_page,
           created_at,
           updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       [
         item.id,
@@ -559,6 +629,7 @@ private async restoreSetlistItems(
         item.setlistId,
         item.position,
         item.entryTitle,
+        item.notes,
         item.startPage,
         item.endPage,
         item.createdAt,

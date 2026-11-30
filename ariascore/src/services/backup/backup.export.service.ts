@@ -5,6 +5,7 @@ import { zip } from "react-native-zip-archive";
 
 import { countAnnotations } from "../annotations/annotationBackup";
 import { snapshotAnnotations } from "../annotations/annotationRepository";
+import { validateSetlistOrganisation } from "./backup.validation";
 import { BackupError } from "./backup.errors";
 import {
   ensureDirectory,
@@ -109,6 +110,8 @@ export class BackupExportService {
         setlists: snapshot.setlists,
         setlistItems: snapshot.setlistItems,
         setlistProgress: snapshot.setlistProgress,
+        setlistFolders: snapshot.setlistFolders,
+        setlistFolderMemberships: snapshot.setlistFolderMemberships,
 
         bookmarks: snapshot.bookmarks,
 
@@ -120,6 +123,7 @@ export class BackupExportService {
         setlistSettings: snapshot.setlistSettings,
       };
 
+      validateSetlistOrganisation(library);
       this.validateRelations(library);
 
       const manifest: CreatedBackup["manifest"] = {
@@ -146,6 +150,8 @@ export class BackupExportService {
 
         statistics: {
           scoreCount: library.scores.length,
+          setlistFolderCount: library.setlistFolders.length,
+          setlistFolderMembershipCount: library.setlistFolderMemberships.length,
           ...countAnnotations(annotations),
           favouriteScoreCount: library.scores.filter((score) => score.isFavourite).length,
 

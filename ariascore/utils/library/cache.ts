@@ -4,16 +4,21 @@ import type {
 
 let cachedCatalogue:
   MusicItemWithAllData[] | null = null;
+let catalogueCacheGeneration = 0;
 
 export const getCachedCatalogue = () =>
   cachedCatalogue;
 
+export const getCatalogueCacheGeneration = () => catalogueCacheGeneration;
+
 export const setCachedCatalogue = (
-  items: MusicItemWithAllData[]
+  items: MusicItemWithAllData[],
+  generation = catalogueCacheGeneration
 ): void => {
-  cachedCatalogue = items;
+  if (generation === catalogueCacheGeneration) cachedCatalogue = items;
 };
 
 export const clearCachedCatalogue = (): void => {
+  catalogueCacheGeneration += 1;
   cachedCatalogue = null;
 };

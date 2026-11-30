@@ -42,6 +42,13 @@ export async function getLastBackupSummary():
       delete parsed.annotationCount;
       delete parsed.favouriteScoreCount;
     }
+    const folderCounts = [parsed.setlistFolderCount, parsed.setlistFolderMembershipCount];
+    if (!folderCounts.every((count) =>
+      typeof count === "number" && Number.isSafeInteger(count) && count >= 0
+    )) {
+      delete parsed.setlistFolderCount;
+      delete parsed.setlistFolderMembershipCount;
+    }
     return parsed;
   } catch (error) {
     console.warn(

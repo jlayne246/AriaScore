@@ -3,11 +3,13 @@ import * as FileSystem from "expo-file-system/legacy";
 import { unzip } from "react-native-zip-archive";
 
 import { validateAnnotationRecords } from "../annotations/annotationBackup";
+import { validateSetlistOrganisation } from "./backup.validation";
 import { BackupError } from "./backup.errors";
 import {
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
   LEGACY_BACKUP_FORMAT_VERSION,
+  PREVIOUS_BACKUP_FORMAT_VERSION,
   type AriaScoreBackupManifest,
   type AriaScoreLibraryBackup,
   type PortableBackupScore,
@@ -136,15 +138,21 @@ export class BackupImportService {
       this.validateLibrary(library, manifest.formatVersion);
       const warnings: RestoreBackupWarning[] = [];
 
-      if (manifest.formatVersion === LEGACY_BACKUP_FORMAT_VERSION) {
+      if (manifest.formatVersion !== BACKUP_FORMAT_VERSION) {
         if (!options.confirmLegacyRestore) {
-          throw new BackupError("This version 2 backup does not contain annotations. Confirm before replacing the current library.");
+          throw new BackupError(`This version ${manifest.formatVersion} backup predates setlist folders and notes. Confirm before replacing the current library.`);
         }
-        if (!await options.confirmLegacyRestore()) return null;
+        if (!await options.confirmLegacyRestore(manifest.formatVersion)) return null;
         warnings.push({
-          reason: "legacy-annotations-unavailable",
-          message: "This version 2 backup contained no annotation data. Previous annotations were replaced.",
+          reason: "legacy-setlist-organisation-unavailable",
+          message: "This backup predates setlist folders and notes. Those fields were cleared during replacement.",
         });
+        if (manifest.formatVersion === LEGACY_BACKUP_FORMAT_VERSION) {
+          warnings.push({
+            reason: "legacy-annotations-unavailable",
+            message: "This version 2 backup contained no annotation data. Previous annotations were replaced.",
+          });
+        }
       }
 
       for (const musicId of manifest.orphanedAnnotationMusicIds ?? []) {
@@ -267,6 +275,7 @@ export class BackupImportService {
 
     if (
       manifest.formatVersion !== BACKUP_FORMAT_VERSION &&
+      manifest.formatVersion !== PREVIOUS_BACKUP_FORMAT_VERSION &&
       manifest.formatVersion !== LEGACY_BACKUP_FORMAT_VERSION
     ) {
       throw new BackupError(
@@ -342,6 +351,13 @@ export class BackupImportService {
     library.annotations = version === LEGACY_BACKUP_FORMAT_VERSION
       ? []
       : validateAnnotationRecords(library.annotations);
+    if (version !== BACKUP_FORMAT_VERSION) {
+      library.setlistFolders = [];
+      library.setlistFolderMemberships = [];
+      library.setlists = library.setlists.map((setlist) => ({ ...setlist, notes: null }));
+      library.setlistItems = library.setlistItems.map((item) => ({ ...item, notes: null }));
+    }
+    validateSetlistOrganisation(library);
     this.validateRelations(library);
   }
 

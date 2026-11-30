@@ -10,7 +10,8 @@ import type { StrokeAnnotation } from "../../annotations/types";
 import { BackupExportService } from "../backup.export.service";
 import { BackupImportService } from "../backupImportService";
 import { BackupRepository } from "../backup.repository";
-import { getDatabase, initDB } from "../../../../utils/database";
+import { getCachedCatalogue, getCatalogueCacheGeneration, setCachedCatalogue } from "../../../../utils/library/cache";
+import { getDatabase, initDB, resetDatabase } from "../../../../utils/database";
 
 type SqlValue = string | number | null;
 type TestSqlite = {
@@ -170,6 +171,18 @@ const oldPdf = "file:///documents/scores/old.pdf";
 const newPdf = "file:///documents/scores/source.pdf";
 const restoreOptions = { mode: "replace" } as const;
 
+function asLegacyBackup(version: 2 | 3) {
+  mockManifest.formatVersion = version;
+  const stats = mockManifest.statistics as Record<string, number>;
+  delete stats.setlistFolderCount;
+  delete stats.setlistFolderMembershipCount;
+  delete mockLibrary.setlistFolders;
+  delete mockLibrary.setlistFolderMemberships;
+  for (const key of ["setlists", "setlistItems"]) {
+    for (const row of mockLibrary[key] as Record<string, unknown>[]) delete row.notes;
+  }
+}
+
 function annotationSnapshot() {
   return snapshotAnnotations(async () => undefined).then((result) => result.annotations);
 }
@@ -195,6 +208,8 @@ function annotationSnapshot() {
   afterAll(() => jest.restoreAllMocks());
 
   beforeEach(async () => {
+    await db.execAsync("DELETE FROM setlist_folders WHERE parent_id IS NOT NULL");
+    await db.execAsync("DELETE FROM setlist_folders");
     for (const table of ["music", "setlists", "labels", "reader_settings"]) {
       await db.execAsync(`DELETE FROM ${table}`);
     }
@@ -212,9 +227,15 @@ function annotationSnapshot() {
     await db.execAsync(`
       INSERT INTO music_metadata (id, title, document_type, composer, page_count)
         VALUES (1, 'Pen', 'Single Work', 'Composer', 5), (2, 'Highlight', 'Single Work', NULL, 5);
-      INSERT INTO setlists (id, name, last_opened_at) VALUES (7, 'Practice', '2026-02-01');
-      INSERT INTO music_setlists (id, music_id, setlist_id, position, entry_title, start_page, end_page)
-        VALUES (6, 2, 7, 1, 'Excerpt', 2, 4);
+      INSERT INTO setlists (id, name, notes, last_opened_at)
+        VALUES (7, 'Practice', 'Tune before the set', '2026-02-01');
+      INSERT INTO music_setlists (id, music_id, setlist_id, position, entry_title, notes, start_page, end_page)
+        VALUES (6, 2, 7, 1, 'Excerpt', 'Watch repeat signs', 2, 4);
+      INSERT INTO setlist_folders (id, name, parent_id)
+        VALUES (1, 'Shared', NULL), (10, 'Concerts', NULL), (11, 'Rehearsals', NULL),
+               (3, 'shared', 10), (4, 'Shared', 11);
+      INSERT INTO setlist_folder_memberships (folder_id, setlist_id)
+        VALUES (3, 7), (4, 7);
       INSERT INTO setlist_progress (setlist_id, setlist_entry_id, page_number) VALUES (7, 6, 3);
       INSERT INTO music_bookmarks (id, music_id, page_number, label, created_at)
         VALUES (9, 1, 2, 'Start here', '2026-01-01');
@@ -226,11 +247,25 @@ function annotationSnapshot() {
     `);
   });
 
-  test("round-trips pen and highlighter vectors, favourites, timestamps, and library records twice", async () => {
+  test("round-trips annotations, favourites, folder memberships, notes, and library records twice", async () => {
     const { uri, manifest } = await exporter.createBackup();
     const originalLibrary = structuredClone(mockLibrary);
+    expect(manifest.formatVersion).toBe(4);
+    expect(mockLibrary.setlists).toEqual([expect.objectContaining({ notes: "Tune before the set" })]);
+    expect(mockLibrary.setlistItems).toEqual([expect.objectContaining({ notes: "Watch repeat signs" })]);
+    expect(mockLibrary.setlistFolders).toEqual([
+      expect.objectContaining({ id: 1, parentId: null }),
+      expect.objectContaining({ id: 3, parentId: 10 }),
+      expect.objectContaining({ id: 4, parentId: 11 }),
+      expect.objectContaining({ id: 10, parentId: null }),
+      expect.objectContaining({ id: 11, parentId: null }),
+    ]);
+    expect(mockLibrary.setlistFolderMemberships).toEqual([
+      { folderId: 3, setlistId: 7 }, { folderId: 4, setlistId: 7 },
+    ]);
     expect(manifest.statistics).toMatchObject({
       annotationCount: 2, annotatedScoreCount: 2, favouriteScoreCount: 1,
+      setlistFolderCount: 5, setlistFolderMembershipCount: 2,
     });
     expect(JSON.stringify(mockLibrary)).not.toContain("file://");
     expect(JSON.stringify(mockManifest)).not.toContain("file://");
@@ -238,11 +273,17 @@ function annotationSnapshot() {
     await saveAnnotations(1, []);
     await saveAnnotations(2, []);
     for (const _ of [1, 2]) {
+      const previousGeneration = getCatalogueCacheGeneration();
+      setCachedCatalogue([]);
       const result = await importer.restoreBackup(uri, restoreOptions);
+      setCachedCatalogue([], previousGeneration);
+      expect(getCachedCatalogue()).toBeNull();
       expect(result).toMatchObject({
         restoredAnnotationCount: 2,
         restoredAnnotatedScoreCount: 2,
         restoredFavouriteScoreCount: 1,
+        restoredSetlistFolderCount: 5,
+        restoredSetlistFolderMembershipCount: 2,
         warnings: [],
       });
       expect(await loadAnnotations(1)).toEqual([pen]);
@@ -255,7 +296,7 @@ function annotationSnapshot() {
 
   test("requires explicit confirmation for v2 and defaults favourites to false", async () => {
     await exporter.createBackup();
-    mockManifest.formatVersion = 2;
+    asLegacyBackup(2);
     delete mockManifest.orphanedAnnotationMusicIds;
     const stats = mockManifest.statistics as Record<string, number>;
     delete stats.annotationCount;
@@ -274,31 +315,113 @@ function annotationSnapshot() {
       .resolves.toMatchObject({
         restoredAnnotationCount: 0,
         restoredFavouriteScoreCount: 0,
-        warnings: [expect.objectContaining({ reason: "legacy-annotations-unavailable" })],
+        restoredSetlistFolderCount: 0,
+        restoredSetlistFolderMembershipCount: 0,
+        warnings: [
+          expect.objectContaining({ reason: "legacy-setlist-organisation-unavailable" }),
+          expect.objectContaining({ reason: "legacy-annotations-unavailable" }),
+        ],
       });
-    expect(confirmLegacyRestore).toHaveBeenCalledTimes(2);
+    expect(confirmLegacyRestore.mock.calls).toEqual([[2], [2]]);
     expect(await loadAnnotations(1)).toEqual([]);
     expect(await loadAnnotations(2)).toEqual([]);
   });
 
-  test("treats an explicit empty v3 collection as intentional", async () => {
-    await saveAnnotations(1, []);
-    await saveAnnotations(2, []);
+  test("restores v3 annotations and favourites while clearing folders and notes", async () => {
+    const { uri } = await exporter.createBackup();
+    asLegacyBackup(3);
+
+    await expect(importer.restoreBackup(uri, restoreOptions)).rejects.toThrow(/confirm/i);
+    const confirmLegacyRestore = jest.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await expect(importer.restoreBackup(uri, { ...restoreOptions, confirmLegacyRestore })).resolves.toBeNull();
+    expect((await repository.createSnapshot()).setlistFolders).toHaveLength(5);
+
+    await expect(importer.restoreBackup(uri, { ...restoreOptions, confirmLegacyRestore })).resolves.toMatchObject({
+      restoredAnnotationCount: 2,
+      restoredFavouriteScoreCount: 1,
+      restoredSetlistFolderCount: 0,
+      restoredSetlistFolderMembershipCount: 0,
+      warnings: [expect.objectContaining({ reason: "legacy-setlist-organisation-unavailable" })],
+    });
+    expect(confirmLegacyRestore.mock.calls).toEqual([[3], [3]]);
+    const snapshot = await repository.createSnapshot();
+    expect(snapshot.setlists[0].notes).toBeNull();
+    expect(snapshot.setlistItems[0].notes).toBeNull();
+    expect(snapshot.setlistFolders).toEqual([]);
+    expect(snapshot.setlistFolderMemberships).toEqual([]);
+    expect(await loadAnnotations(1)).toEqual([pen]);
+  });
+
+  test("treats an explicit empty annotation collection as intentional", async () => {
     const { uri } = await exporter.createBackup();
     mockLibrary.annotations = [];
-    await saveAnnotations(1, [pen]);
-    const confirmLegacyRestore = jest.fn();
-    await expect(importer.restoreBackup(uri, { ...restoreOptions, confirmLegacyRestore }))
+    await expect(importer.restoreBackup(uri, restoreOptions))
       .resolves.toMatchObject({ restoredAnnotationCount: 0, warnings: [] });
-    expect(confirmLegacyRestore).not.toHaveBeenCalled();
     expect(await loadAnnotations(1)).toEqual([]);
+  });
+
+  test.each([
+    ["missing folders", () => { delete mockLibrary.setlistFolders; }],
+    ["missing memberships", () => { delete mockLibrary.setlistFolderMemberships; }],
+    ["duplicate folder ID", () => { folder(3).id = 1; }],
+    ["missing parent", () => { folder(3).parentId = 999; }],
+    ["self-parent", () => { folder(3).parentId = 3; }],
+    ["circular hierarchy", () => { folder(10).parentId = 3; }],
+    ["duplicate root name", () => { folder(10).name = "sHaReD"; }],
+    ["duplicate sibling name", () => { folder(4).parentId = 10; }],
+    ["missing membership folder", () => { membership().folderId = 999; }],
+    ["missing membership setlist", () => { membership().setlistId = 999; }],
+    ["duplicate membership", () => { (mockLibrary.setlistFolderMemberships as unknown[]).push(membership()); }],
+    ["invalid setlist notes", () => { (mockLibrary.setlists as Record<string, unknown>[])[0].notes = 42; }],
+    ["missing entry notes", () => { delete (mockLibrary.setlistItems as Record<string, unknown>[])[0].notes; }],
+  ] as const)("rejects %s before staging PDFs or replacing data", async (_defect, corrupt) => {
+    const { uri } = await exporter.createBackup();
+    const before = await repository.createSnapshot();
+    const managedFiles = () => [...mockFiles.keys()].filter((path) => path.startsWith("file:///documents/scores/"));
+    const filesBefore = managedFiles();
+    corrupt();
+    await expect(importer.restoreBackup(uri, restoreOptions)).rejects.toThrow(/folder|setlist/i);
+    expect(await repository.createSnapshot()).toEqual(before);
+    expect(managedFiles()).toEqual(filesBefore);
+    expect(await loadAnnotations(1)).toEqual([pen]);
+  });
+
+  function folder(id: number) {
+    return (mockLibrary.setlistFolders as { id: number; name: string; parentId: number | null }[])
+      .find((record) => record.id === id)!;
+  }
+
+  function membership() {
+    return (mockLibrary.setlistFolderMemberships as { folderId: number; setlistId: number }[])[0];
+  }
+
+  test("rolls back the schema reset if annotation staging fails", async () => {
+    const before = await repository.createSnapshot();
+    setCachedCatalogue([]);
+    mockNextTransactionFailure = "ariascore-annotations.db";
+    await expect(resetDatabase()).rejects.toThrow(/injected commit failure/i);
+    expect(await repository.createSnapshot()).toEqual(before);
+    expect(await loadAnnotations(1)).toEqual([pen]);
+    expect(getCachedCatalogue()).toEqual([]);
+    expect(await db.getFirstAsync("PRAGMA foreign_keys")).toEqual({ foreign_keys: 1 });
+  });
+
+  test("reset rebuilds the folder schema and clears the catalogue and annotations", async () => {
+    setCachedCatalogue([]);
+    await expect(resetDatabase()).resolves.toBe(true);
+    expect(getCachedCatalogue()).toBeNull();
+    expect(await loadAnnotations(1)).toEqual([]);
+    expect(await repository.createSnapshot()).toMatchObject({
+      scores: [], setlists: [], setlistItems: [], setlistFolders: [], setlistFolderMemberships: [],
+    });
+    expect(await db.getFirstAsync("PRAGMA foreign_key_check")).toBeNull();
   });
 
   test.each(["missing collection", "invalid geometry", "unsupported version"])(
     "rejects %s before touching existing data", async (defect) => {
       const { uri } = await exporter.createBackup();
       if (defect === "missing collection") delete mockLibrary.annotations;
-      if (defect === "unsupported version") mockManifest.formatVersion = 4;
+      if (defect === "unsupported version") mockManifest.formatVersion = 5;
       if (defect === "invalid geometry") {
         const annotations = mockLibrary.annotations as { annotations: StrokeAnnotation[] }[];
         annotations[0].annotations[0].points[0].x = 3;
@@ -339,6 +462,10 @@ function annotationSnapshot() {
       const { uri } = await exporter.createBackup();
       await saveAnnotations(1, [highlighter]);
       const before = await annotationSnapshot();
+      const libraryBefore = await repository.createSnapshot();
+      folder(3).name = "Incoming folder";
+      (mockLibrary.setlists as Record<string, unknown>[])[0].notes = "Incoming notes";
+      setCachedCatalogue([]);
       const filesBefore = [...mockFiles.keys()].filter((file) => file.includes("/documents/"));
       if (failure === "annotation insert") mockNextWriteFailure = "ariascore-annotations.db";
       if (failure === "library commit") mockNextTransactionFailure = "ariascore.db";
@@ -346,6 +473,8 @@ function annotationSnapshot() {
       await expect(importer.restoreBackup(uri, restoreOptions)).rejects.toThrow(/injected/i);
       expect(await annotationSnapshot()).toEqual(before);
       expect(await repository.getCurrentMusicUris()).toEqual([oldPdf, newPdf]);
+      expect(await repository.createSnapshot()).toEqual(libraryBefore);
+      expect(getCachedCatalogue()).toEqual([]);
       expect([...mockFiles.keys()].filter((file) => file.includes("/documents/"))).toEqual(filesBefore);
     }
   );

@@ -21,6 +21,8 @@ import { RootStackParamList } from "../types";
 import {
   BackupError,
   BackupRepository,
+  LEGACY_BACKUP_FORMAT_VERSION,
+  type RestoreBackupOptions,
   type BackupSummary,
   type CreatedBackup,
 } from "../src/services/backup";
@@ -39,7 +41,7 @@ import { useAppTheme } from "../utils/theme/useAppTheme";
 function summarizeBackup({ manifest, fileName }: CreatedBackup): BackupSummary {
   const {
     scoreCount, setlistCount, bookmarkCount, annotatedScoreCount,
-    annotationCount, favouriteScoreCount,
+    annotationCount, favouriteScoreCount, setlistFolderCount, setlistFolderMembershipCount,
   } = manifest.statistics;
   return {
     fileName,
@@ -50,12 +52,15 @@ function summarizeBackup({ manifest, fileName }: CreatedBackup): BackupSummary {
     annotatedScoreCount,
     annotationCount,
     favouriteScoreCount,
+    setlistFolderCount,
+    setlistFolderMembershipCount,
   };
 }
 
 function describeBackup({ manifest }: CreatedBackup): string {
   const stats = manifest.statistics;
   const lines = [
+    `${stats.setlistFolderCount} setlist folders · ${stats.setlistFolderMembershipCount} folder memberships`,
     `${stats.annotatedScoreCount} annotated scores · ${stats.annotationCount} annotations · ${stats.favouriteScoreCount} favourites`,
   ];
   if (stats.omittedPdfCount > 0) {
@@ -68,11 +73,14 @@ function describeBackup({ manifest }: CreatedBackup): string {
   return lines.join("\n");
 }
 
-function confirmLegacyRestore(): Promise<boolean> {
+const confirmLegacyRestore: NonNullable<RestoreBackupOptions["confirmLegacyRestore"]> = (version) => {
+  const annotationWarning = version === LEGACY_BACKUP_FORMAT_VERSION
+    ? " This backup also predates annotations and favourites. Your current annotations and favourites will be cleared."
+    : "";
   return new Promise((resolve) => {
     Alert.alert(
-      "Restore a version 2 backup?",
-      "This backup contains no annotation or favourite data. Restoring it will discard your current annotations and restore scores without favourites. Save a new backup first if you want to keep them.",
+      `Restore a version ${version} backup?`,
+      `Restoring this backup will clear your current setlist folders, folder memberships, and performance notes.${annotationWarning} Save a new backup first to keep this data.`,
       [
         { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
         { text: "Replace Library", style: "destructive", onPress: () => resolve(true) },
@@ -80,7 +88,7 @@ function confirmLegacyRestore(): Promise<boolean> {
       { cancelable: true, onDismiss: () => resolve(false) }
     );
   });
-}
+};
 
 export default function BackupsScreen() {
   type BackupsNavigationProp =
@@ -326,6 +334,7 @@ export default function BackupsScreen() {
         `${result.restoredSetlistCount} setlist${
           result.restoredSetlistCount === 1 ? "" : "s"
         } restored`,
+        `${result.restoredSetlistFolderCount} setlist folders · ${result.restoredSetlistFolderMembershipCount} folder memberships restored`,
         `${result.restoredBookmarkCount} bookmark${
           result.restoredBookmarkCount === 1 ? "" : "s"
         } restored`,
@@ -520,7 +529,8 @@ export default function BackupsScreen() {
         {[
           "Scores, favourites, and library metadata",
           "Pen and highlighter annotations",
-          "Setlists and their score order",
+          "Setlists, folders, and folder memberships",
+          "Setlist score order and performance notes",
           "Bookmarks",
           "Portable backup format information",
           "Application and database schema versions",
@@ -647,6 +657,8 @@ export default function BackupsScreen() {
               {lastBackup.scoreCount} scores ·{" "}
               {lastBackup.setlistCount} setlists ·{" "}
               {lastBackup.bookmarkCount} bookmarks
+              {lastBackup.setlistFolderCount !== undefined &&
+                `\n${lastBackup.setlistFolderCount} setlist folders · ${lastBackup.setlistFolderMembershipCount} folder memberships`}
               {lastBackup.annotationCount !== undefined &&
                 `\n${lastBackup.annotatedScoreCount} annotated scores · ${lastBackup.annotationCount} annotations · ${lastBackup.favouriteScoreCount} favourites`}
             </Text>

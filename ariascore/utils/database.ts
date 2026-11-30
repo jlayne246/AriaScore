@@ -10,7 +10,8 @@ import * as SQLite from 'expo-sqlite';
  * */ 
 import * as FileSystem from "expo-file-system/legacy";
 
-import { recoverAnnotationRestore } from "../src/services/annotations/annotationRepository";
+import { randomUUID } from "expo-crypto";
+import { recoverAnnotationRestore, withAnnotationReplacement } from "../src/services/annotations/annotationRepository";
 
 import * as troubleshooting from "./troubleshooting";
 
@@ -39,6 +40,8 @@ import {
 } from "./library/types";
 
 import {
+  clearCachedCatalogue,
+  getCatalogueCacheGeneration,
   setCachedCatalogue,
 } from "./library/cache";
 
@@ -128,6 +131,28 @@ export const initDB = async (): Promise<void> => {
         );
       `);
 
+      console.log("DB init: creating setlist_folders table");
+
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS setlist_folders (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+          name TEXT NOT NULL
+            CHECK (length(trim(name)) > 0),
+
+          parent_id INTEGER,
+
+          created_at TEXT DEFAULT (datetime('now')),
+          updated_at TEXT DEFAULT (datetime('now')),
+
+          FOREIGN KEY (parent_id)
+            REFERENCES setlist_folders(id)
+            ON DELETE SET NULL,
+
+          CHECK (parent_id IS NULL OR parent_id != id)
+        );
+      `);
+
       console.log(
         "DB init: creating setlist_folder_memberships table"
       );
@@ -191,28 +216,6 @@ export const initDB = async (): Promise<void> => {
           FOREIGN KEY (setlist_id)
             REFERENCES setlists(id)
             ON DELETE CASCADE
-        );
-      `);
-
-      console.log("DB init: creating setlist_folders table");
-
-      await db.execAsync(`
-        CREATE TABLE IF NOT EXISTS setlist_folders (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-
-          name TEXT NOT NULL
-            CHECK (length(trim(name)) > 0),
-
-          parent_id INTEGER,
-
-          created_at TEXT DEFAULT (datetime('now')),
-          updated_at TEXT DEFAULT (datetime('now')),
-
-          FOREIGN KEY (parent_id)
-            REFERENCES setlist_folders(id)
-            ON DELETE SET NULL,
-
-          CHECK (parent_id IS NULL OR parent_id != id)
         );
       `);
 
@@ -1324,6 +1327,8 @@ export const removeAllMusicEntriesFromSetlist = async (
  */
 
 const ALL_APP_TABLES = [
+  "setlist_folder_memberships",
+  "setlist_folders",
   "music_labels",
   "music_bookmarks",
   "music_settings",
@@ -1340,8 +1345,14 @@ const ALL_APP_TABLES = [
 export const dropTables = async (
   tableNames: readonly string[] = ALL_APP_TABLES
 ): Promise<boolean> => {
-  const db = await openDatabase();
+  return dropDatabaseTables(await openDatabase(), tableNames);
+};
 
+async function dropDatabaseTables(
+  db: SQLite.SQLiteDatabase,
+  tableNames: readonly string[],
+  beforeCommit?: () => Promise<void>
+): Promise<boolean> {
   try {
     await db.execAsync("PRAGMA foreign_keys = OFF;");
     await db.execAsync("BEGIN TRANSACTION;");
@@ -1356,7 +1367,9 @@ export const dropTables = async (
       DROP INDEX IF EXISTS idx_music_metadata_title_composer;
     `);
 
+    await beforeCommit?.();
     await db.execAsync("COMMIT;");
+    clearCachedCatalogue();
     await db.execAsync("PRAGMA foreign_keys = ON;");
 
     return true;
@@ -1368,27 +1381,38 @@ export const dropTables = async (
 
     throw error;
   }
+}
+
+/**
+ * Reset the database by dropping app tables and reinitializing the schema.
+ */
+export const resetDatabase = async () => {
+  await _initPromise;
+  const db = await openDatabase();
+  const token = randomUUID();
+  let schemaDropped = false;
+
+  try {
+    await withAnnotationReplacement(db, token, [], async (stageAnnotations) => {
+      await dropDatabaseTables(db, ALL_APP_TABLES, async () => {
+        // Keep the commit marker so startup can resolve an interrupted reset.
+        await db.runAsync(
+          `INSERT INTO backup_restore_commit (id, token) VALUES (1, ?)
+           ON CONFLICT(id) DO UPDATE SET token = excluded.token`,
+          token
+        );
+        await stageAnnotations();
+      });
+      schemaDropped = true;
+    });
+  } finally {
+    if (schemaDropped) _initPromise = null;
+  }
+
+  await initDB();
+  console.log("Database has been reset successfully");
+  return true;
 };
-  
-  /**
-   * Reset the database by dropping all tables and reinitializing
-   * Useful during development or for features like "Reset App Data"
-   */
-  export const resetDatabase = async () => {
-    try {
-      // Drop tables in the correct order (respecting foreign key constraints)
-      await dropTables();
-      
-      // Reinitialize the database structure
-      await initDB();
-      
-      console.log('Database has been reset successfully');
-      return true;
-    } catch (error) {
-      console.error('Failed to reset database:', error);
-      throw error;
-    }
-  };
 
 /**
  * Saves or updates metadata for a music item
@@ -1598,6 +1622,7 @@ export const getAllLabels = async (): Promise<Label[]> => {
 export const getMusicWithAllData = async (): Promise<
   MusicItemWithAllData[]
 > => {
+  const cacheGeneration = getCatalogueCacheGeneration();
   const db = await openDatabase();
 
   try {
@@ -1608,7 +1633,7 @@ export const getMusicWithAllData = async (): Promise<
       );
 
     if (musicItems.length === 0) {
-      setCachedCatalogue([]);
+      setCachedCatalogue([], cacheGeneration);
       return [];
     }
 
@@ -1739,7 +1764,7 @@ export const getMusicWithAllData = async (): Promise<
       };
     });
 
-    setCachedCatalogue(catalogue);
+    setCachedCatalogue(catalogue, cacheGeneration);
     
     return catalogue;
   } catch (error) {
