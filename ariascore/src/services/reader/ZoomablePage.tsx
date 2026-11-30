@@ -34,6 +34,7 @@ interface ZoomablePageProps {
 
   maxScale?: number;
   resetKey?: string | number;
+  focusTarget?: { point: { x: number; y: number }; request: number };
 
   annotationMode: boolean;
   palmRejectionEnabled: boolean;
@@ -85,6 +86,7 @@ export function ZoomablePage({
   pageHeight,
   maxScale = DEFAULT_MAX_SCALE,
   resetKey,
+  focusTarget,
   annotationMode,
   palmRejectionEnabled,
 }: ZoomablePageProps) {
@@ -181,6 +183,16 @@ export function ZoomablePage({
   useEffect(() => {
     reset();
   }, [resetKey]);
+
+  useEffect(() => {
+    if (!focusTarget || viewportWidth <= 0 || viewportHeight <= 0) return;
+    const targetScale = Math.min(maxScale, 2);
+    const x = (0.5 - focusTarget.point.x) * pageWidth * targetScale;
+    const y = (0.5 - focusTarget.point.y) * pageHeight * targetScale;
+    scale.value = withTiming(targetScale);
+    translateX.value = withTiming(clamp(x, -boundX(targetScale), boundX(targetScale)));
+    translateY.value = withTiming(clamp(y, -boundY(targetScale), boundY(targetScale)));
+  }, [focusTarget, maxScale, pageWidth, pageHeight, viewportWidth, viewportHeight]);
 
   // PINCH + TWO-FINGER MOVEMENT
   //

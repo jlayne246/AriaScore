@@ -8,6 +8,7 @@ import {
 } from "react-native";
 
 import { AnnotationCanvas } from "../../src/services/annotations/AnnotationCanvas";
+import ReaderAnnotationsMenu from "../../components/reader/ReaderAnnotationsMenu";
 import { AnnotationToolbar } from "../../src/services/annotations/AnnotationToolbar";
 
 import {
@@ -67,8 +68,8 @@ export default function AnnotationTestScreen() {
       </Text>
 
       <AnnotationToolbar
-        settings={settings}
-        onChange={setSettings}
+        tool={settings.tool}
+        toolMenu={<ReaderAnnotationsMenu editing settings={settings} onChange={setSettings} />}
         onUndo={() =>
           setCursor((i) => Math.max(0, i - 1))
         }

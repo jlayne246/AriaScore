@@ -2,7 +2,7 @@ import * as SQLite from "expo-sqlite";
 
 import { validateAnnotationRecords, type AnnotationRecord } from "./annotationBackup";
 
-import type { StrokeAnnotation } from "./types";
+import type { Annotation } from "./types";
 
 const DATABASE_NAME = "ariascore-annotations.db";
 
@@ -59,7 +59,7 @@ async function getDatabase() {
 
 export async function loadAnnotations(
   musicId: number
-): Promise<StrokeAnnotation[]> {
+): Promise<Annotation[]> {
   assertAnnotationsAvailable();
   // Wait for any outstanding write for this score.
   await pendingWrites.get(musicId);
@@ -89,12 +89,12 @@ export async function loadAnnotations(
     );
   }
 
-  return parsed as StrokeAnnotation[];
+  return validateAnnotationRecords([{ musicId, updatedAt: 0, annotations: parsed }])[0].annotations;
 }
 
 export async function saveAnnotations(
   musicId: number,
-  annotations: StrokeAnnotation[]
+  annotations: Annotation[]
 ): Promise<void> {
   assertAnnotationsAvailable();
   // Capture a snapshot, not the mutable state object.

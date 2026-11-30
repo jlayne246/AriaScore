@@ -1,9 +1,9 @@
-import type { StrokeAnnotation } from "./types";
+import type { Annotation } from "./types";
 
 export interface AnnotationRecord {
   musicId: number;
   updatedAt: number;
-  annotations: StrokeAnnotation[];
+  annotations: Annotation[];
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -25,19 +25,29 @@ function isPoint(value: unknown): boolean {
     (value.pressure === undefined || isFiniteNumber(value.pressure));
 }
 
-function isStroke(value: unknown): value is StrokeAnnotation {
-  return isObject(value) &&
+function isAnnotation(value: unknown, allowObjects: boolean): value is Annotation {
+  if (!(isObject(value) &&
     typeof value.id === "string" && value.id.length > 0 &&
-    (value.type === "pen" || value.type === "highlighter") &&
     isNonnegativeInteger(value.pageIndex) &&
     typeof value.color === "string" && value.color.trim().length > 0 &&
     isFiniteNumber(value.opacity) && value.opacity >= 0 && value.opacity <= 1 &&
-    isFiniteNumber(value.strokeWidth) && value.strokeWidth > 0 &&
-    isNonnegativeInteger(value.createdAt) && isNonnegativeInteger(value.updatedAt) &&
-    Array.isArray(value.points) && value.points.length > 0 && value.points.every(isPoint);
+    isNonnegativeInteger(value.createdAt) && isNonnegativeInteger(value.updatedAt))) return false;
+  if (value.type === "pen" || value.type === "highlighter") {
+    return isFiniteNumber(value.strokeWidth) && value.strokeWidth > 0 &&
+      Array.isArray(value.points) && value.points.length > 0 && value.points.every(isPoint);
+  }
+  if (!allowObjects || !isPoint(value.position) || !isFiniteNumber(value.size) || value.size <= 0 || value.size > 1) return false;
+  if (value.type === "symbol") return typeof value.glyph === "string" && /^[a-z0-9]+$/i.test(value.glyph) && value.glyph.length <= 100;
+  if (value.type === "text") {
+    return typeof value.text === "string" && value.text.trim().length > 0 && value.text.length <= 500 &&
+      (value.font === "system" || value.font === "serif" || value.font === "monospace");
+  }
+  return value.type === "link" && isNonnegativeInteger(value.targetPageIndex) &&
+    (value.appearance === "marker" || value.appearance === "hotspot") &&
+    (value.targetPosition === undefined || isPoint(value.targetPosition));
 }
 
-export function validateAnnotationRecords(value: unknown): AnnotationRecord[] {
+export function validateAnnotationRecords(value: unknown, allowObjects = true): AnnotationRecord[] {
   if (!Array.isArray(value)) {
     throw new Error("The backup contains an invalid annotation collection.");
   }
@@ -49,7 +59,7 @@ export function validateAnnotationRecords(value: unknown): AnnotationRecord[] {
         musicIds.has(record.musicId) ||
         !isNonnegativeInteger(record.updatedAt) ||
         !Array.isArray(record.annotations) ||
-        !record.annotations.every(isStroke) ||
+        !record.annotations.every((item): item is Annotation => isAnnotation(item, allowObjects)) ||
         new Set(record.annotations.map((stroke) => stroke.id)).size !== record.annotations.length) {
       throw new Error(`Annotation record ${index + 1} is invalid or duplicated.`);
     }

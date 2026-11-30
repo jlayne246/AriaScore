@@ -12,7 +12,9 @@ import {
 } from "react-native-gesture-handler";
 
 import {
+  AnnotationObject,
   AnnotationPoint,
+  LinkAnnotation,
   DrawingSettings,
   StrokeAnnotation,
 } from "./types";
@@ -22,11 +24,20 @@ import {
   useZoomSinglePanGesture,
 } from "../reader/ZoomablePage";
 
+import { AnnotationObjectLayer, objectBounds, objectHit, type ReaderTapRef } from "./AnnotationObjectLayer";
+
 interface Props {
   pageIndex: number;
   width: number;
   height: number;
   strokes: StrokeAnnotation[];
+  objects?: AnnotationObject[];
+  selectedId?: string;
+  readerTaps?: ReaderTapRef[];
+  pendingLink?: LinkAnnotation;
+  onSelectObject?: (id?: string) => void;
+  onPlaceObject?: (pageIndex: number, point: AnnotationPoint, existing?: AnnotationObject, size?: number) => void;
+  onFollowLink?: (link: LinkAnnotation) => void;
   settings: DrawingSettings;
 
   readOnly?: boolean;
@@ -107,7 +118,8 @@ function isStrokeHitAlongMovement(
   from: AnnotationPoint,
   to: AnnotationPoint,
   width: number,
-  height: number
+  height: number,
+  eraserWidth: number
 ): boolean {
   const distance = Math.hypot(
     (to.x - from.x) * width,
@@ -133,7 +145,8 @@ function isStrokeHitAlongMovement(
         x,
         y,
         width,
-        height
+        height,
+        eraserWidth
       )
     ) {
       return true;
@@ -148,7 +161,8 @@ function isStrokeHit(
   x: number,
   y: number,
   width: number,
-  height: number
+  height: number,
+  eraserWidth: number
 ): boolean {
   const points = stroke.points;
   if (!points.length) return false;
@@ -157,8 +171,8 @@ function isStrokeHit(
   const py = y * height;
 
   const radius = Math.max(
-    12,
-    (stroke.strokeWidth * width) / 2 + 6
+    1,
+    (stroke.strokeWidth * width) / 2 + eraserWidth / 2
   );
 
   if (points.length === 1) {
@@ -191,11 +205,20 @@ function isStrokeHit(
   return false;
 }
 
+const emptyObjects: AnnotationObject[] = [];
+
 export function AnnotationCanvas({
   pageIndex,
   width,
   height,
   strokes,
+  objects = emptyObjects,
+  selectedId,
+  readerTaps,
+  pendingLink,
+  onSelectObject,
+  onPlaceObject,
+  onFollowLink,
   settings,
   readOnly = false,
   onAddStroke,
@@ -221,17 +244,11 @@ export function AnnotationCanvas({
   const [pendingErasedIds, setPendingErasedIds] =
     useState<Set<string>>(() => new Set());
 
+  const objectGesture = useRef<{ start: AnnotationPoint; existing?: AnnotationObject; resize?: boolean } | null>(null);
+  const [objectPreview, setObjectPreview] = useState<AnnotationObject | null>(null);
   const zoomPinch = useZoomPinchGesture();
   const zoomSinglePan = useZoomSinglePanGesture();
 
-  React.useEffect(() => {
-    console.log("[Annotation DEBUG] Canvas received:", {
-      pageIndex,
-      readOnly,
-      strokeCount: strokes.length,
-      strokeIds: strokes.map((s) => s.id),
-    });
-  }, [pageIndex, readOnly, strokes]);
 
   const toPoint = (
     x: number,
@@ -271,7 +288,7 @@ export function AnnotationCanvas({
 
     const newlyErased: string[] = [];
 
-    for (const stroke of strokes) {
+    for (const stroke of settings.eraserBehavior === "objects" ? [] : strokes) {
       if (erasedIdsRef.current.has(stroke.id)) {
         continue;
       }
@@ -282,7 +299,8 @@ export function AnnotationCanvas({
           previous,
           point,
           width,
-          height
+          height,
+          settings.width
         )
       ) {
         erasedIdsRef.current.add(stroke.id);
@@ -290,6 +308,22 @@ export function AnnotationCanvas({
       }
     }
 
+    if (settings.eraserBehavior === "objects" || settings.eraserBehavior === "all") {
+      for (const object of objects) {
+        if (erasedIdsRef.current.has(object.id)) continue;
+        const steps = Math.max(1, Math.ceil(Math.hypot((point.x - previous.x) * width, (point.y - previous.y) * height) / 10));
+        let hit = false;
+        for (let step = 1; step <= steps && !hit; step++) {
+          const t = step / steps;
+          hit = objectHit(object, { x: previous.x + (point.x - previous.x) * t, y: previous.y + (point.y - previous.y) * t },
+            width, height, settings.width / 2);
+        }
+        if (hit) {
+          erasedIdsRef.current.add(object.id);
+          newlyErased.push(object.id);
+        }
+      }
+    }
     lastEraserPointRef.current = point;
 
     if (newlyErased.length > 0) {
@@ -305,20 +339,7 @@ export function AnnotationCanvas({
     pointer: PointerType,
     pressure?: number
   ) => {
-    console.log("[Annotation] Touch started", {
-        x,
-        y,
-        pointer,
-        inputMode: settings.inputMode,
-    });
-
     acceptedRef.current = acceptsInput(pointer);
-
-    console.log(
-        "[Annotation] Input accepted:",
-        acceptedRef.current
-    );
-
     if (!acceptedRef.current) return;
 
     stylusActiveRef.current =
@@ -336,6 +357,14 @@ export function AnnotationCanvas({
       return;
     }
 
+    if (settings.tool !== "pen" && settings.tool !== "highlighter") {
+      const selected = !pendingLink ? objects.find((object) => object.id === selectedId) : undefined;
+      const box = selected ? objectBounds(selected, width, height) : undefined;
+      const resize = !!box && Math.hypot(point.x * width - box.left - box.width, point.y * height - box.top - box.height) <= 14;
+      const existing = resize ? selected : !pendingLink ? [...objects].reverse().find((object) => objectHit(object, point, width, height)) : undefined;
+      objectGesture.current = { start: point, existing, resize };
+      return;
+    }
     const now = Date.now();
 
     const stroke: StrokeAnnotation = {
@@ -356,6 +385,15 @@ export function AnnotationCanvas({
     setDraft(stroke);
   };
 
+  const transformObject = (gesture: NonNullable<typeof objectGesture.current>, point: AnnotationPoint) => {
+    const object = gesture.existing;
+    if (!object) return undefined;
+    const dx = point.x - gesture.start.x;
+    const dy = point.y - gesture.start.y;
+    return gesture.resize ? { ...object, size: Math.max(0.008, Math.min(object.type === "link" ? 0.064 : 0.144, object.size + (dx + dy * height / width) / 2)) } :
+      { ...object, position: { x: clamp(object.position.x + dx), y: clamp(object.position.y + dy) } };
+  };
+
   const move = (
     x: number,
     y: number,
@@ -369,6 +407,12 @@ export function AnnotationCanvas({
       return;
     }
 
+    const gesture = objectGesture.current;
+    if (gesture) {
+      const transformed = transformObject(gesture, toPoint(x, y));
+      if (transformed) setObjectPreview(transformed);
+      return;
+    }
     const current = draftRef.current;
     if (!current) return;
 
@@ -384,7 +428,23 @@ export function AnnotationCanvas({
     setDraft(updated);
   };
 
-  const finish = (commit: boolean) => {
+  const finish = (commit: boolean, point: AnnotationPoint) => {
+    const gesture = objectGesture.current;
+    if (gesture && commit && acceptedRef.current) {
+      const existing = gesture.existing;
+      if (!existing) {
+        onSelectObject?.();
+        onPlaceObject?.(pageIndex, point);
+      } else {
+        onSelectObject?.(existing.id);
+        if (Math.hypot((point.x - gesture.start.x) * width, (point.y - gesture.start.y) * height) >= 3) {
+          const transformed = transformObject(gesture, point);
+          if (transformed) onPlaceObject?.(pageIndex, transformed.position, existing, transformed.size);
+        }
+      }
+    }
+    objectGesture.current = null;
+    setObjectPreview(null);
     if (settings.tool === "eraser") {
       const ids = [...erasedIdsRef.current];
 
@@ -393,12 +453,6 @@ export function AnnotationCanvas({
         acceptedRef.current &&
         ids.length > 0
       ) {
-        console.log(
-          "[Annotation] Batch erasing:",
-          ids.length,
-          "strokes"
-        );
-
         onEraseStrokes(ids);
       }
 
@@ -444,8 +498,8 @@ export function AnnotationCanvas({
         event.stylusData?.pressure
       );
     })
-    .onFinalize((_event, success) => {
-      finish(success);
+    .onFinalize((event, success) => {
+      finish(success, toPoint(event.x, event.y));
     });
 
   if (zoomPinch) {
@@ -468,7 +522,7 @@ export function AnnotationCanvas({
     <View
         style={{ width, height }}
         collapsable={false}
-        pointerEvents={readOnly ? "none" : "auto"}
+        pointerEvents={readOnly ? "box-none" : "auto"}
     >
         <Canvas
         style={StyleSheet.absoluteFill}
@@ -493,6 +547,10 @@ export function AnnotationCanvas({
             />
         ))}
         </Canvas>
+        <AnnotationObjectLayer objects={[...objects.filter((object) => !pendingErasedIds.has(object.id))
+          .map((object) => object.id === objectPreview?.id ? objectPreview : object),
+          ...(pendingLink?.pageIndex === pageIndex ? [pendingLink] : [])]}
+          width={width} height={height} editing={!readOnly} selectedId={selectedId} onFollowLink={onFollowLink} readerTaps={readerTaps} />
     </View>
     );
 

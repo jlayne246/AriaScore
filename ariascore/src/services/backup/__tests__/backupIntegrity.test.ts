@@ -6,7 +6,8 @@ import {
   saveAnnotations,
   snapshotAnnotations,
 } from "../../annotations/annotationRepository";
-import type { StrokeAnnotation } from "../../annotations/types";
+import { defaultAnnotationPreferences, loadAnnotationPreferences, saveAnnotationPreferences } from "../../annotations/annotationPreferences";
+import type { AnnotationObject, StrokeAnnotation } from "../../annotations/types";
 import { BackupExportService } from "../backup.export.service";
 import { BackupImportService } from "../backupImportService";
 import { BackupRepository } from "../backup.repository";
@@ -250,7 +251,7 @@ function annotationSnapshot() {
   test("round-trips annotations, favourites, folder memberships, notes, and library records twice", async () => {
     const { uri, manifest } = await exporter.createBackup();
     const originalLibrary = structuredClone(mockLibrary);
-    expect(manifest.formatVersion).toBe(4);
+    expect(manifest.formatVersion).toBe(5);
     expect(mockLibrary.setlists).toEqual([expect.objectContaining({ notes: "Tune before the set" })]);
     expect(mockLibrary.setlistItems).toEqual([expect.objectContaining({ notes: "Watch repeat signs" })]);
     expect(mockLibrary.setlistFolders).toEqual([
@@ -292,6 +293,56 @@ function annotationSnapshot() {
       expect(mockLibrary).toEqual(originalLibrary);
     }
     expect(mockFiles.has(oldPdf)).toBe(false);
+  });
+
+  test("round-trips symbols, text, positioned links, hotspots, and global preferences", async () => {
+    const base = {
+      pageIndex: 0, position: { x: 0.2, y: 0.8 }, size: 0.04,
+      color: "#2266BB", opacity: 1, createdAt: 100, updatedAt: 200,
+    };
+    const objects: AnnotationObject[] = [
+      { ...base, id: "symbol", type: "symbol", glyph: "accidentalSharp" },
+      { ...base, id: "text", type: "text", text: "Watch the repeat", font: "serif" },
+      { ...base, id: "marker", type: "link", appearance: "marker", targetPageIndex: 2, targetPosition: { x: 0.3, y: 0.6 } },
+      { ...base, id: "hotspot", type: "link", appearance: "hotspot", targetPageIndex: 3 },
+    ];
+    const preferences = {
+      ...defaultAnnotationPreferences,
+      activeTool: "symbol" as const,
+      tools: {
+        ...defaultAnnotationPreferences.tools,
+        symbol: { color: "#2266BB", width: 30, opacity: 1, glyph: "accidentalSharp" },
+      },
+      recentSymbols: ["accidentalSharp"],
+      favoriteSymbols: ["articStaccatoAbove"],
+      customColors: ["#2266BB"],
+    };
+    await saveAnnotations(1, [pen, ...objects]);
+    await saveAnnotationPreferences(preferences);
+    const { uri, manifest } = await exporter.createBackup();
+    expect(manifest.formatVersion).toBe(5);
+    expect(manifest.statistics.annotationCount).toBe(6);
+
+    await saveAnnotations(1, []);
+    await db.runAsync("DELETE FROM reader_settings");
+    await expect(importer.restoreBackup(uri, restoreOptions)).resolves.toMatchObject({ restoredAnnotationCount: 6, warnings: [] });
+    expect(await loadAnnotations(1)).toEqual([pen, ...objects]);
+    expect(await loadAnnotationPreferences()).toMatchObject(preferences);
+
+    mockManifest.formatVersion = 4;
+    await expect(importer.restoreBackup(uri, restoreOptions)).rejects.toThrow(/annotation record/i);
+    expect(await loadAnnotations(1)).toEqual([pen, ...objects]);
+  });
+
+  test("restores version 4 data with its organisation and strokes intact", async () => {
+    const { uri } = await exporter.createBackup();
+    mockManifest.formatVersion = 4;
+    const originalLibrary = structuredClone(mockLibrary);
+    await expect(importer.restoreBackup(uri, restoreOptions)).resolves.toMatchObject({
+      restoredAnnotationCount: 2, restoredSetlistFolderCount: 5, restoredSetlistFolderMembershipCount: 2, warnings: [],
+    });
+    await exporter.createBackup();
+    expect(mockLibrary).toEqual(originalLibrary);
   });
 
   test("requires explicit confirmation for v2 and defaults favourites to false", async () => {
@@ -421,7 +472,7 @@ function annotationSnapshot() {
     "rejects %s before touching existing data", async (defect) => {
       const { uri } = await exporter.createBackup();
       if (defect === "missing collection") delete mockLibrary.annotations;
-      if (defect === "unsupported version") mockManifest.formatVersion = 5;
+      if (defect === "unsupported version") mockManifest.formatVersion = 6;
       if (defect === "invalid geometry") {
         const annotations = mockLibrary.annotations as { annotations: StrokeAnnotation[] }[];
         annotations[0].annotations[0].points[0].x = 3;

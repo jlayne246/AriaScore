@@ -3,7 +3,8 @@ import type { AnnotationRecord } from "../annotations/annotationBackup";
 export const BACKUP_FORMAT =
   "ariascore-backup" as const;
 
-export const BACKUP_FORMAT_VERSION = 4;
+export const BACKUP_FORMAT_VERSION = 5;
+export const SETLIST_BACKUP_FORMAT_VERSION = 4;
 
 export const PREVIOUS_BACKUP_FORMAT_VERSION = 3;
 
@@ -245,6 +246,7 @@ export interface AriaScoreBackupManifest {
   format: typeof BACKUP_FORMAT;
   formatVersion:
     | typeof BACKUP_FORMAT_VERSION
+    | typeof SETLIST_BACKUP_FORMAT_VERSION
     | typeof PREVIOUS_BACKUP_FORMAT_VERSION
     | typeof LEGACY_BACKUP_FORMAT_VERSION;
   databaseSchemaVersion: number;

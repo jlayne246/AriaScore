@@ -8,6 +8,7 @@ import { BackupError } from "./backup.errors";
 import {
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
+  SETLIST_BACKUP_FORMAT_VERSION,
   LEGACY_BACKUP_FORMAT_VERSION,
   PREVIOUS_BACKUP_FORMAT_VERSION,
   type AriaScoreBackupManifest,
@@ -138,7 +139,7 @@ export class BackupImportService {
       this.validateLibrary(library, manifest.formatVersion);
       const warnings: RestoreBackupWarning[] = [];
 
-      if (manifest.formatVersion !== BACKUP_FORMAT_VERSION) {
+      if (manifest.formatVersion === LEGACY_BACKUP_FORMAT_VERSION || manifest.formatVersion === PREVIOUS_BACKUP_FORMAT_VERSION) {
         if (!options.confirmLegacyRestore) {
           throw new BackupError(`This version ${manifest.formatVersion} backup predates setlist folders and notes. Confirm before replacing the current library.`);
         }
@@ -275,6 +276,7 @@ export class BackupImportService {
 
     if (
       manifest.formatVersion !== BACKUP_FORMAT_VERSION &&
+      manifest.formatVersion !== SETLIST_BACKUP_FORMAT_VERSION &&
       manifest.formatVersion !== PREVIOUS_BACKUP_FORMAT_VERSION &&
       manifest.formatVersion !== LEGACY_BACKUP_FORMAT_VERSION
     ) {
@@ -350,8 +352,8 @@ export class BackupImportService {
 
     library.annotations = version === LEGACY_BACKUP_FORMAT_VERSION
       ? []
-      : validateAnnotationRecords(library.annotations);
-    if (version !== BACKUP_FORMAT_VERSION) {
+      : validateAnnotationRecords(library.annotations, version === BACKUP_FORMAT_VERSION);
+    if (version < SETLIST_BACKUP_FORMAT_VERSION) {
       library.setlistFolders = [];
       library.setlistFolderMemberships = [];
       library.setlists = library.setlists.map((setlist) => ({ ...setlist, notes: null }));

@@ -14,15 +14,13 @@ import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { ThemeColors } from "../../utils/theme/types";
 
 interface ReaderTopBarProps {
-  annotationsReady: boolean;
-
   onBack: () => void;
   libraryMenu: ReactNode;
   bookmarksMenu: ReactNode;
   setlistMenu?: ReactNode;
   scoreInfoMenu: ReactNode;
 
-  onAnnotate: () => void;
+  annotationsMenu: ReactNode;
   musicUtilitiesMenu?: ReactNode;
 
   performanceMenu: ReactNode;
@@ -84,14 +82,13 @@ const ToolbarButton = ({
 };
 
 const ReaderTopBar = ({
-  annotationsReady,
   onBack,
   libraryMenu,
   bookmarksMenu,
   setlistMenu,
   scoreInfoMenu,
   performanceMenu,
-  onAnnotate,
+  annotationsMenu,
   musicUtilitiesMenu,
   toolsMenu,
 }: ReaderTopBarProps) => {
@@ -147,12 +144,7 @@ const ReaderTopBar = ({
       <View style={styles.group}>
         {performanceMenu}
 
-        <ToolbarButton
-          icon="create-outline"
-          label="Annotate"
-          onPress={onAnnotate}
-          disabled={!annotationsReady}
-        />
+        {annotationsMenu}
 
         {!compact && musicUtilitiesMenu}
 
