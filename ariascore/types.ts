@@ -13,6 +13,8 @@ export type RootStackParamList = {
     context?: ReaderContext;
     startPage?: number;
     origin: "library" | "setlist";
+
+    sessionOverrides?: ReaderSessionOverrides;
   };
   Dashboard: undefined;
   Setlists: undefined;
@@ -189,6 +191,12 @@ export interface SetlistFolderSummary
 export interface SetlistFolderMembership {
   folder_id: number;
   setlist_id: number;
+}
+
+export interface ReaderSessionOverrides {
+  performanceMode?: boolean;
+  facialGestures?: boolean;
+  keepScreenAwake?: boolean;
 }
 
 export const ACCENT_COLOR = '#2563EB';

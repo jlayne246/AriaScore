@@ -309,7 +309,10 @@ export default function SetlistDetailScreen({
   // ----------------------------------
 
   const openEntry = useCallback(
-    (entryId: number) => {
+    (
+      entryId: number,
+      startInPerformanceMode: boolean = false
+    ) => {
       const currentEntries =
         entriesRef.current;
 
@@ -340,6 +343,10 @@ export default function SetlistDetailScreen({
           entry.start_page ?? 1,
 
         origin: "setlist",
+
+        sessionOverrides: startInPerformanceMode
+          ? { performanceMode: true }
+          : undefined,
 
         context: {
           setlistId,
@@ -377,7 +384,7 @@ export default function SetlistDetailScreen({
       entriesRef.current[0];
 
     if (firstEntry) {
-      openEntry(firstEntry.id);
+      openEntry(firstEntry.id, true);
     }
   }, [openEntry]);
 

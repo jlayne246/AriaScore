@@ -117,6 +117,10 @@ import ReaderMusicUtilitiesMenu from "./reader/ReaderMusicUtilitiesMenu";
 
 import ReaderPerformanceMenu from "./reader/ReaderPerformanceMenu";
 
+import type {
+  ReaderSessionOverrides,
+} from "../types";
+
 type ScoreNavigationCallback =
     () => Promise<void> | void;
 
@@ -146,6 +150,14 @@ interface BufferedPDFViewerProps {
   onSetlistChanged?: (
     setlistId: number
   ) => void | Promise<void>;
+
+  sessionOverrides: ReaderSessionOverrides;
+
+  onSessionOverridesChange: (
+    updates: Partial<ReaderSessionOverrides>
+  ) => void;
+
+  getSessionOverrides: () => ReaderSessionOverrides;
 }
 
 
@@ -390,7 +402,7 @@ function ActionRow({
   );
 }
 
-const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings, toastVisible, toastMessage, onNextScore, onPreviousScore, onNextScoreFromPageTurn, onPreviousScoreFromPageTurn, onSetlistChanged }: BufferedPDFViewerProps) => {
+const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings, toastVisible, toastMessage, onNextScore, onPreviousScore, onNextScoreFromPageTurn, onPreviousScoreFromPageTurn, onSetlistChanged, sessionOverrides, onSessionOverridesChange, getSessionOverrides }: BufferedPDFViewerProps) => {
   const { colors } = useAppTheme();
   const pagerRef = useRef<PagerView>(null);
   // const renderingPages = useRef<Set<number>>(new Set());
@@ -580,19 +592,6 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [orientationLock, setOrientationLock] =
     useState<OrientationLockMode>("auto");
 
-  const [performanceModeOverride, setPerformanceModeOverride] =
-  useState<boolean | null>(null);
-
-  const [
-    handsFreeOverride,
-    setHandsFreeOverride,
-  ] = useState<boolean | null>(null);
-
-  const [
-    keepAwakeOverride,
-    setKeepAwakeOverride,
-  ] = useState<boolean | null>(null);
-
   const [
     faceGesturesRunning,
     setFaceGesturesRunning,
@@ -602,12 +601,20 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   useRef<number | null>(null);
 
   const effectivePerformanceMode =
-    performanceModeOverride ?? settings.performanceMode;
+    sessionOverrides.performanceMode ??
+    settings.performanceMode;
+
+  const effectiveFacialGestures =
+    HANDS_FREE_GESTURES_AVAILABLE &&
+    (
+      sessionOverrides.facialGestures ??
+      settings.facialGestures
+    );
 
   const effectiveKeepScreenAwake =
     effectivePerformanceMode ||
     (
-      keepAwakeOverride ??
+      sessionOverrides.keepScreenAwake ??
       settings.keepScreenAwake
     );
 
@@ -615,13 +622,6 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   // ReaderScreen already places the score inside the safe area on iOS.
   // Only the chrome overlay extends back to the window edges.
   const scoreUsesSafeArea = Platform.OS === "ios";
-
-  const effectiveFacialGestures =
-    HANDS_FREE_GESTURES_AVAILABLE &&
-    (
-      handsFreeOverride ??
-      settings.facialGestures
-    );
 
   const isFocused =
     useIsFocused();
@@ -637,8 +637,6 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
       settingsPerformanceMode:
         settings.performanceMode,
 
-      performanceModeOverride,
-
       effectivePerformanceMode,
 
       facialGesturesSetting:
@@ -653,7 +651,6 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   );
 }, [
   settings.performanceMode,
-  performanceModeOverride,
   effectivePerformanceMode,
   settings.facialGestures,
   effectiveFacialGestures,
@@ -1040,12 +1037,33 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   };
 
   const handleTogglePerformanceMode = () => {
-    const nextValue = !effectivePerformanceMode;
+    onSessionOverridesChange({
+      performanceMode:
+        !effectivePerformanceMode,
+    });
 
-    setPerformanceModeOverride(nextValue);
     setChromeVisible(false);
   };
 
+  const handleChangeHandsFreeGestures = (
+    enabled: boolean
+  ) => {
+    if (!HANDS_FREE_GESTURES_AVAILABLE) {
+      return;
+    }
+
+    onSessionOverridesChange({
+      facialGestures: enabled,
+    });
+  };
+
+  const handleChangeKeepScreenAwake = (
+    enabled: boolean
+  ) => {
+    onSessionOverridesChange({
+      keepScreenAwake: enabled,
+    });
+  };
 
   const handlePreviousNavigation = async () => {
     if (context?.setlistId) {
@@ -2432,6 +2450,7 @@ const toggleAnnotationToolbarPosition = () => {
     viewMode: effectiveSettings.viewMode,
     coverOffset: effectiveSettings.coverOffset,
     autoHideControls: effectiveSettings.autoHideControls,
+    performanceMode: effectivePerformanceMode,
     isLandscape,
   });
 
@@ -2439,12 +2458,19 @@ const toggleAnnotationToolbarPosition = () => {
     initialReaderConfigRef.current = {
       resumeLastPage:
         effectiveSettings.resumeLastPage,
+
       viewMode:
         effectiveSettings.viewMode,
+
       coverOffset:
         effectiveSettings.coverOffset,
+
       autoHideControls:
         effectiveSettings.autoHideControls,
+
+      performanceMode:
+        effectivePerformanceMode,
+
       isLandscape,
     };
   }, [
@@ -2452,6 +2478,7 @@ const toggleAnnotationToolbarPosition = () => {
     effectiveSettings.viewMode,
     effectiveSettings.coverOffset,
     effectiveSettings.autoHideControls,
+    effectivePerformanceMode,
     isLandscape,
   ]);
 
@@ -2561,13 +2588,22 @@ const toggleAnnotationToolbarPosition = () => {
       setInitialPagerIndex(initialIndex);
       setReaderReady(true);
 
-      setChromeVisible(true);
+      if (chromeHideTimer.current) {
+        clearTimeout(chromeHideTimer.current);
+        chromeHideTimer.current = null;
+      }
 
-      if (initialConfig.autoHideControls) {
-        if (chromeHideTimer.current) {
-          clearTimeout(chromeHideTimer.current);
-        }
+      const currentConfig =
+        initialReaderConfigRef.current;
 
+      setChromeVisible(
+        !currentConfig.performanceMode
+      );
+
+      if (
+        !currentConfig.performanceMode &&
+        currentConfig.autoHideControls
+      ) {
         chromeHideTimer.current = setTimeout(() => {
           setChromeVisible(false);
           chromeHideTimer.current = null;
@@ -3234,6 +3270,7 @@ const handleOpenLibraryScore = async (
       uri: item.uri,
       musicId: item.id,
       origin: "library",
+      sessionOverrides: getSessionOverrides(),
     });
   } catch (error) {
     console.error(
@@ -3311,6 +3348,8 @@ const handleOpenSetlistEntry = async ({
       startPage: entry.start_page ?? 1,
 
       origin: "setlist",
+
+      sessionOverrides: getSessionOverrides(),
 
       context: {
         setlistId: setlist.id,
@@ -3645,11 +3684,11 @@ const handleDeleteBookmark = async (
                 }
 
                 onChangeHandsFreeGestures={
-                  setHandsFreeOverride
+                  handleChangeHandsFreeGestures
                 }
 
                 onChangeKeepScreenAwake={
-                  setKeepAwakeOverride
+                  handleChangeKeepScreenAwake
                 }
 
                 onOpen={

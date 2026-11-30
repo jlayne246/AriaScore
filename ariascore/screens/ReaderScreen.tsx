@@ -5,7 +5,10 @@ import { Text, SafeAreaView } from 'react-native';
 import { useFocusEffect } from "@react-navigation/native";
 import BufferedPDFViewer from '../components/BufferedPDFViewer';
 
-import { RootStackParamList } from '../types';
+import type {
+  RootStackParamList,
+  ReaderSessionOverrides,
+} from "../types";
 import {
   getMusicWithAllData,
   getMusicWithMetadata,
@@ -37,15 +40,41 @@ const ReaderScreen = ({
     context,
     startPage,
     origin,
+    sessionOverrides,
   } = route.params;
     // const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
     // const { uri, musicId, context, startPage } = route.params as { uri: string; musicId?: number, context: ReaderContext, startPage?: number };
+
+    const [readerSession, setReaderSession] =
+        useState<ReaderSessionOverrides>(
+            () => sessionOverrides ?? {}
+        );
+
+    const readerSessionRef =
+        useRef<ReaderSessionOverrides>(
+            sessionOverrides ?? {}
+        );
 
     const [toastVisible, setToastVisible] = useState(false);
     const [toastMessage, setToastMessage] = useState("");
     const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [music, setMusic] = useState<any>(null);
     const [settings, setSettings] = useState<ReaderSettings>()
+
+    const updateReaderSession = useCallback(
+        (updates: Partial<ReaderSessionOverrides>) => {
+            const nextSession = {
+            ...readerSessionRef.current,
+            ...updates,
+            };
+
+            readerSessionRef.current =
+            nextSession;
+
+            setReaderSession(nextSession);
+        },
+        []
+    );
 
       useEffect(() => {
           return () => {
@@ -237,15 +266,22 @@ const ReaderScreen = ({
                 : targetEntry.start_page ?? 1;
 
             navigation.replace("Reader", {
-            uri: fullItem.uri,
-            musicId: targetMusicId,
-            startPage: targetPage,
-            origin: "setlist",
-            context: {
-                ...context,
-                currentIndex:
-                targetArrayIndex + 1,
-            },
+                uri: fullItem.uri,
+
+                musicId: targetMusicId,
+
+                startPage: targetPage,
+
+                origin: "setlist",
+
+                sessionOverrides:
+                    readerSessionRef.current,
+
+                context: {
+                    ...context,
+                    currentIndex:
+                    targetArrayIndex + 1,
+                },
             });
         },
         [
@@ -299,6 +335,16 @@ const ReaderScreen = ({
                     notes: music?.notes ?? "",
                     labels: music?.labels ?? [],
                 }}
+
+                sessionOverrides={readerSession}
+
+                onSessionOverridesChange={
+                    updateReaderSession
+                }
+
+                getSessionOverrides={() =>
+                    readerSessionRef.current
+                }
                 // onMetadataUpdated={async () => {
                 //     await loadMetadata();
                 // }}
