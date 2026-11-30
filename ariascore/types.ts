@@ -49,7 +49,7 @@ export interface MusicItem {
   uri: string;
   original_filename: string;
   created_at: string;
-  last_opened_at?: string;
+  last_opened_at?: string | null;
   is_favourite: 0 | 1;
 }
 

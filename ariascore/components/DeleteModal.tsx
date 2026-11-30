@@ -1,41 +1,203 @@
-import { useAppTheme } from "../utils/theme/useAppTheme";
-import React from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
+
+import React from "react";
+
+import {
+  Modal,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+} from "react-native";
+
+import {
+  useAppTheme,
+} from "../utils/theme/useAppTheme";
 
 interface DeleteModalProps {
   itemId: number;
+
+  title?: string;
+  confirmLabel?: string;
+  message?: string;
+
   onCancel: () => void;
   onDelete: (itemId: number) => void;
 }
 
-const DeleteModal: React.FC<DeleteModalProps> = ({ itemId, onCancel, onDelete }) => {
+const DeleteModal: React.FC<DeleteModalProps> = ({
+  itemId,
+
+  title = "Confirm Deletion",
+  message = "Are you sure you want to delete?",
+
+  confirmLabel = "Delete",
+
+  onCancel,
+  onDelete,
+}) => {
   const { colors } = useAppTheme();
+
   return (
-    <View className="absolute top-0 left-0 right-0 bottom-0 z-50 justify-center items-center" style={{ backgroundColor: colors.overlay }}>
-      <View className="p-6 rounded-lg shadow-md w-[95%] max-w-[320px]" style={{ backgroundColor: colors.elevated }}>
-        <Text className="text-base mb-4 text-center" style={{ color: colors.text }}>
-          Are you sure you want to delete?
-        </Text>
-
-        <View className="flex-row justify-end space-x-3">
-          <TouchableOpacity
-            className="py-3 px-5 rounded" style={{ backgroundColor: colors.surfaceSecondary }}
-            onPress={onCancel}
+    <Modal
+      visible
+      transparent
+      animationType="fade"
+      onRequestClose={onCancel}
+      statusBarTranslucent
+    >
+      <View
+        style={[
+          styles.overlay,
+          {
+            backgroundColor: colors.overlay,
+          },
+        ]}
+      >
+        <View
+          accessibilityViewIsModal
+          style={[
+            styles.dialog,
+            {
+              backgroundColor: colors.elevated,
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.title,
+              {
+                color: colors.text,
+              },
+            ]}
           >
-            <Text className="text-s font-semibold" style={{ color: colors.text }}>Cancel</Text>
-          </TouchableOpacity>
+            {title}
+          </Text>
 
-          <TouchableOpacity
-            className="py-3 px-5 rounded" style={{ backgroundColor: colors.danger }}
-            onPress={() => onDelete(itemId)}
+          <Text
+            style={[
+              styles.message,
+              {
+                color: colors.secondaryText,
+              },
+            ]}
           >
-            <Text className="text-s font-semibold" style={{ color: colors.onDanger }}>Delete</Text>
-          </TouchableOpacity>
+            {message}
+          </Text>
+
+          <View style={styles.actions}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              activeOpacity={0.7}
+              onPress={onCancel}
+
+              style={[
+                styles.button,
+                {
+                  backgroundColor:
+                    colors.surfaceSecondary,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.buttonText,
+                  {
+                    color: colors.text,
+                  },
+                ]}
+              >
+                Cancel
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              activeOpacity={0.7}
+              onPress={() => onDelete(itemId)}
+
+              style={[
+                styles.button,
+                {
+                  backgroundColor: colors.danger,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.buttonText,
+                  {
+                    color: colors.onDanger,
+                  },
+                ]}
+              >
+                {confirmLabel}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
-    </View>
+    </Modal>
   );
 };
 
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+  },
+
+  dialog: {
+    width: "100%",
+    maxWidth: 420,
+
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+
+    padding: 24,
+    elevation: 8,
+  },
+
+  title: {
+    fontSize: 20,
+    fontWeight: "600",
+    lineHeight: 26,
+    marginBottom: 12,
+  },
+
+  message: {
+    fontSize: 15,
+    lineHeight: 23,
+  },
+
+  actions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    alignItems: "center",
+
+    marginTop: 28,
+    gap: 24,
+  },
+
+  button: {
+    minWidth: 100,
+    minHeight: 44,
+
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+
+    borderRadius: 10,
+
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  buttonText: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
+});
 
 export default DeleteModal;

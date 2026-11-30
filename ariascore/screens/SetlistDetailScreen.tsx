@@ -37,6 +37,8 @@ import {
   useFocusEffect,
 } from "@react-navigation/native";
 
+import DeleteModal from "../components/DeleteModal";
+
 
 type SetlistEntryWithMusic = SetlistEntry & {
   music: MusicItemWithAllData;
@@ -57,6 +59,9 @@ const SetlistDetailScreen = ({ route, navigation }: any) => {
   const [editSetlistVisible, setEditSetlistVisible] = useState(false);
   const [editName, setEditName] = useState("");
   const [editDescription, setEditDescription] = useState("");
+
+  const [deleteSetlistVisible, setDeleteSetlistVisible] =
+  useState(false);
 
   useEffect(() => {
     entriesRef.current = entries;
@@ -198,54 +203,41 @@ const SetlistDetailScreen = ({ route, navigation }: any) => {
       entry.entry_title?.trim() ||
       getScoreTitle(entry.music);
 
-    const confirmDeleteSetlistItem = (
-      entry: SetlistEntryWithMusic
-    ) => {
-      const title = getEntryDisplayTitle(entry);
+    const handleRemoveSetlistItem = async (
+    entry: SetlistEntryWithMusic
+  ) => {
+    try {
+      await removeSetlistEntry(entry.id);
+
+      const updatedEntries =
+        entriesRef.current.filter(
+          item => item.id !== entry.id
+        );
+
+      entriesRef.current = updatedEntries;
+      setEntries(updatedEntries);
+
+      const orderedEntryIds =
+        updatedEntries.map(
+          item => item.id
+        );
+
+      await updateSetlistOrder(
+        setlistId,
+        orderedEntryIds
+      );
+    } catch (error) {
+      console.error(
+        "Failed to remove setlist entry:",
+        error
+      );
 
       Alert.alert(
-        `Remove "${title}"?`,
-        "This removes this entry from the setlist only. The score remains in your library.",
-        [
-          {
-            text: "Cancel",
-            style: "cancel",
-          },
-          {
-            text: "Remove",
-            style: "destructive",
-            onPress: async () => {
-              try {
-                await removeSetlistEntry(entry.id);
-
-                const updatedEntries =
-                  entriesRef.current.filter(
-                    item => item.id !== entry.id
-                  );
-
-                entriesRef.current = updatedEntries;
-                setEntries(updatedEntries);
-
-                const orderedEntryIds =
-                  updatedEntries.map(
-                    item => item.id
-                  );
-
-                await updateSetlistOrder(
-                  setlistId,
-                  orderedEntryIds
-                );
-              } catch (error) {
-                Alert.alert(
-                  "Could not remove score",
-                  "Please try again."
-                );
-              }
-            },
-          },
-        ]
+        "Could not remove score",
+        "Please try again."
       );
-    };
+    }
+  };
 
   const handleAddFullScores = async (
     selectedIds: number[]
@@ -270,6 +262,28 @@ const SetlistDetailScreen = ({ route, navigation }: any) => {
       console.error(
         "Failed to add scores to setlist:",
         error
+      );
+    }
+  };
+
+  const handleDeleteSetlist = async () => {
+    try {
+      await deleteSetlist(setlistId);
+
+      setDeleteSetlistVisible(false);
+
+      navigation.goBack();
+    } catch (error) {
+      setDeleteSetlistVisible(false);
+
+      console.error(
+        "Failed to delete setlist:",
+        error
+      );
+
+      Alert.alert(
+        "Could not delete setlist",
+        "Please try again."
       );
     }
   };
@@ -398,23 +412,7 @@ const SetlistDetailScreen = ({ route, navigation }: any) => {
                   icon="trash-outline"
                   label="Delete Setlist"
                   destructive
-                  onPress={() => {
-                    Alert.alert(
-                      "Delete setlist?",
-                      "This removes the setlist, but not the scores in your library.",
-                      [
-                        { text: "Cancel", style: "cancel" },
-                        {
-                          text: "Delete",
-                          style: "destructive",
-                          onPress: async () => {
-                            await deleteSetlist(setlistId);
-                            navigation.goBack();
-                          },
-                        },
-                      ]
-                    );
-                  }}
+                  onPress={() => setDeleteSetlistVisible(true)}
                 />
               </MenuOptions>
             </Menu>
@@ -706,7 +704,7 @@ const SetlistDetailScreen = ({ route, navigation }: any) => {
                         }}
 
                       onDelete={() =>
-                        confirmDeleteSetlistItem(entry)
+                        handleRemoveSetlistItem(entry)
                       }
 
                       deleteTitle={
@@ -716,6 +714,8 @@ const SetlistDetailScreen = ({ route, navigation }: any) => {
                       }
 
                       deleteMessage="This removes the score from this setlist only. The score remains in your library."
+
+                      deleteConfirmLabel="Remove"
 
                       onShare={() => {}}
                     />
@@ -776,6 +776,24 @@ const SetlistDetailScreen = ({ route, navigation }: any) => {
           handleAddExcerpt
         }
       />
+
+      {deleteSetlistVisible && (
+        <DeleteModal
+          itemId={setlistId}
+
+          title={`Delete "${setlist?.name ?? "Setlist"}"?`}
+
+          message="This permanently removes the setlist, but not the scores in your library."
+
+          confirmLabel="Delete"
+
+          onCancel={() =>
+            setDeleteSetlistVisible(false)
+          }
+
+          onDelete={handleDeleteSetlist}
+        />
+      )}
 
     <Modal visible={editSetlistVisible} transparent animationType="fade">
       <View style={{

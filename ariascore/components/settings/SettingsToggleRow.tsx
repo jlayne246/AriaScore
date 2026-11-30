@@ -8,6 +8,7 @@ type Props = {
   subtitle?: string;
   value: boolean;
   onValueChange(value: boolean): void;
+  disabled?: boolean;
 };
 
 export default function SettingsToggleRow({
@@ -16,6 +17,7 @@ export default function SettingsToggleRow({
   subtitle,
   value,
   onValueChange,
+  disabled = false,
 }: Props) {
   const { colors } = useAppTheme();
 
@@ -23,11 +25,14 @@ export default function SettingsToggleRow({
     <TouchableOpacity
       activeOpacity={0.75}
       onPress={() => onValueChange(!value)}
+      disabled={disabled}
+      accessibilityState={{ disabled }}
       style={{
         flexDirection: "row",
         alignItems: "center",
         padding: 16,
         gap: 12,
+        opacity: disabled ? 0.5 : 1,
       }}
     >
       {icon && (
@@ -59,6 +64,7 @@ export default function SettingsToggleRow({
           false: colors.trackInactive,
           true: colors.trackActive,
         }}
+        disabled={disabled}
       />
     </TouchableOpacity>
   );

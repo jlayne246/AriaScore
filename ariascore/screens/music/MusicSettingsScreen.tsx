@@ -288,12 +288,13 @@ const MusicSettingsScreen = ({ route }: Props) => {
 
         <SettingsToggleRow
           title="Facial Gestures"
-          subtitle="Experimental page control using facial gestures."
+          subtitle="Experimental page control using facial gestures. (Coming Soon)"
           value={settings.facialGestures}
           onValueChange={value =>
             updateMusicSetting("facialGestures", value)
           }
           icon="happy-outline"
+          disabled={true}
         />
       </SettingsSection>
 

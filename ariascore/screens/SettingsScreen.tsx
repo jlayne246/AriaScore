@@ -277,7 +277,7 @@ const SettingsScreen = () => {
 
         <SettingsToggleRow
           title="Facial Gestures"
-          subtitle="Use facial gestures for hands-free page turning in Performance Mode."
+          subtitle="Use facial gestures for hands-free page turning in Performance Mode. (Coming Soon)"
           value={settings.facialGestures}
           onValueChange={value =>
             updateGlobalSetting(
@@ -285,6 +285,7 @@ const SettingsScreen = () => {
               value,
             )
           }
+          disabled={true}
           icon="happy-outline"
         />
 

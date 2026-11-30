@@ -293,12 +293,13 @@ const SetlistSettingsScreen = ({ route }: Props) => {
 
         <SettingsToggleRow
           title="Facial Gestures"
-          subtitle="Experimental page control using facial gestures."
+          subtitle="Experimental page control using facial gestures. (Coming Soon)"
           value={settings.facialGestures}
           onValueChange={value =>
             updateSetlistSetting("facialGestures", value)
           }
           icon="happy-outline"
+          disabled={true}
         />
       </SettingsSection>
 

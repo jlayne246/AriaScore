@@ -15,38 +15,54 @@ import { createSetlist, getSetlistSummaries, updateSetlist,
 deleteSetlist, 
 markSetlistOpened} from "../utils/database";
 import { Menu, MenuOption, MenuOptions, MenuTrigger } from "react-native-popup-menu";
+import DeleteModal from "../components/DeleteModal";
 
 function MenuItem({
   icon,
   label,
-  destructive,
+  destructive = false,
   onPress,
 }: {
-  icon: string;
+  icon: keyof typeof Ionicons.glyphMap;
   label: string;
   destructive?: boolean;
   onPress?: () => void;
 }) {
   const { colors } = useAppTheme();
+
   return (
     <MenuOption onSelect={onPress}>
-      <TouchableOpacity
+      <View
         style={{
           flexDirection: "row",
           alignItems: "center",
           paddingHorizontal: 12,
           paddingVertical: 10,
         }}
-        activeOpacity={0.7}
       >
         <Ionicons
-          name={icon as any}
+          name={icon}
           size={18}
-          color={destructive ? colors.danger : colors.text}
+          color={
+            destructive
+              ? colors.danger
+              : colors.text
+          }
           style={{ width: 26 }}
         />
-        <Text style={{ marginLeft: 10, color: destructive ? colors.danger : colors.text, fontSize: 16 }}>{label}</Text>
-      </TouchableOpacity>
+
+        <Text
+          style={{
+            marginLeft: 10,
+            color: destructive
+              ? colors.danger
+              : colors.text,
+            fontSize: 16,
+          }}
+        >
+          {label}
+        </Text>
+      </View>
     </MenuOption>
   );
 }
@@ -310,6 +326,9 @@ const SetlistsScreen = () => {
   const [sortMode, setSortMode] =
     useState<SortMode>("name");
 
+  const [deletingSetlist, setDeletingSetlist] =
+    useState<SetlistSummary | null>(null);
+
   const sortedSetlists = useMemo(() => {
     const copy = [...setlists];
 
@@ -413,22 +432,31 @@ const SetlistsScreen = () => {
     }
   };
 
-  const confirmDeleteSetlist = (item: SetlistSummary) => {
-    Alert.alert(
-      `Delete "${item.name}"?`,
-      "This removes the setlist only. Scores remain in your library.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: async () => {
-            await deleteSetlist(item.id);
-            await loadSetlists();
-          },
-        },
-      ]
-    );
+  const confirmDeleteSetlist = (
+    item: SetlistSummary
+  ) => {
+    setDeletingSetlist(item);
+  };
+
+  const handleDeleteSetlist = async (
+    setlistId: number
+  ) => {
+    setDeletingSetlist(null);
+
+    try {
+      await deleteSetlist(setlistId);
+      await loadSetlists();
+    } catch (error) {
+      console.error(
+        "Failed to delete setlist:",
+        error
+      );
+
+      Alert.alert(
+        "Could not delete setlist",
+        "Please try again."
+      );
+    }
   };
 
   function MenuItem({
@@ -670,6 +698,24 @@ const SetlistsScreen = () => {
           ) : null
         }
       />
+
+      {deletingSetlist !== null && (
+        <DeleteModal
+          itemId={deletingSetlist.id}
+
+          title={`Delete "${deletingSetlist.name}"?`}
+
+          message="This permanently removes the setlist, but not the scores in your library."
+
+          confirmLabel="Delete"
+
+          onCancel={() =>
+            setDeletingSetlist(null)
+          }
+
+          onDelete={handleDeleteSetlist}
+        />
+      )}
 
       <Modal visible={createVisible} transparent animationType="fade">
         <View

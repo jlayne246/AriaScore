@@ -34,6 +34,8 @@ import {
 import AriaScorePdfRenderer
   from "../native/AriaScorePdfRenderer";
 
+import DeleteModal from "./DeleteModal";
+
 type Props = {
   item: MusicItemWithAllData;
 
@@ -51,6 +53,8 @@ type Props = {
   displayTitle?: string;
   displaySubtitle?: string;
   displayPageCount?: number | null;
+
+  deleteConfirmLabel?: string;
 
   onToggleFavourite?: () => void;
   favouriteBusy?: boolean;
@@ -123,12 +127,16 @@ const MusicItemCard: React.FC<Props> = ({
   onToggleFavourite,
   favouriteBusy = false,
   libraryHeight,
+  deleteConfirmLabel = "Delete",
 }) => {
   const { colors } = useAppTheme();
   const navigation =
     useNavigation<NavigationProp>();
 
   const [thumbnailUri, setThumbnailUri] = useState("");
+
+  const [showDeleteConfirmation, setShowDeleteConfirmation] =
+    useState(false);
 
   useEffect(() => {
     const loadDocumentData = async () => {
@@ -394,57 +402,93 @@ const MusicItemCard: React.FC<Props> = ({
             label="Delete"
             destructive
             onPress={() => {
-              Alert.alert(
-                deleteTitle ?? `Delete "${resolvedTitle}"?`,
-                deleteMessage ??
-                  "This will permanently remove this score from your library.",
-                [
-                  {
-                    text: "Cancel",
-                    style: "cancel",
-                  },
-                  {
-                    text: "Delete",
-                    style: "destructive",
-                    onPress: () => onDelete(item.id),
-                  },
-                ]
-              );
+              if (item.id != null) {
+                setShowDeleteConfirmation(true);
+              }
             }}
           />
         </MenuOptions>
       </Menu>
   );
 
+  const deleteConfirmation =
+    showDeleteConfirmation && item.id != null ? (
+      <DeleteModal
+        itemId={item.id}
+
+        title={
+          deleteTitle ??
+          `Delete "${resolvedTitle}"?`
+        }
+
+        message={
+          deleteMessage ??
+          "This will permanently remove this score from your library."
+        }
+
+        onCancel={() =>
+          setShowDeleteConfirmation(false)
+        }
+
+        onDelete={(id) => {
+          setShowDeleteConfirmation(false);
+          onDelete(id);
+        }}
+
+        confirmLabel={deleteConfirmLabel}
+      />
+    ) : null;
+
+  
   if (libraryLayout) {
     return (
-      <View style={cardStyle}>
-        <TouchableOpacity
-          style={{ flex: 1, flexDirection: "row", alignItems: "center" }}
-          accessibilityRole="button"
-          accessibilityLabel={[
-            resolvedTitle,
-            resolvedSubtitle,
-            ...detailParts,
-            item.metadata?.genre,
-            ...(item.metadata?.labels?.slice(0, 3) ?? []),
-            isFavourite ? "Favourite score" : null,
-          ].filter(Boolean).join(", ")}
-          onPress={onOpen}
-          activeOpacity={0.75}
-        >
-          {scoreContent}
-        </TouchableOpacity>
-        {menu}
-      </View>
+      <>
+        <View style={cardStyle}>
+          <TouchableOpacity
+            style={{
+              flex: 1,
+              flexDirection: "row",
+              alignItems: "center",
+            }}
+
+            accessibilityRole="button"
+
+            accessibilityLabel={[
+              resolvedTitle,
+              resolvedSubtitle,
+              ...detailParts,
+              item.metadata?.genre,
+              ...(item.metadata?.labels?.slice(0, 3) ?? []),
+              isFavourite ? "Favourite score" : null,
+            ].filter(Boolean).join(", ")}
+
+            onPress={onOpen}
+            activeOpacity={0.75}
+          >
+            {scoreContent}
+          </TouchableOpacity>
+
+          {menu}
+        </View>
+
+        {deleteConfirmation}
+      </>
     );
   }
 
   return (
-    <TouchableOpacity style={cardStyle} onPress={onOpen} activeOpacity={0.75}>
-      {scoreContent}
-      {menu}
-    </TouchableOpacity>
+    <>
+      <TouchableOpacity
+        style={cardStyle}
+        onPress={onOpen}
+        activeOpacity={0.75}
+      >
+        {scoreContent}
+        {menu}
+      </TouchableOpacity>
+
+      {deleteConfirmation}
+    </>
   );
 };
 

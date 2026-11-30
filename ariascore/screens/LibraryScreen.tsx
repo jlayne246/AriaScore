@@ -105,6 +105,10 @@ import {
   type LibraryRow,
 } from "../utils/library/layout";
 
+import {
+  getCachedCatalogue,
+} from "../utils/library/cache";
+
 type LibraryNavigation =
   NativeStackNavigationProp<
     RootStackParamList,
@@ -139,10 +143,14 @@ const LibraryScreen = () => {
   // -----------------------------
 
   const [musicList, setMusicList] =
-    useState<MusicItemWithAllData[]>([]);
+    useState<MusicItemWithAllData[]>(
+      () => getCachedCatalogue() ?? []
+    );
 
   const [loading, setLoading] =
-    useState(true);
+    useState(
+      () => getCachedCatalogue() === null
+    );
 
   const [refreshing, setRefreshing] =
     useState(false);
@@ -224,8 +232,16 @@ const LibraryScreen = () => {
   const loadMusic = useCallback(
     async () => {
       try {
+        const startedAt = performance.now();
+
         const results =
           await getMusicWithAllData();
+
+        console.log(
+          `[Library] Loaded ${results.length} scores in ${
+            Math.round(performance.now() - startedAt)
+          }ms`
+        );
 
         setMusicList(results);
       } catch (error) {
@@ -567,11 +583,21 @@ const LibraryScreen = () => {
   // Delete score
   // -----------------------------
 
-  const handleDelete = (
-    id: number
-  ) => {
-    setDeletedMusicId(id);
-    setShowDeleteForm(true);
+  const handleDelete = async (id: number) => {
+    try {
+      await deleteMusic(id);
+      await loadMusic();
+    } catch (error) {
+      console.error(
+        "Failed to delete score:",
+        error
+      );
+
+      Alert.alert(
+        "Delete Score",
+        "Unable to delete the selected score."
+      );
+    }
   };
 
   const handleConfirmDelete =
@@ -675,31 +701,24 @@ const LibraryScreen = () => {
   // Alphabetical navigation
   // -----------------------------
 
-  const scrollToLetter = useCallback((letter: string) => {
-    const index = layout.headerIndices.get(letter);
+  const scrollToLetter = useCallback(
+    (letter: string) => {
+      const index =
+        layout.headerIndices.get(letter);
 
-    if (index === undefined) {
-      console.warn("Header not found:", letter);
-      return;
-    }
+      if (index === undefined) {
+        return;
+      }
 
-    const frame = layout.frames[index];
+      const frame = layout.frames[index];
 
-    console.log("ALPHABET SCROLL REQUEST", {
-      letter,
-      index,
-      offset: frame.offset,
-      length: frame.length,
-      listHeight,
-      contentEnd: layout.endOffset,
-      refExists: !!listRef.current,
-    });
-
-    listRef.current?.scrollToOffset({
-      offset: frame.offset,
-      animated: true,
-    });
-  }, [layout, listHeight]);
+      listRef.current?.scrollToOffset({
+        offset: frame.offset,
+        animated: true,
+      });
+    },
+    [layout]
+  );
 
   const getItemLayout = useCallback<
     NonNullable<FlatListProps<LibraryRow>["getItemLayout"]>
@@ -1094,6 +1113,11 @@ const LibraryScreen = () => {
               contentInsetAdjustmentBehavior="never"
               automaticallyAdjustContentInsets={false}
 
+              initialNumToRender={12}
+              maxToRenderPerBatch={6}
+              updateCellsBatchingPeriod={50}
+              windowSize={5}
+
               keyboardShouldPersistTaps="handled"
 
               keyboardDismissMode="on-drag"
@@ -1186,22 +1210,6 @@ const LibraryScreen = () => {
                 )
               }
 
-              scrollEventThrottle={100}
-
-              onScroll={({ nativeEvent }) => {
-                console.log("ACTUAL SCROLL", {
-                  y: nativeEvent.contentOffset.y,
-                  contentHeight: nativeEvent.contentSize.height,
-                  viewportHeight: nativeEvent.layoutMeasurement.height,
-                });
-              }}
-
-              onContentSizeChange={(width, height) => {
-                console.log("LIST CONTENT SIZE", {
-                  width,
-                  height,
-                });
-              }}
             />
 
             <LibraryAlphabetIndex

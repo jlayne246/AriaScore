@@ -26,6 +26,22 @@ import {
 
 import { migrateDatabaseIfNeeded, DATABASE_NAME } from "./databaseMigration";
 
+import {
+  filterByCollection,
+} from "./library/filters";
+
+import {
+  sortLibraryMusic,
+} from "./library/sorting";
+
+import {
+  DEFAULT_RECENT_SORT,
+} from "./library/types";
+
+import {
+  setCachedCatalogue,
+} from "./library/cache";
+
 async function removeEmptyAriaScoreDatabase(): Promise<void> {
   const sqliteDirectory = `${FileSystem.documentDirectory}SQLite/`;
   const databasePath = `${sqliteDirectory}ariascore.db`;
@@ -93,7 +109,7 @@ export const initDB = async (): Promise<void> => {
           original_filename TEXT NOT NULL,
           created_at TEXT DEFAULT (datetime('now')),
           updated_at TEXT DEFAULT (datetime('now')),
-          last_opened_at TEXT DEFAULT (datetime('now')),
+          last_opened_at TEXT,
 
           is_favourite INTEGER NOT NULL DEFAULT 0
         );
@@ -591,14 +607,15 @@ export const getRecentlyOpenedMusic = async (
 ): Promise<MusicItemWithAllData[]> => {
   const allMusic = await getMusicWithAllData();
 
-  return allMusic
-    .filter(item => !!item.last_opened_at)
-    .sort(
-      (a, b) =>
-        new Date(b.last_opened_at!).getTime() -
-        new Date(a.last_opened_at!).getTime()
-    )
-    .slice(0, limit);
+  const recentMusic = filterByCollection(
+    allMusic,
+    "recent"
+  );
+
+  return sortLibraryMusic(
+    recentMusic,
+    DEFAULT_RECENT_SORT
+  ).slice(0, limit);
 };
 
 export const markMusicAsOpened = async (musicId: number): Promise<void> => {
@@ -732,7 +749,7 @@ export const insertMusic = async (
   created_at: string
 ) : Promise<number> => {
     const db = await openDatabase();
-    const created = created_at || new Date().toISOString();
+    const created = created_at || null;
 
     try {
         // Begins transaction to ensure atomicity
@@ -893,50 +910,74 @@ export const updateMusic = async (
  * Gets all music with their setlists
  * @returns Array of music items with their setlists
  */
-export const getAllMusicWithSetlists = async (): Promise<
-  Array<MusicItem & { setlists: string[] }>
-> => {
+
+export const getAllMusicWithSetlists =
+  async (): Promise<
+    Array<
+      MusicItem & {
+        setlists: string[];
+      }
+    >
+  > => {
     const db = await openDatabase();
 
-    // Get all music items from the music table
-    const musicItems = await db.getAllAsync<MusicItem>('SELECT * FROM music');
+    const musicItems =
+      await db.getAllAsync<MusicItem>(
+        "SELECT * FROM music"
+      );
 
-    if (!musicItems) {
-        console.log("No music here");
+    if (musicItems.length === 0) {
+      return [];
     }
 
-    console.log("Here!")
+    const setlistRows =
+      await db.getAllAsync<{
+        music_id: number;
+        name: string;
+      }>(`
+        SELECT DISTINCT
+          ms.music_id,
+          s.name
+        FROM music_setlists ms
+        INNER JOIN setlists s
+          ON s.id = ms.setlist_id
+      `);
 
-    try {
-        // For each music item, get its setlists
-        const result = await Promise.all(
-            musicItems.map(async (music) => {
-            // Checks to see if the music item exists and is retrievable
-            if (!music || typeof music.id == "undefined") {
-                throw new Error("Unable to retrieve music item");
-            }
+    const setlistsByMusicId =
+      new Map<number, string[]>();
 
-            const setlists = await db.getAllAsync<{ name: string }>(
-                `SELECT DISTINCT g.name
-                    FROM setlists g
-                    JOIN music_setlists mg ON g.id = mg.setlist_id
-                    WHERE mg.music_id = ?`,
-                [music.id]
-            );
+    for (const row of setlistRows) {
+      const setlists =
+        setlistsByMusicId.get(
+          row.music_id
+        ) ?? [];
 
-            // Returns the music array mapped to the setlists from sub-function
-            return {
-                ...music, // Expanded music array
-                setlists: setlists.map((g) => g.name),
-            };
-            })
+      setlists.push(row.name);
+
+      setlistsByMusicId.set(
+        row.music_id,
+        setlists
+      );
+    }
+
+    return musicItems.map(music => {
+      if (music.id == null) {
+        throw new Error(
+          "Unable to retrieve music item"
         );
+      }
 
-        return result;
-    } catch (error) {
-        throw error;
-    }
-};
+      return {
+        ...music,
+
+        setlists:
+          setlistsByMusicId.get(
+            music.id
+          ) ?? [],
+      };
+    });
+  };
+
 
 /**
  * Get music items that belong to all of the specified setlists
@@ -973,12 +1014,16 @@ export const getMusicByMultipleSetlists = async (setlistNames: string[]) : Promi
  * Delete a music item by ID
  * @param id - ID of the music item to delete
  */
-export const deleteMusic = async (id: number) => {
-  const db = openDatabase();
+export const deleteMusic = async (
+  id: number
+): Promise<void> => {
+  const db = await openDatabase();
 
-  // Due to ON DELETE CASCADE, this will also remove entries in music_setlists
-  (await db).runAsync('DELETE FROM music WHERE id = ?', [id]);
-}
+  await db.runAsync(
+    "DELETE FROM music WHERE id = ?",
+    [id]
+  );
+};
 
 /**
  * Creates a setlist entry for a music item using the setlist name.
@@ -1462,71 +1507,164 @@ export const getAllLabels = async (): Promise<Label[]> => {
 };
 
 
+
 export const getMusicWithAllData = async (): Promise<
   MusicItemWithAllData[]
 > => {
-    const db = await openDatabase();
+  const db = await openDatabase();
 
-    // Fetch all music items
-    const musicItems = await db.getAllAsync<MusicItem>("SELECT * FROM music");
-    const musicMetaItems = await db.getAllAsync<MusicItem>("SELECT * FROM music_metadata");
+  try {
+    // 1. Retrieve all music.
+    const musicItems =
+      await db.getAllAsync<MusicItem>(
+        "SELECT * FROM music"
+      );
 
-    console.log(musicItems, musicMetaItems);
-
-    if (!musicItems || musicItems.length === 0) {
-        console.log("No music here");
-        return [];
+    if (musicItems.length === 0) {
+      setCachedCatalogue([]);
+      return [];
     }
 
-    try {
-        const result = await Promise.all(
-        musicItems.map(async (music) => {
-            if (!music || typeof music.id === "undefined") {
-            throw new Error("Unable to retrieve music item");
-            }
+    // 2. Retrieve all metadata.
+    const metadataItems =
+      await db.getAllAsync<MusicMetadata>(
+        "SELECT * FROM music_metadata"
+      );
 
-            // Get setlists
-            const setlists = await db.getAllAsync<{ name: string }>(
-            `SELECT DISTINCT g.name
-                        FROM setlists g
-                        JOIN music_setlists mg ON g.id = mg.setlist_id
-                        WHERE mg.music_id = ?`,
-            [music.id]
-            );
+    // 3. Retrieve all music-setlist relationships.
+    const setlistRows =
+      await db.getAllAsync<{
+        music_id: number;
+        name: string;
+      }>(`
+        SELECT DISTINCT
+          ms.music_id,
+          s.name
+        FROM music_setlists ms
+        INNER JOIN setlists s
+          ON s.id = ms.setlist_id
+      `);
 
-            // Get metadata
-            const metadata = await db.getFirstAsync<MusicMetadata>(
-            "SELECT * FROM music_metadata WHERE id = ?",
-            [music.id]
-            );
+    // 4. Retrieve all music-label relationships.
+    const labelRows =
+      await db.getAllAsync<{
+        music_id: number;
+        name: string;
+      }>(`
+        SELECT
+          ml.music_id,
+          l.name
+        FROM music_labels ml
+        INNER JOIN labels l
+          ON l.id = ml.label_id
+      `);
 
-            // Get labels for metadata (only if metadata exists)
-            let labels: string[] = [];
-            if (metadata) {
-            const labelResults = await db.getAllAsync<{ name: string }>(
-                `SELECT l.name 
-                            FROM labels l 
-                            JOIN music_labels ml ON l.id = ml.label_id 
-                            WHERE ml.music_id = ?`,
-                [music.id]
-            );
-            labels = labelResults.map((l) => l.name);
-            }
+    // -----------------------------
+    // Build lookup maps
+    // -----------------------------
 
-            return {
-            ...music,
-            setlists: setlists.map((g) => g.name),
-            metadata: metadata ? { ...metadata, labels, setlists } : null,
-            };
-        })
+    const metadataById =
+      new Map<number, MusicMetadata>();
+
+    const setlistsByMusicId =
+      new Map<number, { name: string }[]>();
+
+    const labelsByMusicId =
+      new Map<number, string[]>();
+
+    for (const metadata of metadataItems) {
+      if (metadata.id != null) {
+        metadataById.set(
+          metadata.id,
+          metadata
         );
-
-        return result;
-    } catch (error) {
-        console.error("Error fetching music with setlists and metadata:", error);
-        throw error;
+      }
     }
+
+    for (const row of setlistRows) {
+      const setlists =
+        setlistsByMusicId.get(
+          row.music_id
+        ) ?? [];
+
+      setlists.push({
+        name: row.name,
+      });
+
+      setlistsByMusicId.set(
+        row.music_id,
+        setlists
+      );
+    }
+
+    for (const row of labelRows) {
+      const labels =
+        labelsByMusicId.get(
+          row.music_id
+        ) ?? [];
+
+      labels.push(row.name);
+
+      labelsByMusicId.set(
+        row.music_id,
+        labels
+      );
+    }
+
+    // -----------------------------
+    // Assemble catalogue
+    // -----------------------------
+
+    const catalogue = musicItems.map(music => {
+      if (music.id == null) {
+        throw new Error(
+          "Unable to retrieve music item"
+        );
+      }
+
+      const metadata =
+        metadataById.get(music.id);
+
+      const setlists =
+        setlistsByMusicId.get(
+          music.id
+        ) ?? [];
+
+      const labels =
+        labelsByMusicId.get(
+          music.id
+        ) ?? [];
+
+      return {
+        ...music,
+
+        setlists: setlists.map(
+          setlist => setlist.name
+        ),
+
+        metadata: metadata
+          ? {
+              ...metadata,
+              labels,
+              setlists,
+            }
+          : null,
+      };
+    });
+
+    setCachedCatalogue(catalogue);
+    
+    return catalogue;
+  } catch (error) {
+    console.error(
+      "Error fetching music with setlists and metadata:",
+      error
+    );
+
+    throw error;
+  }
 };
+
 
 
 /**

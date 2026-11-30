@@ -1,372 +1,942 @@
-import { useAppTheme } from "../utils/theme/useAppTheme";
-import React, { useEffect, useState, useRef, useLayoutEffect } from 'react';
-import { RefreshControl, View, ScrollView, Text, FlatList, SectionList, Animated, Button, TouchableOpacity, ActivityIndicator, StyleSheet, Alert } from 'react-native';
-import { Menu, MenuOption, MenuOptions, MenuTrigger } from 'react-native-popup-menu';
 
-import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList, MusicItemWithAllData } from '../types';
+import React, {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
-import {MaterialIcons, Ionicons} from '@expo/vector-icons';
-import * as SolarIconSet from "solar-icon-set";
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  RefreshControl,
+  StyleSheet,
+  Alert,
+} from "react-native";
 
-import MusicItemCard from '../components/MusicItemCard';
+import {
+  useFocusEffect,
+  useNavigation,
+} from "@react-navigation/native";
 
-import { UploadLocalPDF } from '../utils/fileUtils';
-import { deleteMusic, getRecentlyOpenedMusic } from "../utils/database";
+import type {
+  NativeStackNavigationProp,
+} from "@react-navigation/native-stack";
 
-import * as troubleshooting from "../utils/troubleshooting";
-import DeleteModal from '../components/DeleteModal';
-import AriaScorePdfRenderer from '../native/AriaScorePdfRenderer';
-import { Pressable } from 'react-native-gesture-handler';
+import {
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
-const DashboardScreen = ({}) => {
+import { Ionicons } from "@expo/vector-icons";
+
+import type {
+  RootStackParamList,
+  MusicItemWithAllData,
+} from "../types";
+
+import {
+  useAppTheme,
+} from "../utils/theme/useAppTheme";
+
+import {
+  UploadLocalPDF,
+} from "../utils/fileUtils";
+
+// Dashboard components
+
+import DashboardHeader from
+  "../components/dashboard/DashboardHeader";
+
+import type {
+  DashboardMenuAction,
+} from "../components/dashboard/DashboardMenu";
+
+import DashboardQuickActions from
+  "../components/dashboard/DashboardQuickActions";
+
+import DashboardContinueReading from
+  "../components/dashboard/DashboardContinueReading";
+
+import {
+  DashboardScoreThumbnail,
+} from "../components/dashboard/DashboardScoreCard";
+
+import DashboardScoreSection from
+  "../components/dashboard/DashboardScoreSection";
+
+import DashboardSetlistSection from
+  "../components/dashboard/DashboardSetlistSection";
+
+import DashboardEmptyState from
+  "../components/dashboard/DashboardEmptyState";
+
+// Dashboard data
+
+import {
+  createEmptyDashboardData,
+  getDashboardData,
+} from "../utils/dashboard/queries";
+
+import type {
+  DashboardData,
+  DashboardReadingPosition,
+  DashboardSetlist,
+} from "../utils/dashboard/queries";
+
+type NavigationProp =
+  NativeStackNavigationProp<
+    RootStackParamList
+  >;
+
+type LoadMode =
+  | "focus"
+  | "refresh";
+
+const DashboardScreen = () => {
   const { colors } = useAppTheme();
-    const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-    const [showDeleteForm, setShowDeleteForm] = useState(false);
-    const [deletedMusicId, setDeletedMusicId] = useState<number>();
-    const [menuOpen, setMenuOpen] = useState(false);
 
-    const styles = StyleSheet.create({
-      menuItem: {
-        padding: 12,
-        fontSize: 16,
-        color: colors.text,
-      },
-      menuOption: {
-        paddingHorizontal: 4,
-      },
-    });
+  const navigation =
+    useNavigation<NavigationProp>();
 
-    useEffect(() => {
-        console.log("[DashboardScreen] useEffect - component mounted");
-    }, []);
+  const insets =
+    useSafeAreaInsets();
 
-    useLayoutEffect(() => {
-        navigation.setOptions({
-            header: () => (
-                <View
-                    style={{
-                        height: 100,
-                        backgroundColor: colors.background,
-                        justifyContent: 'flex-end',
-                        padding: 12,
-                    }}
-                >
-                    <View
-                    style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                    }}
-                    >
-                        <Text
-                            style={{
-                                color: colors.text,
-                                fontWeight: '400',
-                                fontSize: 24,
-                                padding: 12,
-                                marginLeft: 20,
-                                marginTop: 12,
-                            }}
-                        >
-                            AriaScore
-                        </Text>
-                        {/* <Menu>
-                          <MenuTrigger>
-                            <Ionicons
-                              name="ellipsis-vertical"
-                              size={24}
-                              color="#111827"
-                            />
-                          </MenuTrigger>
-                        
-                          <MenuOptions>
-                            <MenuOption style={styles.menuOption} onSelect={() => navigation.navigate('Settings')}>
-                              <Text style={styles.menuItem}>Settings</Text>
-                            </MenuOption>
-                        
-                            <MenuOption style={styles.menuOption} onSelect={() => Alert.alert('Coming Soon')}>
-                              <Text style={styles.menuItem}>Account & Sync</Text>
-                            </MenuOption>
-                        
-                            <MenuOption style={styles.menuOption} onSelect={() => Alert.alert('Coming Soon')}>
-                              <Text style={styles.menuItem}>Backups</Text>
-                            </MenuOption>
-                    
-                            <MenuOption style={styles.menuOption} onSelect={() => Alert.alert('Coming Soon')}>
-                              <Text style={styles.menuItem}>About AriaScore</Text>
-                            </MenuOption>
-                          </MenuOptions>
-                        </Menu> */}
+  // -----------------------------
+  // State
+  // -----------------------------
 
-                        <Pressable onPress={() => setMenuOpen(true)}>
-                            <Ionicons name="menu-outline" style={{fontSize: 28, color: colors.accent, marginRight: 20, marginTop: 12}}></Ionicons>
-                        </Pressable>
-                    </View>
-                </View>
-            ),
-            });
-
-    }, [navigation, colors]);
-
-    const [recentMusicItems, setRecentMusicItems] = useState<MusicItemWithAllData[]>([]);
-
-    const loadRecentItems = async () => {
-        try {
-            const recent = await getRecentlyOpenedMusic(10);
-            setRecentMusicItems(recent);
-        } catch (error) {
-            console.error("Failed to load recent items:", error);
-        }
-    };
-
-    useEffect(() => {
-        loadRecentItems();
-    }, []);
-
-    useFocusEffect(
-        React.useCallback(() => {
-            loadRecentItems();
-        }, [])
+  const [dashboardData, setDashboardData] =
+    useState<DashboardData>(
+      createEmptyDashboardData
     );
 
-    const handleImport = async () => {
-        console.log("Importing PDF...");
-        
-        const file = await UploadLocalPDF();
+  const [loading, setLoading] =
+    useState(true);
 
-        if (!file) return;
+  const [refreshing, setRefreshing] =
+    useState(false);
+
+  const [importing, setImporting] =
+    useState(false);
+
+  const [loadError, setLoadError] =
+    useState<string | null>(null);
+
+  const hasLoadedRef =
+    useRef(false);
+
+  const importingRef =
+    useRef(false);
+
+  const navigationPendingRef =
+    useRef(false);
+
+  const loadRequestRef =
+    useRef(0);
+
+  // -----------------------------
+  // Native navigation header
+  // -----------------------------
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerShown: false,
+    });
+  }, [navigation]);
+
+  // -----------------------------
+  // Dashboard loading
+  // -----------------------------
+
+  const loadDashboard = useCallback(
+    async (
+      mode: LoadMode = "focus"
+    ) => {
+      const requestId =
+        ++loadRequestRef.current;
+
+      if (!hasLoadedRef.current) {
+        setLoading(true);
+      }
+
+      setRefreshing(
+        mode === "refresh"
+      );
+
+      setLoadError(null);
+
+      try {
+        const data =
+          await getDashboardData();
+
+        // Ignore obsolete requests,
+        // including requests completed
+        // after leaving the Dashboard.
+        if (
+          requestId !==
+          loadRequestRef.current
+        ) {
+          return;
+        }
+
+        setDashboardData(data);
+
+        hasLoadedRef.current = true;
+      } catch (error) {
+        if (
+          requestId !==
+          loadRequestRef.current
+        ) {
+          return;
+        }
+
+        console.error(
+          "Failed to load dashboard:",
+          error
+        );
+
+        setLoadError(
+          "Unable to load your dashboard."
+        );
+      } finally {
+        if (
+          requestId ===
+          loadRequestRef.current
+        ) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    []
+  );
+
+  // Refresh on every screen focus.
+  // This includes returning from
+  // Reader, Metadata and Setlists.
+
+  useFocusEffect(
+    useCallback(() => {
+      navigationPendingRef.current =
+        false;
+
+      void loadDashboard("focus");
+
+      return () => {
+        // Invalidate any in-flight query.
+        loadRequestRef.current += 1;
+      };
+    }, [loadDashboard])
+  );
+
+  const handleRefresh = useCallback(
+    () => {
+      void loadDashboard("refresh");
+    },
+    [loadDashboard]
+  );
+
+  // -----------------------------
+  // Import score
+  // -----------------------------
+
+  const handleImport = useCallback(
+    async () => {
+      if (importingRef.current) {
+        return;
+      }
+
+      importingRef.current = true;
+      setImporting(true);
+
+      try {
+        const file =
+          await UploadLocalPDF();
+
+        if (!file) {
+          return;
+        }
 
         const rawTitle =
-            file.originalFilename
+          file.originalFilename
             .split("/")
-            .pop() || "Untitled";
+            .pop() ||
+          "Untitled";
 
         const title =
-            rawTitle.replace(/\.pdf$/i, "");
+          rawTitle.replace(
+            /\.pdf$/i,
+            ""
+          );
 
-        navigation.navigate("Metadata", {
+        navigation.navigate(
+          "Metadata",
+          {
             mode: "add",
             pdfUri: file.uri,
             initialTitle: title,
             originalFilename:
-            file.originalFilename,
-        });
-    };
+              file.originalFilename,
+          }
+        );
+      } catch (error) {
+        console.error(
+          "Failed to import score:",
+          error
+        );
 
-    const handleDelete = async (id: number) => {
-        console.log("Handling Delete")
-        setShowDeleteForm(true);
-        setDeletedMusicId(id);
-    }
+        Alert.alert(
+          "Import Failed",
+          "Unable to import the selected PDF. Please try again."
+        );
+      } finally {
+        importingRef.current = false;
+        setImporting(false);
+      }
+    },
+    [navigation]
+  );
 
-    const [openingId, setOpeningId] = useState<number | null>(null);
+  // -----------------------------
+  // Primary navigation
+  // -----------------------------
 
-    const openPDF = (
-        item: MusicItemWithAllData
+  const handleOpenLibrary =
+    useCallback(() => {
+      navigation.navigate(
+        "Library",
+        {}
+      );
+    }, [navigation]);
+
+  const handleOpenSetlists =
+    useCallback(() => {
+      navigation.navigate(
+        "Setlists"
+      );
+    }, [navigation]);
+
+  const handleViewFavourites =
+    useCallback(() => {
+      navigation.navigate(
+        "Library",
+        {
+          initialFilter:
+            "favourites",
+        }
+      );
+    }, [navigation]);
+
+  const handleViewRecentlyOpened =
+    useCallback(() => {
+      navigation.navigate(
+        "Library",
+        {
+          initialFilter: "recent",
+        }
+      );
+    }, [navigation]);
+
+  // -----------------------------
+  // Open score
+  // -----------------------------
+
+  const openPDF = useCallback(
+    (
+      item: MusicItemWithAllData
     ) => {
+      if (
+        item.id == null ||
+        !item.uri ||
+        navigationPendingRef.current
+      ) {
+        return;
+      }
+
+      navigationPendingRef.current =
+        true;
+
+      try {
+        navigation.navigate(
+          "Reader",
+          {
+            uri: item.uri,
+            musicId: item.id,
+            origin: "library",
+          }
+        );
+      } catch (error) {
+        navigationPendingRef.current =
+          false;
+
+        console.error(
+          "Failed to open score:",
+          error
+        );
+
+        Alert.alert(
+          "Unable to Open Score",
+          "Please try opening the score again."
+        );
+      }
+    },
+    [navigation]
+  );
+
+  // -----------------------------
+  // Continue reading
+  // -----------------------------
+
+  const handleContinueReading =
+    useCallback(
+      (
+        position:
+          DashboardReadingPosition
+      ) => {
+        const {
+          item,
+          currentPage,
+          hasSavedPosition,
+        } = position;
+
         if (
-            !item.uri ||
-            openingId === item.id
+          item.id == null ||
+          !item.uri ||
+          navigationPendingRef.current
         ) {
-            return;
+          return;
         }
 
-        setOpeningId(item.id ?? null);
+        navigationPendingRef.current =
+          true;
 
-        navigation.navigate("Reader", {
-            uri: item.uri,
-            musicId: item.id!,
-            origin: "library",
-        });
+        try {
+          navigation.navigate(
+            "Reader",
+            {
+              uri: item.uri,
+              musicId: item.id,
+              origin: "library",
 
-        setTimeout(
-            () => setOpeningId(null),
-            1000
-        );
-    };
+              startPage:
+                hasSavedPosition
+                  ? currentPage
+                  : undefined,
+            }
+          );
+        } catch (error) {
+          navigationPendingRef.current =
+            false;
 
-    type MenuRoute = "Settings" | "Backups" | "About";
+          console.error(
+            "Failed to resume score:",
+            error
+          );
 
-    const menuItems: { label: string; screen: MenuRoute }[] = [
-    { label: "Settings", screen: "Settings" },
-    { label: "Backups and Export", screen: "Backups" },
-    { label: "About", screen: "About" },
-    ];
+          Alert.alert(
+            "Unable to Resume Score",
+            "Please try opening the score again."
+          );
+        }
+      },
+      [navigation]
+    );
 
-    return (
-        <View className="flex-1" style={{ backgroundColor: colors.background }}>
-            {menuOpen && (
-                <>
-                    <Pressable
-                    onPress={() => setMenuOpen(false)}
-                    style={{
-                        ...StyleSheet.absoluteFillObject,
-                        zIndex: 99,
-                    }}
-                    />
+  // -----------------------------
+  // Open setlist
+  // -----------------------------
 
-                    <View
-                    style={{
-                        position: "absolute",
-                        top: -10,
-                        right: 16,
-                        width: 180,
-                        backgroundColor: colors.elevated,
-                        borderRadius: 12,
-                        paddingVertical: 8,
-                        zIndex: 100,
-                        elevation: 8,
-                        shadowColor: "#000",
-                        shadowOpacity: 0.15,
-                        shadowRadius: 8,
-                        shadowOffset: { width: 0, height: 3 },
-                    }}
-                    >
-                    {menuItems.map((item) => (
-                        <Pressable
-                        key={item.screen}
-                        onPress={() => {
-                            setMenuOpen(false);
-                            navigation.navigate(item.screen);
-                        }}
-                        style={{
-                            paddingVertical: 14,
-                            paddingHorizontal: 18,
-                        }}
-                        >
-                        <Text style={{ color: colors.text, fontSize: 16 }}>{item.label}</Text>
-                        </Pressable>
-                    ))}
-                    </View>
-                </>
-                )}
+  const handleOpenSetlist =
+    useCallback(
+      (
+        setlist: DashboardSetlist
+      ) => {
+        if (
+          navigationPendingRef.current
+        ) {
+          return;
+        }
 
-            {/* Quick Options Menu */}
-            <View className="flex-row justify-between pt-10 pb-10 mt-4 mb-4 shadow-md w-[75%] self-center rounded-lg" style={{ backgroundColor: colors.surface }}>
-                {/* Library */}
-                <View className="flex-1 justify-center items-center">
-                    <TouchableOpacity className="p-2 m-1 rounded justify-center items-center w-full" onPress={() => navigation.navigate('Library', {})}>
-                        <Ionicons name="library" size={48} color={colors.accent}  />
-                        <Text className="text-[16px] p-1" style={{ color: colors.accent }}>
-                            Library
-                        </Text>
-                    </TouchableOpacity>
-                </View>
+        navigationPendingRef.current =
+          true;
 
-                <View className="w-px h-full" style={{ backgroundColor: colors.accent }} />
+        try {
+          navigation.navigate(
+            "SetlistDetail",
+            {
+              setlistId: setlist.id,
+            }
+          );
+        } catch (error) {
+          navigationPendingRef.current =
+            false;
 
-                {/* Sets */}
-                <View className="flex-1 justify-center items-center">
-                    <TouchableOpacity className="p-2 m-1 rounded justify-center items-center w-full" onPress={() => navigation.navigate('Setlists')}>
-                        <Ionicons name="list" size={48} color={colors.accent} />
-                        <Text className="text-[16px] p-1" style={{ color: colors.accent }}>
-                            Sets
-                        </Text>
-                    </TouchableOpacity>
-                </View>
+          console.error(
+            "Failed to open setlist:",
+            error
+          );
 
-                <View className="w-px h-full" style={{ backgroundColor: colors.accent }} />
+          Alert.alert(
+            "Unable to Open Setlist",
+            "Please try opening the setlist again."
+          );
+        }
+      },
+      [navigation]
+    );
 
-                {/* Add Score */}
-                <View className="flex-1 justify-center items-center">
-                    <TouchableOpacity className="p-2 m-1 rounded justify-center items-center w-full" onPress={handleImport}>
-                        <MaterialIcons name="add" size={48} color={colors.accent} />
-                        <Text className="text-[16px] p-1" style={{ color: colors.accent }}>
-                            Add
-                        </Text>
-                    </TouchableOpacity>
-                </View>
-            </View>
+  // -----------------------------
+  // Application menu
+  // -----------------------------
 
-            <View className='flex-1 ml-14'>
-                {__DEV__ && (
-                    <>
-                        <Text className="text-xl mt-4" style={{ color: colors.text }}>
-                            Debug Screens
-                        </Text>
-                            <Pressable
-                                onPress={() =>
-                                    navigation.navigate(
-                                        "FaceGestureDebug",
-                                    )
-                                }
-                                >
-                                <Text style={{ color: colors.text }}>
-                                    Open Face Gesture Debugging
-                                </Text>
-                            </Pressable>
+  const handleMenuAction =
+    useCallback(
+      (
+        action: DashboardMenuAction
+      ) => {
+        switch (action) {
+          case "Settings":
+            navigation.navigate(
+              "Settings"
+            );
+            break;
 
-                            <Pressable
-                                onPress={() =>
-                                    navigation.navigate(
-                                        "AnnotationTest",
-                                    )
-                                }
-                                >
-                                <Text style={{ color: colors.text }}>
-                                    Open Annotation Test Screen
-                                </Text>
-                            </Pressable>
+          case "Backups":
+            navigation.navigate(
+              "Backups"
+            );
+            break;
 
-                    </>
-                )}
-    
-                <Text className="text-xl mt-4" style={{ color: colors.text }}>
-                    Recent Items
-                </Text>
+          case "About":
+            navigation.navigate(
+              "About"
+            );
+            break;
 
-                {recentMusicItems && (recentMusicItems.length > 0) ? (
-                    <FlatList
-                        data={recentMusicItems}
-                        renderItem={({ item }) => (
-                            // <TouchableOpacity onPress={() => openPDF(item)}>
-                                <MusicItemCard
-                                    item={item}
-                                    onOpen={() => openPDF(item)}
-                                    onDelete={() =>
-                                        handleDelete(item.id!)
-                                    }
-                                    onShare={() =>
-                                        console.log(`Share ${item.id}`)
-                                    }
-                                />
-                            // </TouchableOpacity>
-                    )}
-                    keyExtractor={(item, index) => item.id?.toString() || index.toString()}
-                    contentContainerStyle={{ padding: 10 }}
-                    refreshControl={
-                        <RefreshControl
-                          tintColor={colors.accent}
-                          colors={[colors.accent]}
-                          progressBackgroundColor={colors.elevated}
-                            refreshing={false}
-                            onRefresh={() => console.log('Refreshing...')}
-                        />
-                    } />
-                ) : (
-                    <View className="flex-1 justify-center items-center">
-                        <Text className="text-lg" style={{ color: colors.secondaryText }}>No recent items.</Text>
-                    </View>
-                )}
-            </View>
+          case "FaceGestureDebug":
+            if (__DEV__) {
+              navigation.navigate(
+                "FaceGestureDebug"
+              );
+            }
+            break;
 
-            {/* Delete Modal */}
-            {showDeleteForm && (
-                <DeleteModal
-                    itemId={deletedMusicId!}
-                    onCancel={() => setShowDeleteForm(false)}
-                    onDelete={() => {
-                        if (deletedMusicId) 
-                            deleteMusic(deletedMusicId);
-                        setShowDeleteForm(false); 
-                        loadRecentItems();
-                    }}
-                />
-            )}
+          case "AnnotationTest":
+            if (__DEV__) {
+              navigation.navigate(
+                "AnnotationTest"
+              );
+            }
+            break;
+        }
+      },
+      [navigation]
+    );
+
+  // -----------------------------
+  // Derived state
+  // -----------------------------
+
+  const isInitialLoading =
+    loading &&
+    !hasLoadedRef.current;
+
+  const isInitialError =
+    loadError !== null &&
+    !hasLoadedRef.current;
+
+  const isEmpty =
+    hasLoadedRef.current &&
+    dashboardData.totalScores === 0;
+
+  const continueReading =
+    dashboardData.continueReading;
+
+  // -----------------------------
+  // Render
+  // -----------------------------
+
+  return (
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor:
+            colors.background,
+        },
+      ]}
+    >
+      <DashboardHeader
+        onImport={handleImport}
+        importing={importing}
+        onSelectMenuAction={
+          handleMenuAction
+        }
+      />
+
+      {isInitialLoading ? (
+        <View
+          style={styles.loadingContainer}
+        >
+          <ActivityIndicator
+            size="large"
+            color={colors.accent}
+          />
+
+          <Text
+            style={[
+              styles.loadingText,
+              {
+                color:
+                  colors.secondaryText,
+              },
+            ]}
+          >
+            Loading your music...
+          </Text>
         </View>
-    )
-}
+      ) : isInitialError ? (
+        <View
+          style={styles.errorContainer}
+        >
+          <Ionicons
+            name="alert-circle-outline"
+            size={44}
+            color={colors.danger}
+          />
+
+          <Text
+            style={[
+              styles.errorTitle,
+              {
+                color: colors.text,
+              },
+            ]}
+          >
+            Unable to Load Dashboard
+          </Text>
+
+          <Text
+            style={[
+              styles.errorText,
+              {
+                color:
+                  colors.secondaryText,
+              },
+            ]}
+          >
+            Your library could not be loaded.
+            Please try again.
+          </Text>
+
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={handleRefresh}
+            accessibilityRole="button"
+
+            style={[
+              styles.retryButton,
+              {
+                backgroundColor:
+                  colors.accent,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.retryButtonText,
+                {
+                  color:
+                    colors.onAccent,
+                },
+              ]}
+            >
+              Try Again
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <ScrollView
+          style={styles.scrollView}
+
+          showsVerticalScrollIndicator={
+            false
+          }
+
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingLeft:
+                Math.max(20, insets.left),
+
+              paddingRight:
+                Math.max(20, insets.right),
+
+              paddingBottom:
+                Math.max(
+                  32,
+                  insets.bottom + 16
+                ),
+            },
+          ]}
+
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+
+              tintColor={colors.accent}
+              colors={[colors.accent]}
+
+              progressBackgroundColor={
+                colors.elevated
+              }
+            />
+          }
+        >
+          {/* Quick navigation */}
+
+          <DashboardQuickActions
+            totalScores={
+              dashboardData.totalScores
+            }
+
+            totalSetlists={
+              dashboardData.totalSetlists
+            }
+
+            onOpenLibrary={
+              handleOpenLibrary
+            }
+
+            onOpenSetlists={
+              handleOpenSetlists
+            }
+          />
+
+          {/* Non-blocking refresh error */}
+
+          {loadError !== null && (
+            <View
+              style={[
+                styles.errorBanner,
+                {
+                  backgroundColor:
+                    colors.dangerBackground,
+
+                  borderColor:
+                    colors.dangerBorder,
+                },
+              ]}
+            >
+              <Ionicons
+                name="alert-circle-outline"
+                size={22}
+                color={colors.onDanger}
+              />
+
+              <Text
+                style={[
+                  styles.errorBannerText,
+                  {
+                    color:
+                      colors.onDanger,
+                  },
+                ]}
+              >
+                Couldn't refresh the dashboard.
+                Pull down to try again.
+              </Text>
+            </View>
+          )}
+
+          {isEmpty ? (
+            <DashboardEmptyState
+              onImport={handleImport}
+              onOpenLibrary={
+                handleOpenLibrary
+              }
+              importing={importing}
+            />
+          ) : (
+            <>
+              {/* Continue Reading */}
+
+              <DashboardContinueReading
+                position={continueReading}
+
+                onOpen={
+                  handleContinueReading
+                }
+
+                thumbnail={
+                  continueReading ? (
+                    <DashboardScoreThumbnail
+                      uri={
+                        continueReading
+                          .item.uri
+                      }
+                      width={80}
+                      height={112}
+                    />
+                  ) : undefined
+                }
+              />
+
+              {/* Favourites */}
+
+              <DashboardScoreSection
+                title="Favourites"
+
+                items={
+                  dashboardData.favourites
+                }
+
+                onOpenScore={openPDF}
+
+                onViewAll={
+                  handleViewFavourites
+                }
+
+                emptyMessage={
+                  "Mark scores as favourites to access them here."
+                }
+              />
+
+              {/* Recently Opened */}
+
+              <DashboardScoreSection
+                title="Recently Opened"
+
+                items={
+                  dashboardData.recentlyOpened
+                }
+
+                onOpenScore={openPDF}
+
+                onViewAll={
+                  handleViewRecentlyOpened
+                }
+
+                showFavouriteIndicator
+
+                emptyMessage={
+                  "Your recently opened scores will appear here."
+                }
+              />
+            </>
+          )}
+
+          {/* Setlists */}
+
+          {(!isEmpty ||
+            dashboardData.totalSetlists > 0) && (
+            <DashboardSetlistSection
+              setlists={
+                dashboardData.setlists
+              }
+
+              onOpenSetlist={
+                handleOpenSetlist
+              }
+
+              onViewAll={
+                handleOpenSetlists
+              }
+            />
+          )}
+        </ScrollView>
+      )}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+
+  scrollView: {
+    flex: 1,
+  },
+
+  scrollContent: {
+    flexGrow: 1,
+    paddingTop: 16,
+    gap: 28,
+  },
+
+  loadingContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 16,
+  },
+
+  loadingText: {
+    fontSize: 15,
+  },
+
+  errorContainer: {
+    flex: 1,
+
+    alignItems: "center",
+    justifyContent: "center",
+
+    padding: 32,
+    gap: 16,
+  },
+
+  errorTitle: {
+    fontSize: 20,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+
+  errorText: {
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: "center",
+    maxWidth: 340,
+  },
+
+  retryButton: {
+    minHeight: 44,
+
+    alignItems: "center",
+    justifyContent: "center",
+
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+
+    borderRadius: 10,
+  },
+
+  retryButtonText: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
+
+  errorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+
+    padding: 14,
+    gap: 12,
+
+    borderRadius: 10,
+    borderWidth:
+      StyleSheet.hairlineWidth,
+  },
+
+  errorBannerText: {
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+});
 
 export default DashboardScreen;
