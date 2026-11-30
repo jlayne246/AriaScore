@@ -1,906 +1,1472 @@
-import { useAppTheme } from "../utils/theme/useAppTheme";
-import React, { useCallback, useLayoutEffect, useMemo, useState } from "react";
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
 import {
-  Alert,
-  FlatList,
-  Modal,
-  Text,
-  TextInput,
-  TouchableOpacity,
   View,
+  Text,
+  FlatList,
+  Alert,
+  BackHandler,
+  Keyboard,
+  ActivityIndicator,
+  StyleSheet,
 } from "react-native";
-import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import { Ionicons } from "@expo/vector-icons";
-import { createSetlist, getSetlistSummaries, updateSetlist,
-deleteSetlist, 
-markSetlistOpened} from "../utils/database";
-import { Menu, MenuOption, MenuOptions, MenuTrigger } from "react-native-popup-menu";
+
+import {
+  useFocusEffect,
+  useNavigation,
+} from "@react-navigation/native";
+
+import {
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+
+import { useAppTheme } from "../utils/theme/useAppTheme";
+
+import {
+  createSetlist,
+  updateSetlist,
+  deleteSetlist,
+  getSetlistSummaries,
+} from "../utils/database";
+
+import {
+  getSetlistFolders,
+  createSetlistFolder,
+  renameSetlistFolder,
+  moveSetlistFolder,
+  deleteSetlistFolder,
+} from "../utils/setlists/folders";
+
+import {
+  getAllSetlistFolderMemberships,
+  updateSetlistFolderMemberships,
+  removeSetlistFromFolder,
+} from "../utils/setlists/memberships";
+
+import {
+  duplicateSetlist,
+  getDuplicateSetlistName,
+} from "../utils/setlists/duplication";
+
+import {
+  getVisibleFolders,
+  getVisibleSetlists,
+  getFolderBreadcrumbs,
+  getParentLocation,
+} from "../utils/setlists/navigation";
+
+import {
+  sortSetlists,
+  sortSetlistFolders,
+} from "../utils/setlists/sorting";
+
+import type {
+  SetlistLocation,
+  SetlistSortMode,
+  SetlistWithFolders,
+  SetlistFolderSummary,
+} from "../utils/setlists/types";
+
+import SetlistsHeader from "../components/setlists/SetlistsHeader";
+import SetlistsAddMenu from "../components/setlists/SetlistsAddMenu";
+import SetlistsSortMenu from "../components/setlists/SetlistsSortMenu";
+import SetlistsBreadcrumb from "../components/setlists/SetlistsBreadcrumb";
+import SetlistsSearchBar from "../components/setlists/SetlistsSearchBar";
+
+import SetlistFolderCard from "../components/setlists/SetlistFolderCard";
+import SetlistCard from "../components/setlists/SetlistCard";
+import AllSetlistsCard from "../components/setlists/AllSetlistsCard";
+import SetlistsEmptyState from "../components/setlists/SetlistsEmptyState";
+
+import SetlistFormModal from "../components/setlists/SetlistFormModal";
+import SetlistFolderModal from "../components/setlists/SetlistFolderModal";
+import SetlistMoveModal from "../components/setlists/SetlistMoveModal";
+import SetlistFolderMembershipModal from "../components/setlists/SetlistFolderMembershipModal";
+import SetlistDuplicateModal from "../components/setlists/SetlistDuplicateModal";
+
 import DeleteModal from "../components/DeleteModal";
 
-function MenuItem({
-  icon,
-  label,
-  destructive = false,
-  onPress,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  destructive?: boolean;
-  onPress?: () => void;
-}) {
-  const { colors } = useAppTheme();
+import SetlistsSelectionBar, {
+  SetlistsSelectionHeader,
+  type SetlistBulkAction,
+} from "../components/setlists/SetlistsSelectionBar";
 
-  return (
-    <MenuOption onSelect={onPress}>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          paddingHorizontal: 12,
-          paddingVertical: 10,
-        }}
-      >
-        <Ionicons
-          name={icon}
-          size={18}
-          color={
-            destructive
-              ? colors.danger
-              : colors.text
-          }
-          style={{ width: 26 }}
-        />
+import SetlistBulkActionModal, {
+  type BulkActionOptions,
+} from "../components/setlists/SetlistBulkActionModal";
 
-        <Text
-          style={{
-            marginLeft: 10,
-            color: destructive
-              ? colors.danger
-              : colors.text,
-            fontSize: 16,
-          }}
-        >
-          {label}
-        </Text>
-      </View>
-    </MenuOption>
-  );
-}
+import {
+  bulkUpdateMemberships,
+  bulkDuplicateSetlists,
+  bulkDeleteSetlists,
+} from "../utils/setlists/bulk";
 
+type DialogState =
+  | { type: "none" }
+  | {
+      type: "create-setlist";
+      folderId: number | null;
+    }
+  | {
+      type: "edit-setlist";
+      setlist: SetlistWithFolders;
+    }
+  | {
+      type: "create-folder";
+      parentId: number | null;
+    }
+  | {
+      type: "rename-folder";
+      folder: SetlistFolderSummary;
+    }
+  | {
+      type: "move-folder";
+      folder: SetlistFolderSummary;
+    }
+  | {
+      type: "organise-setlist";
+      setlist: SetlistWithFolders;
+    }
+  | {
+      type: "duplicate-setlist";
+      setlist: SetlistWithFolders;
+      suggestedName: string;
+    }
+  | {
+      type: "delete-setlist";
+      setlist: SetlistWithFolders;
+    }
+  | {
+      type: "delete-folder";
+      folder: SetlistFolderSummary;
+    }
+  | {
+      type: "remove-membership";
+      setlist: SetlistWithFolders;
+      folderId: number;
+    };
 
-type SetlistSummary = {
-  id: number;
-  name: string;
-  description?: string | null;
-  item_count: number;
-  total_pages: number;
-  created_at?: string | null;
-  updated_at?: string | null;
-  last_opened_at?: string | null;
-};
+type BrowserRow =
+  | {
+      type: "all";
+      key: string;
+    }
+  | {
+      type: "heading";
+      key: string;
+      title: string;
+    }
+  | {
+      type: "folder";
+      key: string;
+      folder: SetlistFolderSummary;
+    }
+  | {
+      type: "setlist";
+      key: string;
+      setlist: SetlistWithFolders;
+    };
 
-type SortMode =
-    | "name"
-    | "updated"
-    | "opened"
-    | "scores";
-
-
-    function StatChip({ label }: { label: string }) {
-  const { colors } = useAppTheme();
-    return (
-      <View
-        style={{
-          backgroundColor: colors.surfaceSecondary,
-          borderRadius: 999,
-          paddingHorizontal: 10,
-          paddingVertical: 4,
-          marginRight: 8,
-        }}
-      >
-        <Text style={{ color: colors.secondaryText, fontSize: 12, fontWeight: "600" }}>
-          {label}
-        </Text>
-      </View>
-    );
-  }
-
-  function SetlistCard({
-    item,
-    onOpen,
-    onEdit,
-    onSettings,
-    onDelete,
-  }: {
-    item: SetlistSummary;
-    onOpen: () => void;
-    onEdit: () => void;
-    onSettings: () => void;
-    onDelete: () => void;
-  }) {
-  const { colors } = useAppTheme();
-    const description = item.description?.trim();
-    const isEmpty = item.item_count === 0;
-
-    return (
-      <TouchableOpacity
-        onPress={onOpen}
-        activeOpacity={0.75}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          backgroundColor: colors.surface,
-          borderRadius: 16,
-          padding: 14,
-          marginBottom: 12,
-          borderWidth: 1,
-          borderColor: colors.border,
-        }}
-      >
-        <View
-          style={{
-            width: 54,
-            height: 66,
-            borderRadius: 12,
-            backgroundColor: colors.selectedBackground,
-            alignItems: "center",
-            justifyContent: "center",
-            marginRight: 14,
-          }}
-        >
-          <Ionicons name="list-outline" size={28} color={colors.accent} />
-        </View>
-
-        <View style={{ flex: 1 }}>
-          <Text
-            numberOfLines={1}
-            style={{
-              fontSize: 19,
-              fontWeight: "700",
-              color: colors.text,
-            }}
-          >
-            {item.name}
-          </Text>
-
-          {!!description && (
-            <Text
-              numberOfLines={1}
-              style={{
-                color: colors.secondaryText,
-                marginTop: 3,
-                fontSize: 14,
-              }}
-            >
-              {description}
-            </Text>
-          )}
-
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              marginTop: description ? 10 : 8,
-            }}
-          >
-            <StatChip
-              label={
-                isEmpty
-                  ? "No scores yet"
-                  : `${item.item_count} ${item.item_count === 1 ? "score" : "scores"}`
-              }
-            />
-
-            {!isEmpty && typeof item.total_pages === "number" && (
-              <StatChip
-                label={`${item.total_pages} ${
-                  item.total_pages === 1 ? "page" : "pages"
-                }`}
-              />
-            )}
-          </View>
-
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              marginTop: 8,
-            }}
-          >
-            <DateMeta
-              icon="time-outline"
-              label={formatOpened(item.last_opened_at)}
-            />
-
-            <DateMeta
-              icon="create-outline"
-              label={formatUpdated(item.updated_at)}
-            />
-          </View>
-        </View>
-
-        <Menu>
-          <MenuTrigger style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
-            <Ionicons name="ellipsis-vertical" size={24} color={colors.accent} />
-          </MenuTrigger>
-
-          <MenuOptions
-            customStyles={{
-              optionsContainer: {
-                width: 220,
-                borderRadius: 14,
-                paddingVertical: 6,
-                backgroundColor: colors.elevated,
-                elevation: 10,
-              },
-            }}
-          >
-            <MenuItem icon="open-outline" label="Open" onPress={onOpen} />
-            <MenuItem icon="create-outline" label="Edit" onPress={onEdit} />
-            <MenuItem icon="settings-outline" label="Settings" onPress={onSettings} />
-            <MenuItem
-              icon="trash-outline"
-              label="Delete"
-              destructive
-              onPress={onDelete}
-            />
-          </MenuOptions>
-        </Menu>
-      </TouchableOpacity>
-    );
-  }
-
-  const formatRelativeDate = (value?: string | null) => {
-    if (!value) return null;
-
-    const date = new Date(value);
-    const diffMs = Date.now() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMins / 60);
-    const diffDays = Math.floor(diffHours / 24);
-
-    if (diffMins < 1) return "just now";
-    if (diffMins < 60) return `${diffMins} min ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    if (diffDays === 1) return "yesterday";
-    if (diffDays < 7) return `${diffDays}d ago`;
-
-    return date.toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-    });
-  };
-
-  const formatOpened = (value?: string | null) => {
-    const formatted = formatRelativeDate(value);
-    return formatted ? `Opened ${formatted}` : "Never opened";
-  };
-
-  const formatUpdated = (value?: string | null) => {
-    const formatted = formatRelativeDate(value);
-    return formatted ? `Updated ${formatted}` : "Updated unknown";
-  };
-
-  function DateMeta({
-    icon,
-    label,
-  }: {
-    icon: keyof typeof Ionicons.glyphMap;
-    label: string;
-  }) {
-  const { colors } = useAppTheme();
-    return (
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          marginRight: 12,
-          marginTop: 2,
-        }}
-      >
-        <Ionicons name={icon} size={13} color={colors.tertiaryText} />
-        <Text style={{ marginLeft: 4, color: colors.secondaryText, fontSize: 12 }}>
-          {label}
-        </Text>
-      </View>
-    );
-  }
-
-const SetlistsScreen = () => {
+export default function SetlistsScreen() {
   const { colors } = useAppTheme();
   const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
 
-  const [setlists, setSetlists] = useState<SetlistSummary[]>([]);
+  const listRef = useRef<FlatList<BrowserRow>>(null);
+
+  const [setlists, setSetlists] =
+    useState<SetlistWithFolders[]>([]);
+
+  const [folders, setFolders] =
+    useState<SetlistFolderSummary[]>([]);
+
   const [loading, setLoading] = useState(false);
+  const [initialised, setInitialised] = useState(false);
 
-  const [createVisible, setCreateVisible] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newDescription, setNewDescription] = useState("");
+  const [loadError, setLoadError] =
+    useState<string | null>(null);
 
-  const [editingSetlist, setEditingSetlist] = useState<SetlistSummary | null>(null);
-  const [editVisible, setEditVisible] = useState(false);
-  const [editName, setEditName] = useState("");
-  const [editDescription, setEditDescription] = useState("");
+  const [location, setLocation] =
+    useState<SetlistLocation>({
+      type: "root",
+    });
 
-  const [search, setSearch] = useState("");
   const [sortMode, setSortMode] =
-    useState<SortMode>("name");
+    useState<SetlistSortMode>("name");
 
-  const [deletingSetlist, setDeletingSetlist] =
-    useState<SetlistSummary | null>(null);
+  const [searchOpen, setSearchOpen] =
+    useState(false);
 
-  const sortedSetlists = useMemo(() => {
-    const copy = [...setlists];
+  const [search, setSearch] =
+    useState("");
 
-    switch (sortMode) {
-      case "opened":
-        return copy.sort(
-          (a, b) =>
-            new Date(b.last_opened_at ?? 0).getTime() -
-            new Date(a.last_opened_at ?? 0).getTime()
-        );
+  const [dialog, setDialog] =
+    useState<DialogState>({
+      type: "none",
+    });
 
-      case "updated":
-        return copy.sort(
-          (a, b) =>
-            new Date(b.updated_at ?? 0).getTime() -
-            new Date(a.updated_at ?? 0).getTime()
-        );
+  const [selectionMode, setSelectionMode] =
+    useState(false);
 
-      case "scores":
-        return copy.sort((a, b) => b.item_count - a.item_count);
+  const [selectedIds, setSelectedIds] =
+    useState<Set<number>>(
+      () => new Set()
+    );
 
-      case "name":
-      default:
-        return copy.sort((a, b) => a.name.localeCompare(b.name));
-    }
-  }, [setlists, sortMode]);
+  const [bulkAction, setBulkAction] =
+    useState<SetlistBulkAction | null>(null);
 
-  const filteredSetlists = useMemo(() => {
-      const q = search.trim().toLowerCase();
+  const loadingRef = useRef<Promise<void> | null>(null);
+  const deletingRef = useRef(false);
+  const duplicateLoadingRef = useRef(false);
 
-      if (!q) return sortedSetlists;
+  useEffect(() => {
+    navigation.setOptions({
+      headerShown: false,
+    });
+  }, [navigation]);
 
-      return sortedSetlists.filter(setlist =>
-          setlist.name.toLowerCase().includes(q) ||
-          (setlist.description ?? "")
-              .toLowerCase()
-              .includes(q)
-      );
-  }, [sortedSetlists, search]);
+  // ----------------------------------
+  // Load the catalogue in bulk.
+  // ----------------------------------
 
-  const openCreateModal = () => setCreateVisible(true);
+  const loadCollections = useCallback(
+    async (): Promise<void> => {
+      if (loadingRef.current) {
+        return loadingRef.current;
+      }
 
-  const closeCreateModal = () => {
-    setCreateVisible(false);
-    setNewName("");
-    setNewDescription("");
-  };
+      const request = (async () => {
+        setLoading(true);
+        setLoadError(null);
 
-  const loadSetlists = useCallback(async () => {
-    try {
-      setLoading(true);
+        try {
+          // Sequential database reads.
+          const summaries =
+            await getSetlistSummaries();
 
-      const results =
-        await getSetlistSummaries();
+          const folderResults =
+            await getSetlistFolders();
 
-      console.log(
-        `Setlists loaded: ${results.length}`,
-        results
-      );
+          const memberships =
+            await getAllSetlistFolderMemberships();
 
-      setSetlists(results);
-    } catch (error) {
-      console.error(
-        "Failed to load setlists:",
-        error
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+          const membershipMap =
+            new Map<number, number[]>();
+
+          for (const membership of memberships) {
+            const ids =
+              membershipMap.get(
+                membership.setlist_id
+              ) ?? [];
+
+            ids.push(membership.folder_id);
+
+            membershipMap.set(
+              membership.setlist_id,
+              ids
+            );
+          }
+
+          const organisedSetlists:
+            SetlistWithFolders[] =
+              summaries.map(setlist => ({
+                ...setlist,
+
+                folder_ids:
+                  membershipMap.get(
+                    setlist.id
+                  ) ?? [],
+              }));
+
+          setSetlists(organisedSetlists);
+          setFolders(folderResults);
+
+          // Recover if the current folder
+          // no longer exists.
+          setLocation(previous => {
+            if (
+              previous.type === "folder" &&
+              !folderResults.some(
+                folder =>
+                  folder.id === previous.folderId
+              )
+            ) {
+              return { type: "root" };
+            }
+
+            return previous;
+          });
+        } catch (error) {
+          console.error(
+            "Failed to load setlists:",
+            error
+          );
+
+          setLoadError(
+            "Could not load your setlists."
+          );
+        } finally {
+          setLoading(false);
+          setInitialised(true);
+        }
+      })();
+
+      loadingRef.current = request;
+
+      try {
+        await request;
+      } finally {
+        loadingRef.current = null;
+      }
+    },
+    []
+  );
+
+  // Used after a successful mutation.
+  // Wait for any previous load, then
+  // retrieve the latest database state.
+  const refreshCollections = useCallback(
+    async () => {
+      if (loadingRef.current) {
+        await loadingRef.current;
+      }
+
+      await loadCollections();
+    },
+    [loadCollections]
+  );
 
   useFocusEffect(
     useCallback(() => {
-      loadSetlists();
-    }, [loadSetlists])
+      void loadCollections();
+    }, [loadCollections])
   );
 
-  const handleUpdateSetlist = async () => {
-    if (!editingSetlist) return;
+  // ----------------------------------
+  // Current browser location.
+  // ----------------------------------
 
-    const name = editName.trim();
-    const description = editDescription.trim();
+  const currentFolderId =
+    location.type === "folder"
+      ? location.folderId
+      : null;
 
-    if (!name) {
-      Alert.alert("Name required", "Please enter a setlist name.");
+  const folderMap = useMemo(
+    () =>
+      new Map(
+        folders.map(folder => [
+          folder.id,
+          folder,
+        ])
+      ),
+    [folders]
+  );
+
+  const currentFolder =
+    currentFolderId !== null
+      ? folderMap.get(currentFolderId)
+      : undefined;
+
+  const title =
+    location.type === "all"
+      ? "All Setlists"
+      : currentFolder?.name ?? "Setlists";
+
+  const breadcrumbs = useMemo(
+    () =>
+      currentFolderId !== null
+        ? getFolderBreadcrumbs(
+            currentFolderId,
+            folders
+          )
+        : [],
+    [currentFolderId, folders]
+  );
+
+  const exitSelectionMode = useCallback(() => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+    setBulkAction(null);
+  }, []);
+
+  const enterSelectionMode = useCallback(
+    (setlistId: number) => {
+      Keyboard.dismiss();
+
+      setSelectionMode(true);
+      setSelectedIds(
+        new Set([setlistId])
+      );
+    },
+    []
+  );
+
+  const toggleSetlistSelection = useCallback(
+    (setlistId: number) => {
+      setSelectedIds(previous => {
+        const next = new Set(previous);
+
+        if (next.has(setlistId)) {
+          next.delete(setlistId);
+        } else {
+          next.add(setlistId);
+        }
+
+        return next;
+      });
+    },
+    []
+  );
+
+  const navigateToLocation = useCallback(
+    (destination: SetlistLocation) => {
+      Keyboard.dismiss();
+
+      setSearch("");
+      setSearchOpen(false);
+      setLocation(destination);
+    },
+    []
+  );
+
+  const closeSearch = useCallback(() => {
+    Keyboard.dismiss();
+    setSearch("");
+    setSearchOpen(false);
+  }, []);
+
+  const handleBack = useCallback(() => {
+    if (selectionMode) {
+      exitSelectionMode();
       return;
     }
 
-    try {
-      await updateSetlist(editingSetlist.id, name, description || undefined);
-      setEditVisible(false);
-      setEditingSetlist(null);
-      setEditName("");
-      setEditDescription("");
-      await loadSetlists();
-    } catch {
-      Alert.alert(
-        "Could not update setlist",
-        "A setlist with that name may already exist."
-      );
+    if (searchOpen) {
+      closeSearch();
+      return;
     }
+
+    const parent = getParentLocation(
+      location,
+      folders
+    );
+
+    if (parent !== null) {
+      navigateToLocation(parent);
+      return;
+    }
+
+    navigation.goBack();
+  }, [
+    searchOpen,
+    closeSearch,
+    location,
+    folders,
+    navigateToLocation,
+    navigation,
+  ]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const subscription =
+        BackHandler.addEventListener(
+          "hardwareBackPress",
+          () => {
+            if (
+              selectionMode ||
+              searchOpen ||
+              location.type !== "root"
+            ) {
+              handleBack();
+              return true;
+            }
+
+            return false;
+          }
+        );
+
+      return () => subscription.remove();
+    }, [
+      searchOpen,
+      location,
+      handleBack,
+    ])
+  );
+
+  useEffect(() => {
+    listRef.current?.scrollToOffset({
+      offset: 0,
+      animated: false,
+    });
+  }, [location]);
+
+  // ----------------------------------
+  // Search and sort.
+  // ----------------------------------
+
+  const query = search.trim().toLowerCase();
+  const searching = query.length > 0;
+
+  const visibleFolders = useMemo(() => {
+    const results = searching
+      ? folders.filter(folder =>
+          folder.name.toLowerCase().includes(query)
+        )
+      : getVisibleFolders(
+          folders,
+          location
+        );
+
+    return sortSetlistFolders(results);
+  }, [
+    folders,
+    searching,
+    query,
+    location,
+  ]);
+
+  const visibleSetlists = useMemo(() => {
+    const results = searching
+      ? setlists.filter(setlist =>
+          setlist.name
+            .toLowerCase()
+            .includes(query) ||
+          (setlist.description ?? "")
+            .toLowerCase()
+            .includes(query)
+        )
+      : getVisibleSetlists(
+          setlists,
+          location
+        );
+
+    return sortSetlists(
+      results,
+      sortMode
+    );
+  }, [
+    setlists,
+    searching,
+    query,
+    location,
+    sortMode,
+  ]);
+
+  const selectedSetlists = useMemo(
+    () =>
+      visibleSetlists.filter(
+        setlist => selectedIds.has(setlist.id)
+      ),
+    [visibleSetlists, selectedIds]
+  );
+
+  const selectedCount =
+    selectedSetlists.length;
+
+  const allowBulkMove =
+    !searching &&
+    location.type !== "all";
+
+  const allowBulkRemove =
+    !searching &&
+    currentFolderId !== null;
+
+  const toggleSelectAll = () => {
+    const visibleIds =
+      visibleSetlists.map(
+        setlist => setlist.id
+      );
+
+    const allSelected =
+      visibleIds.length > 0 &&
+      visibleIds.every(
+        id => selectedIds.has(id)
+      );
+
+    setSelectedIds(
+      allSelected
+        ? new Set()
+        : new Set(visibleIds)
+    );
   };
 
-  const confirmDeleteSetlist = (
-    item: SetlistSummary
+  useEffect(() => {
+    const visibleIds = new Set(
+      visibleSetlists.map(item => item.id)
+    );
+
+    setSelectedIds(previous => {
+      const next = new Set(
+        [...previous].filter(
+          id => visibleIds.has(id)
+        )
+      );
+
+      return next.size === previous.size
+        ? previous
+        : next;
+    });
+  }, [visibleSetlists]);
+
+  const getFolderPath = useCallback(
+    (folderId: number) => {
+      return getFolderBreadcrumbs(
+        folderId,
+        folders
+      )
+        .map(folder => folder.name)
+        .join(" / ");
+    },
+    [folders]
+  );
+
+  const getSetlistFolderSubtitle = useCallback(
+    (setlist: SetlistWithFolders) => {
+      if (setlist.folder_ids.length === 0) {
+        return "Setlists (Root)";
+      }
+
+      return setlist.folder_ids
+        .map(getFolderPath)
+        .filter(Boolean)
+        .join(" · ");
+    },
+    [getFolderPath]
+  );
+
+  const handleBulkAction = async (
+    options: BulkActionOptions
   ) => {
-    setDeletingSetlist(item);
+    if (!bulkAction) return;
+
+    const ids = selectedSetlists.map(
+      setlist => setlist.id
+    );
+
+    if (ids.length === 0) return;
+
+    switch (bulkAction) {
+      case "add":
+        await bulkUpdateMemberships(ids, {
+          operation: "add",
+          destinationFolderId:
+            options.destinationFolderId,
+        });
+        break;
+
+      case "move":
+        if (!allowBulkMove) {
+          throw new Error(
+            "Move is unavailable in this view."
+          );
+        }
+
+        await bulkUpdateMemberships(ids, {
+          operation: "move",
+
+          sourceFolderId: currentFolderId,
+
+          destinationFolderId:
+            options.destinationFolderId,
+        });
+        break;
+
+      case "remove":
+        if (!allowBulkRemove) {
+          throw new Error(
+            "No source folder selected."
+          );
+        }
+
+        await bulkUpdateMemberships(ids, {
+          operation: "remove",
+          sourceFolderId: currentFolderId,
+        });
+        break;
+
+      case "duplicate":
+        await bulkDuplicateSetlists(ids, {
+          copyReaderSettings:
+            options.copyReaderSettings,
+
+          copyFolderMemberships:
+            options.copyFolderMemberships,
+        });
+        break;
+
+      case "delete":
+        await bulkDeleteSetlists(ids);
+        break;
+    }
+
+    await refreshCollections();
+
+    exitSelectionMode();
   };
 
-  const handleDeleteSetlist = async (
-    setlistId: number
+  // ----------------------------------
+  // Construct the virtualised list.
+  // ----------------------------------
+
+  const rows = useMemo<BrowserRow[]>(() => {
+    const result: BrowserRow[] = [];
+
+    if (selectionMode) {
+      return visibleSetlists.map(setlist => ({
+        type: "setlist",
+        key: `setlist-${setlist.id}`,
+        setlist,
+      }));
+    }
+
+    if (
+      !searching &&
+      location.type === "root" &&
+      setlists.length > 0
+    ) {
+      result.push({
+        type: "all",
+        key: "all-setlists",
+      });
+    }
+
+    if (visibleFolders.length > 0) {
+      result.push({
+        type: "heading",
+        key: "folders-heading",
+        title: "Folders",
+      });
+
+      for (const folder of visibleFolders) {
+        result.push({
+          type: "folder",
+          key: `folder-${folder.id}`,
+          folder,
+        });
+      }
+    }
+
+    if (visibleSetlists.length > 0) {
+      result.push({
+        type: "heading",
+        key: "setlists-heading",
+        title: "Setlists",
+      });
+
+      for (const setlist of visibleSetlists) {
+        result.push({
+          type: "setlist",
+          key: `setlist-${setlist.id}`,
+          setlist,
+        });
+      }
+    }
+
+    return result;
+  }, [
+    searching,
+    location,
+    setlists.length,
+    visibleFolders,
+    visibleSetlists,
+  ]);
+
+  // ----------------------------------
+  // Dialog management.
+  // ----------------------------------
+
+  const closeDialog = useCallback(() => {
+    setDialog({ type: "none" });
+  }, []);
+
+  const openCreateSetlist = () => {
+    Keyboard.dismiss();
+
+    setDialog({
+      type: "create-setlist",
+      folderId: currentFolderId,
+    });
+  };
+
+  const openCreateFolder = () => {
+    Keyboard.dismiss();
+
+    setDialog({
+      type: "create-folder",
+      parentId: currentFolderId,
+    });
+  };
+
+  const openSetlist = (
+    setlist: SetlistWithFolders
   ) => {
-    setDeletingSetlist(null);
+    Keyboard.dismiss();
+
+    navigation.navigate(
+      "SetlistDetail",
+      {
+        setlistId: setlist.id,
+      }
+    );
+  };
+
+  const openDuplicateDialog = async (
+    setlist: SetlistWithFolders
+  ) => {
+    if (duplicateLoadingRef.current) return;
+
+    duplicateLoadingRef.current = true;
 
     try {
-      await deleteSetlist(setlistId);
-      await loadSetlists();
+      const suggestedName =
+        await getDuplicateSetlistName(
+          setlist.id
+        );
+
+      setDialog({
+        type: "duplicate-setlist",
+        setlist,
+        suggestedName,
+      });
     } catch (error) {
       console.error(
-        "Failed to delete setlist:",
+        "Could not prepare duplicate:",
         error
       );
 
       Alert.alert(
-        "Could not delete setlist",
+        "Could not duplicate setlist",
         "Please try again."
       );
+    } finally {
+      duplicateLoadingRef.current = false;
     }
   };
 
-  function MenuItem({
-    icon,
-    label,
-    onPress,
-    destructive = false,
-  }: {
-    icon: keyof typeof Ionicons.glyphMap;
-    label: string;
-    onPress: () => void;
-    destructive?: boolean;
-  }) {
-  const { colors } = useAppTheme();
-    return (
-      <MenuOption onSelect={onPress}>
-        <View style={{
-          flexDirection: "row",
-          alignItems: "center",
-          paddingHorizontal: 16,
-          paddingVertical: 12,
-        }}>
-          <Ionicons
-            name={icon}
-            size={20}
-            color={destructive ? colors.danger : colors.text}
-            style={{ width: 28 }}
-          />
+  // ----------------------------------
+  // Destructive operations.
+  // ----------------------------------
 
-          <Text style={{
-            marginLeft: 10,
-            fontSize: 16,
-            color: destructive ? colors.danger : colors.text,
-          }}>
-            {label}
-          </Text>
-        </View>
-      </MenuOption>
-    );
-  }
+  const handleDestructiveAction = async (
+    operation: () => Promise<void>,
+    errorTitle: string
+  ) => {
+    if (deletingRef.current) return;
 
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      header: () => (
-        <View
-          style={{
-            height: 92,
-            backgroundColor: colors.background,
-            borderBottomWidth: 1,
-            borderBottomColor: colors.separator,
-            justifyContent: "flex-end",
-            paddingHorizontal: 20,
-            paddingBottom: 12,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            <TouchableOpacity
-              onPress={() => navigation.goBack()}
-              style={{ marginRight: 12 }}
-            >
-              <Ionicons name="chevron-back" size={28} color={colors.accent} />
-            </TouchableOpacity>
+    deletingRef.current = true;
 
-            <Text
-              style={{
-                flex: 1,
-                fontSize: 24,
-                color: colors.text,
-                fontWeight: '400',
-              }}
-            >
-              Setlists
-            </Text>
-
-            <Menu>
-              <MenuTrigger style={{ paddingHorizontal: 8 }}>
-                <Ionicons name="swap-vertical-outline" size={24} color={colors.accent} />
-              </MenuTrigger>
-
-              <MenuOptions
-                customStyles={{
-                  optionsContainer: {
-                    width: 230,
-                    borderRadius: 14,
-                    paddingVertical: 6,
-                    backgroundColor: colors.elevated,
-                    elevation: 10,
-                  },
-                }}
-              >
-                <MenuItem
-                  icon={sortMode === "name" ? "radio-button-on" : "radio-button-off"}
-                  label="Sort by Name"
-                  onPress={() => setSortMode("name")}
-                />
-                <MenuItem
-                  icon={sortMode === "opened" ? "radio-button-on" : "radio-button-off"}
-                  label="Recently Opened"
-                  onPress={() => setSortMode("opened")}
-                />
-                <MenuItem
-                  icon={sortMode === "updated" ? "radio-button-on" : "radio-button-off"}
-                  label="Recently Updated"
-                  onPress={() => setSortMode("updated")}
-                />
-                <MenuItem
-                  icon={sortMode === "scores" ? "radio-button-on" : "radio-button-off"}
-                  label="Most Scores"
-                  onPress={() => setSortMode("scores")}
-                />
-              </MenuOptions>
-            </Menu>
-
-            <TouchableOpacity onPress={openCreateModal} style={{ marginLeft: 12 }}>
-              <Ionicons name="add" size={28} color={colors.accent} />
-            </TouchableOpacity>
-          </View>
-        </View>
-      ),
-    });
-  }, [navigation, sortMode, colors]);
-
-  const handleCreateSetlist = async () => {
-    const name = newName.trim();
-    const description = newDescription.trim();
-
-    if (!name) {
-      Alert.alert("Name required", "Please enter a setlist name.");
-      return;
-    }
+    closeDialog();
 
     try {
-      await createSetlist(name, description || undefined);
-      closeCreateModal();
-      await loadSetlists();
-    } catch {
+      await operation();
+      await refreshCollections();
+    } catch (error) {
+      console.error(errorTitle, error);
+
       Alert.alert(
-        "Could not create setlist",
-        "A setlist with that name may already exist."
+        errorTitle,
+        error instanceof Error
+          ? error.message
+          : "Please try again."
       );
+    } finally {
+      deletingRef.current = false;
     }
   };
 
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}>
-      <View style={{ marginBottom: 14 }}>
-        <TextInput
-          cursorColor={colors.accent}
-          selectionColor={colors.accent}
-          placeholderTextColor={colors.tertiaryText}
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search setlists..."
-          style={{ color: colors.text, backgroundColor: colors.surface,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 12,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-            fontSize: 16,
-            marginBottom: 10,
-          }}
-        />
+  // ----------------------------------
+  // Render browser rows.
+  // ----------------------------------
 
-        <Text style={{ color: colors.secondaryText, fontSize: 13 }}>
-          {setlists.length} {setlists.length === 1 ? "setlist" : "setlists"} ·{" "}
-          {(() => {
-            const totalScores = setlists.reduce((sum, s) => sum + s.item_count, 0);
-
-            return `${totalScores} ${totalScores === 1 ? "score" : "scores"}`;
-          })()}
-        </Text>
-      </View>
-      <FlatList
-        data={filteredSetlists}
-        keyExtractor={(item) => item.id.toString()}
-        refreshing={loading}
-        onRefresh={loadSetlists}
-        renderItem={({ item }) => (
-          <SetlistCard
-            item={item}
-            onOpen={async () => {
-              await markSetlistOpened(item.id);
-              navigation.navigate("SetlistDetail", { setlistId: item.id });
-            }}
-            onEdit={() => {
-              setEditingSetlist(item);
-              setEditName(item.name);
-              setEditDescription(item.description ?? "");
-              setEditVisible(true);
-            }}
-            onSettings={() =>
-              navigation.navigate("SetlistSettings", { setlistId: item.id })
+  const renderRow = ({
+    item,
+  }: {
+    item: BrowserRow;
+  }) => {
+    switch (item.type) {
+      case "all":
+        return (
+          <AllSetlistsCard
+            count={setlists.length}
+            onPress={() =>
+              navigateToLocation({
+                type: "all",
+              })
             }
-            onDelete={() => confirmDeleteSetlist(item)}
           />
-        )}
-        ListEmptyComponent={
-          !loading ? (
-            <View style={{ alignItems: "center", paddingTop: 48 }}>
-              <Ionicons
-                name="folder-open-outline"
-                size={48}
-                color={colors.tertiaryText}
-              />
+        );
 
-              <Text style={{ color: colors.text, marginTop: 12, fontSize: 18, fontWeight: "600" }}>
-                {search.trim() ? "No matching setlists" : "No setlists yet"}
-              </Text>
+      case "heading":
+        return (
+          <Text
+            style={[
+              styles.sectionHeading,
+              {
+                color: colors.secondaryText,
+              },
+            ]}
+          >
+            {item.title}
+          </Text>
+        );
 
-              <Text
-                style={{
-                  color: colors.secondaryText,
-                  textAlign: "center",
-                  marginTop: 6,
-                  paddingHorizontal: 28,
-                }}
-              >
-                {search.trim()
-                  ? "Try a different name or description."
-                  : "Organise music into rehearsal, service, and recital collections."}
-              </Text>
+      case "folder": {
+        const folder = item.folder;
 
-              <TouchableOpacity
-                onPress={openCreateModal}
-                style={{
-                  marginTop: 16,
-                  backgroundColor: colors.accent,
-                  paddingHorizontal: 20,
-                  paddingVertical: 10,
-                  borderRadius: 8,
-                }}
-              >
-                <Text style={{ color: colors.onAccent, fontWeight: "700" }}>
-                  Add Setlist
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : null
-        }
-      />
+        return (
+          <SetlistFolderCard
+            folder={folder}
+            subtitle={
+              searching
+                ? folder.parent_id === null
+                  ? "Setlists (Root)"
+                  : getFolderPath(
+                      folder.parent_id
+                    )
+                : undefined
+            }
+            onOpen={() =>
+              navigateToLocation({
+                type: "folder",
+                folderId: folder.id,
+              })
+            }
+            onRename={() =>
+              setDialog({
+                type: "rename-folder",
+                folder,
+              })
+            }
+            onMove={() =>
+              setDialog({
+                type: "move-folder",
+                folder,
+              })
+            }
+            onDelete={() =>
+              setDialog({
+                type: "delete-folder",
+                folder,
+              })
+            }
+          />
+        );
+      }
 
-      {deletingSetlist !== null && (
-        <DeleteModal
-          itemId={deletingSetlist.id}
+      case "setlist": {
+        const setlist = item.setlist;
 
-          title={`Delete "${deletingSetlist.name}"?`}
+        const canRemoveMembership =
+          !searching &&
+          currentFolderId !== null &&
+          setlist.folder_ids.includes(
+            currentFolderId
+          );
 
-          message="This permanently removes the setlist, but not the scores in your library."
+        return (
+          <SetlistCard
+            item={setlist}
+            subtitle={
+              searching
+                ? getSetlistFolderSubtitle(
+                    setlist
+                  )
+                : undefined
+            }
+            onOpen={() =>
+              openSetlist(setlist)
+            }
+            onEdit={() =>
+              setDialog({
+                type: "edit-setlist",
+                setlist,
+              })
+            }
+            onSettings={() =>
+              navigation.navigate(
+                "SetlistSettings",
+                {
+                  setlistId: setlist.id,
+                }
+              )
+            }
+            onOrganise={() =>
+              setDialog({
+                type: "organise-setlist",
+                setlist,
+              })
+            }
+            onDuplicate={() =>
+              void openDuplicateDialog(setlist)
+            }
+            onDelete={() =>
+              setDialog({
+                type: "delete-setlist",
+                setlist,
+              })
+            }
+            onRemoveFromFolder={
+              canRemoveMembership &&
+              currentFolderId !== null
+                ? () =>
+                    setDialog({
+                      type: "remove-membership",
+                      setlist,
+                      folderId: currentFolderId,
+                    })
+                : undefined
+            }
 
-          confirmLabel="Delete"
+            selectionMode={selectionMode}
 
-          onCancel={() =>
-            setDeletingSetlist(null)
+            selected={selectedIds.has(setlist.id)}
+
+            onLongPress={() =>
+              enterSelectionMode(setlist.id)
+            }
+
+            onToggleSelection={() =>
+              toggleSetlistSelection(setlist.id)
+            }
+          />
+        );
+      }
+    }
+  };
+
+  // ----------------------------------
+  // Render the active management dialog.
+  // ----------------------------------
+
+  const renderDialog = () => {
+    switch (dialog.type) {
+      case "none":
+        return null;
+
+      case "create-setlist":
+        return (
+          <SetlistFormModal
+            mode="create"
+            folderName={
+              dialog.folderId !== null
+                ? folderMap.get(
+                    dialog.folderId
+                  )?.name
+                : undefined
+            }
+            onCancel={closeDialog}
+            onSave={async (name, description) => {
+              await createSetlist(
+                name,
+                description,
+                dialog.folderId
+              );
+
+              await refreshCollections();
+            }}
+          />
+        );
+
+      case "edit-setlist":
+        return (
+          <SetlistFormModal
+            mode="edit"
+            initialName={dialog.setlist.name}
+            initialDescription={
+              dialog.setlist.description
+            }
+            onCancel={closeDialog}
+            onSave={async (name, description) => {
+              await updateSetlist(
+                dialog.setlist.id,
+                name,
+                description
+              );
+
+              await refreshCollections();
+            }}
+          />
+        );
+
+      case "create-folder":
+        return (
+          <SetlistFolderModal
+            mode="create"
+            parentName={
+              dialog.parentId !== null
+                ? folderMap.get(
+                    dialog.parentId
+                  )?.name
+                : undefined
+            }
+            onCancel={closeDialog}
+            onSave={async name => {
+              await createSetlistFolder(
+                name,
+                dialog.parentId
+              );
+
+              await refreshCollections();
+            }}
+          />
+        );
+
+      case "rename-folder":
+        return (
+          <SetlistFolderModal
+            mode="rename"
+            initialName={dialog.folder.name}
+            onCancel={closeDialog}
+            onSave={async name => {
+              await renameSetlistFolder(
+                dialog.folder.id,
+                name
+              );
+
+              await refreshCollections();
+            }}
+          />
+        );
+
+      case "move-folder":
+        return (
+          <SetlistMoveModal
+            folder={dialog.folder}
+            folders={folders}
+            onCancel={closeDialog}
+            onMove={async parentId => {
+              await moveSetlistFolder(
+                dialog.folder.id,
+                parentId
+              );
+
+              await refreshCollections();
+            }}
+          />
+        );
+
+      case "organise-setlist":
+        return (
+          <SetlistFolderMembershipModal
+            setlist={dialog.setlist}
+            folders={folders}
+            onCancel={closeDialog}
+            onSave={async folderIds => {
+              await updateSetlistFolderMemberships(
+                dialog.setlist.id,
+                folderIds
+              );
+
+              await refreshCollections();
+            }}
+          />
+        );
+
+      case "duplicate-setlist":
+        return (
+          <SetlistDuplicateModal
+            setlist={dialog.setlist}
+            suggestedName={dialog.suggestedName}
+            onCancel={closeDialog}
+            onDuplicate={async options => {
+              await duplicateSetlist(
+                dialog.setlist.id,
+                options
+              );
+
+              await refreshCollections();
+            }}
+          />
+        );
+
+      case "delete-setlist":
+        return (
+          <DeleteModal
+            itemId={dialog.setlist.id}
+            title={
+              `Delete "${dialog.setlist.name}"?`
+            }
+            message={
+              "This permanently removes the setlist " +
+              "from all folders, but not the scores " +
+              "in your library."
+            }
+            confirmLabel="Delete"
+            onCancel={closeDialog}
+            onDelete={id =>
+              void handleDestructiveAction(
+                () => deleteSetlist(id),
+                "Could not delete setlist"
+              )
+            }
+          />
+        );
+
+      case "delete-folder":
+        return (
+          <DeleteModal
+            itemId={dialog.folder.id}
+            title={
+              `Delete "${dialog.folder.name}"?`
+            }
+            message={
+              "Setlists will be preserved. Folder " +
+              "memberships will be removed, and " +
+              "subfolders will move to the parent folder."
+            }
+            confirmLabel="Delete"
+            onCancel={closeDialog}
+            onDelete={id =>
+              void handleDestructiveAction(
+                () => deleteSetlistFolder(id),
+                "Could not delete folder"
+              )
+            }
+          />
+        );
+
+      case "remove-membership":
+        return (
+          <DeleteModal
+            itemId={dialog.setlist.id}
+            title={
+              `Remove "${dialog.setlist.name}"?`
+            }
+            message={
+              "This removes the setlist from this " +
+              "folder only. The setlist and its other " +
+              "folder memberships will be preserved."
+            }
+            confirmLabel="Remove"
+            onCancel={closeDialog}
+            onDelete={id =>
+              void handleDestructiveAction(
+                () =>
+                  removeSetlistFromFolder(
+                    id,
+                    dialog.folderId
+                  ),
+                "Could not remove setlist"
+              )
+            }
+          />
+        );
+    }
+  };
+
+  // ----------------------------------
+  // Main screen.
+  // ----------------------------------
+
+  return (
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: colors.background,
+        },
+      ]}
+    >
+      {selectionMode ? (
+        <SetlistsSelectionHeader
+          selectedCount={selectedCount}
+          totalCount={visibleSetlists.length}
+          onCancel={exitSelectionMode}
+          onSelectAll={toggleSelectAll}
+        />
+      ) : (
+        <SetlistsHeader
+          title={title}
+          onBack={handleBack}
+          searchOpen={searchOpen}
+          onToggleSearch={() => {
+            if (searchOpen) {
+              closeSearch();
+            } else {
+              setSearchOpen(true);
+            }
+          }}
+          sortMenu={
+            <SetlistsSortMenu
+              value={sortMode}
+              onChange={setSortMode}
+            />
           }
-
-          onDelete={handleDeleteSetlist}
+          addMenu={
+            <SetlistsAddMenu
+              onCreateSetlist={openCreateSetlist}
+              onCreateFolder={openCreateFolder}
+              allowCreateFolder={
+                location.type !== "all"
+              }
+            />
+          }
         />
       )}
 
-      <Modal visible={createVisible} transparent animationType="fade">
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: colors.overlay,
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 24,
-          }}
-        >
-          <View
-            style={{
-              width: "70%",
-              maxWidth: 520,
-              backgroundColor: colors.elevated,
-              borderRadius: 18,
-              padding: 20,
-            }}
-          >
-            <Text
-              style={{ color: colors.text, fontSize: 22, fontWeight: "700", marginBottom: 16 }}
-            >
-              New Setlist
-            </Text>
+      <SetlistsSearchBar
+        visible={searchOpen && !selectionMode}
+        value={search}
+        onChangeText={setSearch}
+        setlistCount={visibleSetlists.length}
+        folderCount={visibleFolders.length}
+      />
 
-            <TextInput
-              cursorColor={colors.accent}
-              selectionColor={colors.accent}
-              placeholderTextColor={colors.tertiaryText}
-              value={newName}
-              onChangeText={setNewName}
-              placeholder="Setlist name"
-              autoFocus
-              style={{ color: colors.text, backgroundColor: colors.surface,
-                borderWidth: 1,
-                borderColor: colors.border,
-                borderRadius: 10,
-                padding: 12,
-                fontSize: 16,
-                marginBottom: 12,
-              }}
-            />
+      {!searching && !selectionMode && (
+        <SetlistsBreadcrumb
+          breadcrumbs={breadcrumbs}
+          onRootPress={() =>
+            navigateToLocation({
+              type: "root",
+            })
+          }
+          onFolderPress={folderId =>
+            navigateToLocation({
+              type: "folder",
+              folderId,
+            })
+          }
+        />
+      )}
 
-            <TextInput
-              cursorColor={colors.accent}
-              selectionColor={colors.accent}
-              placeholderTextColor={colors.tertiaryText}
-              value={newDescription}
-              onChangeText={setNewDescription}
-              placeholder="Description optional"
-              multiline
-              style={{ color: colors.text, backgroundColor: colors.surface,
-                borderWidth: 1,
-                borderColor: colors.border,
-                borderRadius: 10,
-                padding: 12,
-                fontSize: 16,
-                minHeight: 90,
-                textAlignVertical: "top",
-              }}
-            />
+      <View
+        style={[
+          styles.divider,
+          {
+            backgroundColor: colors.separator,
+          },
+        ]}
+      />
 
-            <View
-              style={{
-                flexDirection: "row",
-                justifyContent: "flex-end",
-                gap: 12,
-                marginTop: 20,
-              }}
-            >
-              <TouchableOpacity onPress={closeCreateModal}>
-                <Text style={{ color: colors.secondaryText, fontSize: 16 }}>Cancel</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity onPress={handleCreateSetlist}>
-                <Text
-                  style={{
-                    color: colors.accent,
-                    fontWeight: "700",
-                    fontSize: 16,
-                  }}
-                >
-                  Create
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+      {!initialised ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator
+            size="large"
+            color={colors.accent}
+          />
         </View>
-      </Modal>
-
-      <Modal visible={editVisible} transparent animationType="fade">
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: colors.overlay,
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 24,
-          }}
-        >
-          <View
-            style={{
-              width: "70%",
-              maxWidth: 520,
-              backgroundColor: colors.elevated,
-              borderRadius: 18,
-              padding: 20,
-            }}
-          >
-            <Text style={{ color: colors.text, fontSize: 22, fontWeight: "700", marginBottom: 16 }}>
-              Edit Setlist
-            </Text>
-
-            <TextInput
-              cursorColor={colors.accent}
-              selectionColor={colors.accent}
-              placeholderTextColor={colors.tertiaryText}
-              value={editName}
-              onChangeText={setEditName}
-              placeholder="Setlist name"
-              autoFocus
-              style={{ color: colors.text, backgroundColor: colors.surface,
-                borderWidth: 1,
-                borderColor: colors.border,
-                borderRadius: 10,
-                padding: 12,
-                fontSize: 16,
-                marginBottom: 12,
-              }}
-            />
-
-            <TextInput
-              cursorColor={colors.accent}
-              selectionColor={colors.accent}
-              placeholderTextColor={colors.tertiaryText}
-              value={editDescription}
-              onChangeText={setEditDescription}
-              placeholder="Description optional"
-              multiline
-              style={{ color: colors.text, backgroundColor: colors.surface,
-                borderWidth: 1,
-                borderColor: colors.border,
-                borderRadius: 10,
-                padding: 12,
-                fontSize: 16,
-                minHeight: 90,
-                textAlignVertical: "top",
-              }}
-            />
-
-            <View
-              style={{
-                flexDirection: "row",
-                justifyContent: "flex-end",
-                gap: 12,
-                marginTop: 20,
-              }}
-            >
-              <TouchableOpacity
-                onPress={() => {
-                  setEditVisible(false);
-                  setEditingSetlist(null);
-                }}
+      ) : (
+        <FlatList
+          ref={listRef}
+          data={rows}
+          keyExtractor={item => item.key}
+          renderItem={renderRow}
+          refreshing={loading}
+          onRefresh={loadCollections}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.listContent,
+            {
+              paddingBottom: selectionMode
+                ? 12
+                : insets.bottom + 24,
+            },
+          ]}
+          ListHeaderComponent={
+            loadError ? (
+              <Text
+                style={[
+                  styles.loadError,
+                  {
+                    color: colors.danger,
+                  },
+                ]}
               >
-                <Text style={{ color: colors.secondaryText, fontSize: 16 }}>Cancel</Text>
-              </TouchableOpacity>
+                {loadError} Pull down to retry.
+              </Text>
+            ) : null
+          }
+          ListEmptyComponent={
+            !loading && !loadError ? (
+              <SetlistsEmptyState
+                location={location}
+                searching={searching}
+                onCreateSetlist={
+                  openCreateSetlist
+                }
+                onCreateFolder={
+                  location.type !== "all"
+                    ? openCreateFolder
+                    : undefined
+                }
+                onClearSearch={() =>
+                  setSearch("")
+                }
+              />
+            ) : null
+          }
+          extraData={selectedIds}
+        />
+      )}
 
-              <TouchableOpacity onPress={handleUpdateSetlist}>
-                <Text
-                  style={{
-                    color: colors.accent,
-                    fontWeight: "700",
-                    fontSize: 16,
-                  }}
-                >
-                  Save
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {selectionMode && (
+        <SetlistsSelectionBar
+          selectedCount={selectedCount}
+          allowMove={allowBulkMove}
+          allowRemove={allowBulkRemove}
+          onAction={setBulkAction}
+        />
+      )}
+
+      {bulkAction !== null && (
+        <SetlistBulkActionModal
+          action={bulkAction}
+          setlists={selectedSetlists}
+          folders={folders}
+          sourceFolderId={currentFolderId}
+          onCancel={() => setBulkAction(null)}
+          onConfirm={handleBulkAction}
+        />
+      )}
+
+      {renderDialog()}
     </View>
   );
-};
+}
 
-export default SetlistsScreen;
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+
+  divider: {
+    height: StyleSheet.hairlineWidth,
+  },
+
+  listContent: {
+    flexGrow: 1,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
+
+  sectionHeading: {
+    fontSize: 14,
+    fontWeight: "600",
+    marginTop: 8,
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+
+  loadingContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  loadError: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 12,
+    padding: 12,
+    textAlign: "center",
+  },
+});

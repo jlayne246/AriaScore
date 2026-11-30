@@ -89,11 +89,13 @@ export type MusicItemWithAllData = MusicItem & {
 
 // Define types for the setlists
 export interface Setlist {
-    id: number;
-    name: string;
-    description?: string;
-    created_at: string;
-    updated_at: string;
+  id: number;
+  name: string;
+  description?: string | null;
+  notes?: string | null;
+  created_at: string;
+  updated_at: string;
+  last_opened_at?: string | null;
 }
 
 // Updated interface to include all metadata
@@ -155,6 +157,8 @@ export type ReaderContext = {
   setlistName: string;
   setlistDescription?: string;
 
+  setlistNotes?: string | null;
+
   currentIndex: number;
   totalItems: number;
 
@@ -165,6 +169,27 @@ export type LibraryFilter =
   | "all"
   | "favourites"
   | "recent";
+
+export interface SetlistFolder {
+  id: number;
+  name: string;
+
+  parent_id: number | null;
+
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SetlistFolderSummary
+  extends SetlistFolder {
+  setlist_count: number;
+  folder_count: number;
+}
+
+export interface SetlistFolderMembership {
+  folder_id: number;
+  setlist_id: number;
+}
 
 export const ACCENT_COLOR = '#2563EB';
 
@@ -218,6 +243,8 @@ export type SetlistEntry = {
   position: number;
 
   entry_title: string | null;
+
+  notes?: string | null;
 
   start_page: number | null;
   end_page: number | null;

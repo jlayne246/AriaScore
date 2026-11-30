@@ -121,10 +121,53 @@ export const initDB = async (): Promise<void> => {
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           name TEXT NOT NULL UNIQUE,
           description TEXT,
+          notes TEXT,
           created_at TEXT DEFAULT (datetime('now')),
           updated_at TEXT DEFAULT (datetime('now')),
           last_opened_at TEXT
         );
+      `);
+
+      console.log(
+        "DB init: creating setlist_folder_memberships table"
+      );
+
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS setlist_folder_memberships (
+          folder_id INTEGER NOT NULL,
+          setlist_id INTEGER NOT NULL,
+
+          PRIMARY KEY (folder_id, setlist_id),
+
+          FOREIGN KEY (folder_id)
+            REFERENCES setlist_folders(id)
+            ON DELETE CASCADE,
+
+          FOREIGN KEY (setlist_id)
+            REFERENCES setlists(id)
+            ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS
+          idx_setlist_folder_memberships_setlist_id
+        ON setlist_folder_memberships(setlist_id);
+
+        CREATE INDEX IF NOT EXISTS
+          idx_setlist_folders_parent_id
+        ON setlist_folders(parent_id);
+
+        CREATE UNIQUE INDEX IF NOT EXISTS
+          idx_setlist_folders_root_name
+        ON setlist_folders(name COLLATE NOCASE)
+        WHERE parent_id IS NULL;
+
+        CREATE UNIQUE INDEX IF NOT EXISTS
+          idx_setlist_folders_sibling_name
+        ON setlist_folders(
+          parent_id,
+          name COLLATE NOCASE
+        )
+        WHERE parent_id IS NOT NULL;
       `);
 
       console.log("DB init: creating music_setlists table");
@@ -135,6 +178,7 @@ export const initDB = async (): Promise<void> => {
           setlist_id INTEGER NOT NULL,
           position INTEGER NOT NULL DEFAULT 0,
           entry_title TEXT,
+          notes TEXT,
           start_page INTEGER,
           end_page INTEGER,
           created_at TEXT DEFAULT (datetime('now')),
@@ -147,6 +191,28 @@ export const initDB = async (): Promise<void> => {
           FOREIGN KEY (setlist_id)
             REFERENCES setlists(id)
             ON DELETE CASCADE
+        );
+      `);
+
+      console.log("DB init: creating setlist_folders table");
+
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS setlist_folders (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+          name TEXT NOT NULL
+            CHECK (length(trim(name)) > 0),
+
+          parent_id INTEGER,
+
+          created_at TEXT DEFAULT (datetime('now')),
+          updated_at TEXT DEFAULT (datetime('now')),
+
+          FOREIGN KEY (parent_id)
+            REFERENCES setlist_folders(id)
+            ON DELETE SET NULL,
+
+          CHECK (parent_id IS NULL OR parent_id != id)
         );
       `);
 
@@ -190,6 +256,26 @@ export const initDB = async (): Promise<void> => {
         `
           ALTER TABLE music_setlists
           ADD COLUMN end_page INTEGER;
+        `
+      );
+
+      await ensureColumn(
+        db,
+        "setlists",
+        "notes",
+        `
+          ALTER TABLE setlists
+          ADD COLUMN notes TEXT;
+        `
+      );
+
+      await ensureColumn(
+        db,
+        "music_setlists",
+        "notes",
+        `
+          ALTER TABLE music_setlists
+          ADD COLUMN notes TEXT;
         `
       );
 
@@ -1203,6 +1289,7 @@ export const getSetlistEntriesForMusicInSetlist = async (
       setlist_id,
       position,
       entry_title,
+      notes,
       start_page,
       end_page
     FROM music_setlists
@@ -1729,6 +1816,7 @@ export const getSetlistEntriesForMusic = async (
       setlist_id,
       position,
       entry_title,
+      notes,
       start_page,
       end_page
     FROM music_setlists
@@ -1784,17 +1872,18 @@ export const getSetlistEntries = async (
 
   return db.getAllAsync<SetlistEntry>(
     `
-    SELECT
-      id,
-      music_id,
-      setlist_id,
-      position,
-      entry_title,
-      start_page,
-      end_page
-    FROM music_setlists
-    WHERE setlist_id = ?
-    ORDER BY position ASC, id ASC
+      SELECT
+        id,
+        music_id,
+        setlist_id,
+        position,
+        entry_title,
+        notes,
+        start_page,
+        end_page
+      FROM music_setlists
+      WHERE setlist_id = ?
+      ORDER BY position ASC, id ASC
     `,
     [setlistId]
   );
@@ -1802,20 +1891,80 @@ export const getSetlistEntries = async (
 
 export const createSetlist = async (
   name: string,
-  description: string = ""
+  description: string = "",
+  folderId: number | null = null
 ): Promise<number> => {
   const db = await openDatabase();
+
+  const trimmedName = name.trim();
+
+  if (!trimmedName) {
+    throw new Error("Setlist name is required.");
+  }
+
   const now = new Date().toISOString();
 
-  const result = await db.runAsync(
-    `
-    INSERT INTO setlists (name, description, created_at, updated_at)
-    VALUES (?, ?, ?, ?)
-    `,
-    [name.trim(), description.trim(), now, now]
+  let newId: number | null = null;
+
+  await db.withExclusiveTransactionAsync(
+    async tx => {
+      if (folderId !== null) {
+        const folder = await tx.getFirstAsync(
+          `
+            SELECT id
+            FROM setlist_folders
+            WHERE id = ?
+          `,
+          [folderId]
+        );
+
+        if (!folder) {
+          throw new Error("Folder not found.");
+        }
+      }
+
+      const result = await tx.runAsync(
+        `
+          INSERT INTO setlists (
+            name,
+            description,
+            created_at,
+            updated_at
+          )
+          VALUES (?, ?, ?, ?)
+        `,
+        [
+          trimmedName,
+          description.trim(),
+          now,
+          now,
+        ]
+      );
+
+      const setlistId = result.lastInsertRowId;
+
+      if (folderId !== null) {
+        await tx.runAsync(
+          `
+            INSERT INTO setlist_folder_memberships (
+              folder_id,
+              setlist_id
+            )
+            VALUES (?, ?)
+          `,
+          [folderId, setlistId]
+        );
+      }
+
+      newId = setlistId;
+    }
   );
 
-  return result.lastInsertRowId;
+  if (newId === null) {
+    throw new Error("Could not create setlist.");
+  }
+
+  return newId;
 };
 
 export async function updateSetlist(
@@ -1894,27 +2043,31 @@ export const getSetlistSummaries = async () => {
   `);
 };
 
-export const getSetlistById = async (id: number) => {
+export const getSetlistById = async (
+  id: number
+) => {
   const db = await openDatabase();
 
   const result = await db.getFirstAsync<{
     id: number;
     name: string;
     description: string | null;
+    notes: string | null;
     created_at: string;
     updated_at: string;
     last_opened_at: string | null;
   }>(
     `
-    SELECT
-      id,
-      name,
-      description,
-      created_at,
-      updated_at,
-      last_opened_at
-    FROM setlists
-    WHERE id = ?
+      SELECT
+        id,
+        name,
+        description,
+        notes,
+        created_at,
+        updated_at,
+        last_opened_at
+      FROM setlists
+      WHERE id = ?
     `,
     [id]
   );

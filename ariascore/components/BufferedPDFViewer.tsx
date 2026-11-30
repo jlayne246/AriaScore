@@ -115,6 +115,8 @@ import ReaderPageBrowser from "./reader/ReaderPageBrowser";
 
 import ReaderMusicUtilitiesMenu from "./reader/ReaderMusicUtilitiesMenu";
 
+import ReaderPerformanceMenu from "./reader/ReaderPerformanceMenu";
+
 type ScoreNavigationCallback =
     () => Promise<void> | void;
 
@@ -151,6 +153,7 @@ const EMPTY_PAGE_STROKES: StrokeAnnotation[] = [];
 
 const THUMB_COLUMNS = 4;
 
+const HANDS_FREE_GESTURES_AVAILABLE = false;
 
 type PageImage = {
   uri: string;
@@ -581,6 +584,16 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   useState<boolean | null>(null);
 
   const [
+    handsFreeOverride,
+    setHandsFreeOverride,
+  ] = useState<boolean | null>(null);
+
+  const [
+    keepAwakeOverride,
+    setKeepAwakeOverride,
+  ] = useState<boolean | null>(null);
+
+  const [
     faceGesturesRunning,
     setFaceGesturesRunning,
   ] = useState(false);
@@ -591,14 +604,24 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const effectivePerformanceMode =
     performanceModeOverride ?? settings.performanceMode;
 
+  const effectiveKeepScreenAwake =
+    effectivePerformanceMode ||
+    (
+      keepAwakeOverride ??
+      settings.keepScreenAwake
+    );
+
   const insets = useSafeAreaInsets();
   // ReaderScreen already places the score inside the safe area on iOS.
   // Only the chrome overlay extends back to the window edges.
   const scoreUsesSafeArea = Platform.OS === "ios";
 
   const effectiveFacialGestures =
-    effectivePerformanceMode &&
-    settings.facialGestures;
+    HANDS_FREE_GESTURES_AVAILABLE &&
+    (
+      handsFreeOverride ??
+      settings.facialGestures
+    );
 
   const isFocused =
     useIsFocused();
@@ -817,7 +840,15 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
 
   const effectiveSettings = useMemo(() => {
     if (!effectivePerformanceMode) {
-      return settings;
+      return {
+        ...settings,
+
+        keepScreenAwake:
+          effectiveKeepScreenAwake,
+
+        facialGestures:
+          effectiveFacialGestures,
+      };
     }
 
     return {
@@ -825,7 +856,8 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
 
       autoHideControls: true,
       tapZones: true,
-      keepScreenAwake: true,
+      keepScreenAwake:
+        effectiveKeepScreenAwake,
       resumeLastPage: settings.resumeLastPage,
       pageRenderQuality:
         effectivePerformanceMode
@@ -833,13 +865,19 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
             : settings.pageRenderQuality,
 
       // Leave these alone
-      facialGestures: settings.facialGestures,
+      facialGestures:
+        effectiveFacialGestures,
       swipeNavigation: settings.swipeNavigation,
       pageAnimation: settings.pageAnimation,
 
       // anything else you want Performance Mode to force
     };
-  }, [settings, effectivePerformanceMode]);
+  }, [
+    settings,
+    effectivePerformanceMode,
+    effectiveKeepScreenAwake,
+    effectiveFacialGestures,
+  ]);
 
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
@@ -3449,7 +3487,6 @@ const handleDeleteBookmark = async (
           }}
         >
           <ReaderTopBar
-            performanceMode={effectivePerformanceMode}
             annotationsReady={annotationsReady && !annotationMode}
 
             onBack={handleReaderBack}
@@ -3576,8 +3613,53 @@ const handleDeleteBookmark = async (
               />
             }
 
-            onTogglePerformanceMode={
-              handleTogglePerformanceMode
+            performanceMenu={
+              <ReaderPerformanceMenu
+                context={context}
+
+                scoreTitle={score.title}
+
+                performanceMode={
+                  effectivePerformanceMode
+                }
+
+                handsFreeGestures={
+                  effectiveFacialGestures
+                }
+
+                handsFreeAvailable={
+                  HANDS_FREE_GESTURES_AVAILABLE
+                }
+
+                keepScreenAwake={
+                  effectiveKeepScreenAwake
+                }
+
+                disabled={
+                  annotationMode ||
+                  annotationSaving
+                }
+
+                onTogglePerformanceMode={
+                  handleTogglePerformanceMode
+                }
+
+                onChangeHandsFreeGestures={
+                  setHandsFreeOverride
+                }
+
+                onChangeKeepScreenAwake={
+                  setKeepAwakeOverride
+                }
+
+                onOpen={
+                  handleReaderMenuOpen
+                }
+
+                onClose={
+                  handleReaderMenuClose
+                }
+              />
             }
 
             onAnnotate={handleOpenAnnotations}

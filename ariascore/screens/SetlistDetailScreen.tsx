@@ -1,16 +1,43 @@
-import { useAppTheme } from "../utils/theme/useAppTheme";
+
 import React, {
   useState,
-  useEffect,
-  useLayoutEffect,
   useRef,
   useCallback,
+  useMemo,
+  useLayoutEffect,
 } from "react";
-import { View, Text, TouchableOpacity, Alert, Modal, TextInput } from 'react-native';
+
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Alert,
+  ActivityIndicator,
+  StyleSheet,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+
+import {
+  useFocusEffect,
+} from "@react-navigation/native";
+
+import {
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+
 import DraggableFlatList, {
   RenderItemParams,
-} from 'react-native-draggable-flatlist';
-import { MusicItemWithAllData, Setlist, SetlistEntry } from '../types';
+} from "react-native-draggable-flatlist";
+
+import { useAppTheme } from "../utils/theme/useAppTheme";
+
+import type {
+  MusicItemWithAllData,
+  Setlist,
+  SetlistEntryWithMusic,
+} from "../types";
+
 import {
   addSetlistEntry,
   getSetlistEntries,
@@ -22,230 +49,347 @@ import {
   deleteSetlist,
   markSetlistOpened,
 } from "../utils/database";
-import MusicItemCard from '../components/MusicItemCard';
+
+import {
+  updateSetlistNotes,
+  updateSetlistEntryNotes,
+} from "../utils/setlists/notes";
+
 import AddScoreToSetlistModal, {
-  ExcerptToAdd,
+  type ExcerptToAdd,
 } from "../components/AddScoreToSetlistModal";
-import { Ionicons } from '@expo/vector-icons';
-import {
-  Menu,
-  MenuOptions,
-  MenuOption,
-  MenuTrigger,
-} from "react-native-popup-menu";
-import {
-  useFocusEffect,
-} from "@react-navigation/native";
 
 import DeleteModal from "../components/DeleteModal";
 
+import SetlistDetailHeader from "../components/setlists/SetlistDetailHeader";
+import SetlistDetailOverview from "../components/setlists/SetlistDetailOverview";
+import SetlistEntryCard from "../components/setlists/SetlistEntryCard";
+import SetlistFormModal from "../components/setlists/SetlistFormModal";
+import SetlistNotesModal from "../components/setlists/SetlistNotesModal";
 
-type SetlistEntryWithMusic = SetlistEntry & {
-  music: MusicItemWithAllData;
-};
+type DialogState =
+  | { type: "none" }
+  | { type: "edit-setlist" }
+  | { type: "setlist-notes" }
+  | {
+      type: "entry-notes";
+      entry: SetlistEntryWithMusic;
+    }
+  | { type: "delete-setlist" };
 
-const SetlistDetailScreen = ({ route, navigation }: any) => {
+export default function SetlistDetailScreen({
+  route,
+  navigation,
+}: any) {
   const { colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
+
   const { setlistId } = route.params;
 
-  const [setlist, setSetlist] = useState<Setlist | null>(null);
+  const [setlist, setSetlist] =
+    useState<Setlist | null>(null);
+
   const [entries, setEntries] =
     useState<SetlistEntryWithMusic[]>([]);
 
   const entriesRef =
     useRef<SetlistEntryWithMusic[]>([]);
-  const [allScores, setAllScores] = useState<MusicItemWithAllData[]>([]);
-  const [addScoresVisible, setAddScoresVisible] = useState(false);
-  const [editSetlistVisible, setEditSetlistVisible] = useState(false);
-  const [editName, setEditName] = useState("");
-  const [editDescription, setEditDescription] = useState("");
 
-  const [deleteSetlistVisible, setDeleteSetlistVisible] =
-  useState(false);
+  const [allScores, setAllScores] =
+    useState<MusicItemWithAllData[]>([]);
 
-  useEffect(() => {
-    entriesRef.current = entries;
-  }, [entries]);
+  const [loading, setLoading] =
+    useState(true);
 
-    const loadSetlist = useCallback(
-      async () => {
-        try {
-          const result =
-            await getSetlistById(setlistId);
+  const [loadError, setLoadError] =
+    useState<string | null>(null);
 
-          if (result != null) {
-            setSetlist(result as Setlist);
-          }
-        } catch (error) {
-          console.error(
-            "Failed to load setlist:",
-            error
-          );
+  const [addScoresVisible, setAddScoresVisible] =
+    useState(false);
+
+  const [dialog, setDialog] =
+    useState<DialogState>({
+      type: "none",
+    });
+
+  const orderSavingRef = useRef(false);
+  const deletingRef = useRef(false);
+
+  // ----------------------------------
+  // Navigation header.
+  // ----------------------------------
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerShown: false,
+    });
+  }, [navigation]);
+
+  // ----------------------------------
+  // Loading operations.
+  // ----------------------------------
+
+  const replaceEntries = useCallback(
+    (nextEntries: SetlistEntryWithMusic[]) => {
+      entriesRef.current = nextEntries;
+      setEntries(nextEntries);
+    },
+    []
+  );
+
+  const loadSetlist = useCallback(
+    async () => {
+      const result =
+        await getSetlistById(setlistId);
+
+      setSetlist(result);
+
+      return result;
+    },
+    [setlistId]
+  );
+
+  const loadScores = useCallback(
+    async () => {
+      const setlistEntries =
+        await getSetlistEntries(
+          setlistId
+        );
+
+      const allMusic =
+        await getMusicWithAllData();
+
+      const musicMap = new Map<
+        number,
+        MusicItemWithAllData
+      >();
+
+      for (const music of allMusic) {
+        if (music.id != null) {
+          musicMap.set(music.id, music);
         }
-      },
-      [setlistId]
-    );
+      }
 
-    const loadScores = useCallback(
-      async () => {
-        try {
-          const setlistEntries =
-            await getSetlistEntries(
-              setlistId
-            );
+      const nextEntries:
+        SetlistEntryWithMusic[] = [];
 
-          const allMusic =
-            await getMusicWithAllData();
+      for (const entry of setlistEntries) {
+        const music =
+          musicMap.get(entry.music_id);
 
-          setAllScores(allMusic);
+        if (!music) continue;
 
-          const entriesWithMusic:
-            SetlistEntryWithMusic[] =
-            setlistEntries
-              .map((entry) => {
-                const music =
-                  allMusic.find(
-                    (item) =>
-                      item.id ===
-                      entry.music_id
-                  );
+        nextEntries.push({
+          ...entry,
+          music,
+        });
+      }
 
-                if (!music) {
-                  return null;
-                }
+      setAllScores(allMusic);
 
-                return {
-                  ...entry,
-                  music,
-                };
-              })
-              .filter(
-                (
-                  item
-                ): item is SetlistEntryWithMusic =>
-                  item !== null
-              );
+      replaceEntries(nextEntries);
+    },
+    [setlistId, replaceEntries]
+  );
 
-          entriesRef.current =
-            entriesWithMusic;
+  const loadScreen = useCallback(
+    async (showLoading = true) => {
+      if (showLoading) {
+        setLoading(true);
+      }
 
-          setEntries(entriesWithMusic);
-        } catch (error) {
-          console.error(
-            "Failed to load setlist entries:",
-            error
+      setLoadError(null);
+
+      try {
+        const result =
+          await loadSetlist();
+
+        if (!result) {
+          replaceEntries([]);
+
+          setLoadError(
+            "This setlist could not be found."
           );
-        }
-      },
-      [setlistId]
-    );
 
-    useFocusEffect(
-      useCallback(() => {
-        void (async () => {
+          return;
+        }
+
+        await loadScores();
+      } catch (error) {
+        console.error(
+          "Could not load setlist:",
+          error
+        );
+
+        setLoadError(
+          "Could not load the setlist."
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [
+      loadSetlist,
+      loadScores,
+      replaceEntries,
+    ]
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      void (async () => {
+        try {
           await markSetlistOpened(
             setlistId
           );
-
-          await Promise.all([
-            loadSetlist(),
-            loadScores(),
-          ]);
-        })();
-      }, [
-        setlistId,
-        loadSetlist,
-        loadScores,
-      ])
-    );
-
-    const handleAddScores = async (selectedIds: number[]) => {
-        try {
-            for (const musicId of selectedIds) {
-                await addSetlistEntry(musicId, setlistId);
-            }
-
-            setAddScoresVisible(false);
-            await loadScores();
         } catch (error) {
-            console.error("Failed to add scores to setlist:", error);
+          console.error(
+            "Could not update opening history:",
+            error
+          );
         }
-    };
 
-    const getScoreTitle = (item: MusicItemWithAllData) =>
-      item.metadata?.title?.trim() ||
-      item.title?.trim() ||
-      "Untitled Score";
+        await loadScreen(false);
+      })();
+    }, [setlistId, loadScreen])
+  );
 
-    const getEntryPageLabel = (
-      entry: SetlistEntry
-    ) => {
-      if (
-        entry.start_page == null ||
-        entry.end_page == null
-      ) {
-        return "Full score";
-      }
-  
-      if (
-        entry.start_page ===
-        entry.end_page
-      ) {
-        return `Page ${entry.start_page}`;
-      }
-  
-      return `Pages ${entry.start_page}–${entry.end_page}`;
-    };
+  // ----------------------------------
+  // Derived values.
+  // ----------------------------------
 
-    const getEntryDisplayTitle = (
-      entry: SetlistEntryWithMusic
-    ) =>
-      entry.entry_title?.trim() ||
-      getScoreTitle(entry.music);
+  const totalPages = useMemo(
+    () =>
+      entries.reduce((sum, entry) => {
+        if (
+          entry.start_page != null &&
+          entry.end_page != null
+        ) {
+          return (
+            sum +
+            Math.max(
+              0,
+              entry.end_page -
+                entry.start_page +
+                1
+            )
+          );
+        }
 
-    const handleRemoveSetlistItem = async (
+        return (
+          sum +
+          (entry.music.metadata?.page_count ??
+            0)
+        );
+      }, 0),
+    [entries]
+  );
+
+  const entryIndices = useMemo(
+    () =>
+      new Map(
+        entries.map((entry, index) => [
+          entry.id,
+          index,
+        ])
+      ),
+    [entries]
+  );
+
+  const getEntryTitle = (
     entry: SetlistEntryWithMusic
-  ) => {
-    try {
-      await removeSetlistEntry(entry.id);
+  ) =>
+    entry.entry_title?.trim() ||
+    entry.music.metadata?.title?.trim() ||
+    entry.music.title?.trim() ||
+    "Untitled Score";
 
-      const updatedEntries =
-        entriesRef.current.filter(
-          item => item.id !== entry.id
+  // ----------------------------------
+  // Reader navigation.
+  // ----------------------------------
+
+  const openEntry = useCallback(
+    (entryId: number) => {
+      const currentEntries =
+        entriesRef.current;
+
+      const index =
+        currentEntries.findIndex(
+          entry => entry.id === entryId
         );
 
-      entriesRef.current = updatedEntries;
-      setEntries(updatedEntries);
+      if (index === -1) return;
 
-      const orderedEntryIds =
-        updatedEntries.map(
-          item => item.id
+      const entry = currentEntries[index];
+
+      if (!entry.music.uri) {
+        Alert.alert(
+          "Score unavailable",
+          "The selected score could not be opened."
         );
 
-      await updateSetlistOrder(
-        setlistId,
-        orderedEntryIds
-      );
-    } catch (error) {
-      console.error(
-        "Failed to remove setlist entry:",
-        error
-      );
+        return;
+      }
 
-      Alert.alert(
-        "Could not remove score",
-        "Please try again."
-      );
+      navigation.navigate("Reader", {
+        uri: entry.music.uri,
+
+        musicId: entry.music_id,
+
+        startPage:
+          entry.start_page ?? 1,
+
+        origin: "setlist",
+
+        context: {
+          setlistId,
+
+          setlistName:
+            setlist?.name ?? "",
+
+          setlistDescription:
+            setlist?.description ??
+            undefined,
+
+          setlistNotes:
+            setlist?.notes ?? null,
+
+          currentIndex: index + 1,
+
+          totalItems:
+            currentEntries.length,
+
+          entries: currentEntries.map(
+            ({ music, ...item }) => item
+          ),
+        },
+      });
+    },
+    [
+      navigation,
+      setlistId,
+      setlist,
+    ]
+  );
+
+  const openSetlist = useCallback(() => {
+    const firstEntry =
+      entriesRef.current[0];
+
+    if (firstEntry) {
+      openEntry(firstEntry.id);
     }
-  };
+  }, [openEntry]);
+
+  // ----------------------------------
+  // Add scores and excerpts.
+  // ----------------------------------
 
   const handleAddFullScores = async (
     selectedIds: number[]
   ) => {
     try {
-      for (
-        const musicId of selectedIds
-      ) {
+      for (const musicId of selectedIds) {
         await addSetlistEntry(
           musicId,
           setlistId,
@@ -260,30 +404,15 @@ const SetlistDetailScreen = ({ route, navigation }: any) => {
       await loadScores();
     } catch (error) {
       console.error(
-        "Failed to add scores to setlist:",
+        "Could not add scores:",
         error
       );
-    }
-  };
 
-  const handleDeleteSetlist = async () => {
-    try {
-      await deleteSetlist(setlistId);
-
-      setDeleteSetlistVisible(false);
-
-      navigation.goBack();
-    } catch (error) {
-      setDeleteSetlistVisible(false);
-
-      console.error(
-        "Failed to delete setlist:",
-        error
-      );
+      await loadScreen(false);
 
       Alert.alert(
-        "Could not delete setlist",
-        "Please try again."
+        "Could not add all scores",
+        "Check the setlist before trying again."
       );
     }
   };
@@ -302,593 +431,766 @@ const SetlistDetailScreen = ({ route, navigation }: any) => {
     await loadScores();
   };
 
-  useLayoutEffect(() => {
-    navigation.setOptions({
-        header: () => (
-        <View
-            style={{
-            height: 92,
-            backgroundColor: colors.background,
-            borderBottomWidth: 1,
-            borderBottomColor: colors.separator,
-            justifyContent: 'flex-end',
-            paddingHorizontal: 20,
-            paddingBottom: 12,
-            }}
-        >
-            <View
-            style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-            }}
-            >
-            <View
-                style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                flex: 1,
-                }}
-            >
-                <TouchableOpacity
-                onPress={() => navigation.goBack()}
-                style={{ marginRight: 12 }}
-                >
-                <Ionicons
-                    name="chevron-back"
-                    size={28}
-                    color={colors.accent}
-                />
-                </TouchableOpacity>
+  // ----------------------------------
+  // Performance order.
+  // ----------------------------------
 
-                <View style={{ flex: 1 }}>
-                <Text
-                    numberOfLines={1}
-                    style={{
-                    fontSize: 24,
-                    color: colors.text,
-                    fontWeight: '400',
-                    }}
-                >
-                    {setlist?.name}
-                </Text>
-
-                {/* {!!setlistDescription && (
-                    <Text
-                    numberOfLines={1}
-                    style={{
-                        fontSize: 14,
-                        color: '#6B7280',
-                        marginTop: 2,
-                    }}
-                    >
-                    {setlistDescription}
-                    </Text>
-                )} */}
-                </View>
-            </View>
-
-            <Menu>
-              <MenuTrigger>
-                <Ionicons name="ellipsis-vertical" size={24} color={colors.accent} />
-              </MenuTrigger>
-
-              <MenuOptions
-                customStyles={{
-                  optionsContainer: {
-                    width: 240,
-                    borderRadius: 14,
-                    paddingVertical: 6,
-                    backgroundColor: colors.elevated,
-                    elevation: 10,
-                  },
-                }}
-              >
-                <MenuItem
-                  icon="add-outline"
-                  label="Add Scores"
-                  onPress={() => setAddScoresVisible(true)}
-                />
-
-                <MenuItem
-                  icon="create-outline"
-                  label="Edit Setlist"
-                  onPress={() => {
-                    setEditName(setlist?.name ?? "");
-                    setEditDescription(setlist?.description ?? "");
-                    setEditSetlistVisible(true);
-                  }}
-                />
-
-                <MenuItem
-                  icon="settings-outline"
-                  label="Setlist Settings"
-                  onPress={() => {
-                    navigation.navigate("SetlistSettings", { setlistId });
-                  }}
-                />
-
-                <MenuItem
-                  icon="trash-outline"
-                  label="Delete Setlist"
-                  destructive
-                  onPress={() => setDeleteSetlistVisible(true)}
-                />
-              </MenuOptions>
-            </Menu>
-            </View>
-        </View>
-        ),
-    });
-    }, [
-        navigation,
-        colors,
-        setlist
-    ]);
-
-  const totalPages = entries.reduce(
-    (sum, entry) => {
-      if (
-        entry.start_page != null &&
-        entry.end_page != null
-      ) {
-        return (
-          sum +
-          (entry.end_page -
-            entry.start_page +
-            1)
-        );
-      }
-
-      return (
-        sum +
-        (entry.music.metadata?.page_count ??
-          0)
-      );
-    },
-    0
-  );
-
-  function MenuItem({
-    icon,
-    label,
-    onPress,
-    destructive = false,
+  const handleDragEnd = async ({
+    data,
   }: {
-    icon: keyof typeof Ionicons.glyphMap;
-    label: string;
-    onPress: () => void;
-    destructive?: boolean;
-  }) {
-  const { colors } = useAppTheme();
-    return (
-      <MenuOption onSelect={onPress}>
-        <View style={{
-          flexDirection: "row",
-          alignItems: "center",
-          paddingHorizontal: 16,
-          paddingVertical: 12,
-        }}>
-          <Ionicons
-            name={icon}
-            size={20}
-            color={destructive ? colors.danger : colors.text}
-            style={{ width: 28 }}
-          />
+    data: SetlistEntryWithMusic[];
+  }) => {
+    if (orderSavingRef.current) return;
 
-          <Text style={{
-            marginLeft: 10,
-            fontSize: 16,
-            color: destructive ? colors.danger : colors.text,
-          }}>
-            {label}
-          </Text>
-        </View>
-      </MenuOption>
+    const previous =
+      entriesRef.current;
+
+    const unchanged =
+      previous.length === data.length &&
+      previous.every(
+        (entry, index) =>
+          entry.id === data[index].id
+      );
+
+    if (unchanged) return;
+
+    orderSavingRef.current = true;
+
+    replaceEntries(data);
+
+    try {
+      await updateSetlistOrder(
+        setlistId,
+        data.map(entry => entry.id)
+      );
+    } catch (error) {
+      console.error(
+        "Could not save performance order:",
+        error
+      );
+
+      replaceEntries(previous);
+
+      await loadScreen(false);
+
+      Alert.alert(
+        "Could not reorder scores",
+        "Please try again."
+      );
+    } finally {
+      orderSavingRef.current = false;
+    }
+  };
+
+  // ----------------------------------
+  // Remove an individual entry.
+  // ----------------------------------
+
+  const handleRemoveEntry = async (
+    entryId: number
+  ) => {
+    try {
+      await removeSetlistEntry(
+        entryId
+      );
+
+      const nextEntries =
+        entriesRef.current.filter(
+          entry => entry.id !== entryId
+        );
+
+      replaceEntries(nextEntries);
+
+      await updateSetlistOrder(
+        setlistId,
+        nextEntries.map(entry => entry.id)
+      );
+    } catch (error) {
+      console.error(
+        "Could not remove setlist entry:",
+        error
+      );
+
+      await loadScreen(false);
+
+      Alert.alert(
+        "Could not remove entry",
+        "Please check the setlist and try again."
+      );
+    }
+  };
+
+  // ----------------------------------
+  // Dialog management.
+  // ----------------------------------
+
+  const closeDialog = useCallback(() => {
+    setDialog({
+      type: "none",
+    });
+  }, []);
+
+  const editSetlist = () => {
+    if (!setlist) return;
+
+    setDialog({
+      type: "edit-setlist",
+    });
+  };
+
+  const editSetlistNotes = () => {
+    if (!setlist) return;
+
+    setDialog({
+      type: "setlist-notes",
+    });
+  };
+
+  const editEntryNotes = (
+    entry: SetlistEntryWithMusic
+  ) => {
+    setDialog({
+      type: "entry-notes",
+      entry,
+    });
+  };
+
+  // ----------------------------------
+  // Save setlist properties.
+  // ----------------------------------
+
+  const handleEditSetlist = async (
+    name: string,
+    description: string
+  ) => {
+    await updateSetlist(
+      setlistId,
+      name,
+      description
     );
-  }
 
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <DraggableFlatList
-        data={entries}
+    setSetlist(previous =>
+      previous
+        ? {
+            ...previous,
+            name,
+            description,
+            updated_at:
+              new Date().toISOString(),
+          }
+        : previous
+    );
+  };
 
-        alwaysBounceVertical
+  const handleSaveSetlistNotes = async (
+    notes: string | null
+  ) => {
+    await updateSetlistNotes(
+      setlistId,
+      notes
+    );
 
-        keyExtractor={(item) =>
-          item.id.toString()
+    setSetlist(previous =>
+      previous
+        ? {
+            ...previous,
+            notes,
+            updated_at:
+              new Date().toISOString(),
+          }
+        : previous
+    );
+  };
+
+  const handleSaveEntryNotes = async (
+    entryId: number,
+    notes: string | null
+  ) => {
+    await updateSetlistEntryNotes(
+      entryId,
+      notes
+    );
+
+    const nextEntries =
+      entriesRef.current.map(entry =>
+        entry.id === entryId
+          ? {
+              ...entry,
+              notes,
+            }
+          : entry
+      );
+
+    replaceEntries(nextEntries);
+
+    setSetlist(previous =>
+      previous
+        ? {
+            ...previous,
+            updated_at:
+              new Date().toISOString(),
+          }
+        : previous
+    );
+  };
+
+  // ----------------------------------
+  // Delete setlist.
+  // ----------------------------------
+
+  const handleDeleteSetlist = async () => {
+    if (deletingRef.current) return;
+
+    deletingRef.current = true;
+
+    closeDialog();
+
+    try {
+      await deleteSetlist(setlistId);
+
+      navigation.goBack();
+    } catch (error) {
+      console.error(
+        "Could not delete setlist:",
+        error
+      );
+
+      Alert.alert(
+        "Could not delete setlist",
+        "Please try again."
+      );
+    } finally {
+      deletingRef.current = false;
+    }
+  };
+
+  // ----------------------------------
+  // Render entry cards.
+  // ----------------------------------
+
+  const renderEntry = ({
+    item,
+    drag,
+    isActive,
+  }: RenderItemParams<SetlistEntryWithMusic>) => {
+    return (
+      <SetlistEntryCard
+        entry={item}
+
+        index={
+          entryIndices.get(item.id) ?? 0
         }
 
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingBottom: 32,
+        isActive={isActive}
+
+        onDrag={() => {
+          if (!orderSavingRef.current) {
+            drag();
+          }
         }}
 
-        onDragEnd={async ({ data }) => {
-          entriesRef.current = data;
-          setEntries(data);
-
-          const orderedIds = data
-            .map((score) => score.id)
-            .filter(
-              (id): id is number =>
-                typeof id === "number"
-            );
-
-          await updateSetlistOrder(
-            setlistId,
-            orderedIds
-          );
-        }}
-        ListHeaderComponent={
-          <View style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 14 }}>
-            {/* <Text style={{ fontSize: 30, fontWeight: '800', color: '#111827' }}>
-              {setlistName}
-            </Text> */}
-
-            {setlist?.description ? (
-              <Text style={{ fontSize: 20, color: colors.secondaryText}}>
-                {setlist?.description}
-              </Text>
-            ) : (
-                <Text style={{ fontSize: 20, color: colors.secondaryText}}>
-                    No description...
-                </Text>
-            )}
-
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                marginTop: 12,
-                gap: 8,
-              }}
-            >
-              <View
-                style={{
-                  backgroundColor: colors.selectedBackground,
-                  borderRadius: 999,
-                  paddingHorizontal: 10,
-                  paddingVertical: 4,
-                }}
-              >
-                <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 13 }}>
-                  {entries.length} entries
-                </Text>
-              </View>
-
-              <View
-                style={{
-                  backgroundColor: colors.surfaceSecondary,
-                  borderRadius: 999,
-                  paddingHorizontal: 10,
-                  paddingVertical: 4,
-                }}
-              >
-                <Text style={{ color: colors.secondaryText, fontWeight: '600', fontSize: 13 }}>
-                  {totalPages} pages
-                </Text>
-              </View>
-
-              <View
-                style={{
-                  backgroundColor: colors.surface,
-                  borderRadius: 999,
-                  paddingHorizontal: 10,
-                  paddingVertical: 4,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                }}
-              >
-                <Text style={{ color: colors.secondaryText, fontWeight: '600', fontSize: 13 }}>
-                  Performance order
-                </Text>
-              </View>
-            </View>
-          </View>
+        onOpen={() =>
+          openEntry(item.id)
         }
-        renderItem={({
-            item: entry,
-            drag,
-            isActive,
-          }: RenderItemParams<SetlistEntryWithMusic>) => {
-            const music = entry.music;
-            const index = entries.findIndex(score => score.id === entry.id);
 
-            const sourceTitle =
-              getScoreTitle(music);
+        onEditNotes={() =>
+          editEntryNotes(item)
+        }
 
-            const customEntryTitle =
-              entry.entry_title?.trim();
-
-            const isExcerpt =
-              entry.start_page != null &&
-              entry.end_page != null;
-
-            const pageLabel = getEntryPageLabel(entry);
-
-            const excerptPageCount =
-              isExcerpt
-                ? entry.end_page! -
-                  entry.start_page! +
-                  1
-                : undefined;
-
-            return (
-                <View
-                    style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    paddingHorizontal: 16,
-                    marginBottom: 12,
-                    opacity: isActive ? 0.85 : 1,
-                    }}
-                >
-                    <TouchableOpacity
-                    onLongPress={drag}
-                    delayLongPress={150}
-                    style={{
-                        width: 34,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        marginRight: 6,
-                    }}
-                    >
-                    <View>
-                        <Text style={{ color: colors.text }}>{index + 1}</Text>
-                    </View>
-
-                    <Ionicons name="reorder-two-outline" size={22} color={colors.tertiaryText} />
-                    </TouchableOpacity>
-
-                    <View style={{ flex: 1 }}>
-                    <MusicItemCard
-                      item={music}
-
-                      displayTitle={
-                        customEntryTitle || undefined
-                      }
-
-                      displaySubtitle={
-                        isExcerpt
-                          ? customEntryTitle
-                            ? `${sourceTitle} · ${pageLabel}`
-                            : pageLabel
-                          : customEntryTitle
-                            ? `${sourceTitle} · Full score`
-                            : undefined
-                      }
-
-                      displayPageCount={
-                        isExcerpt
-                          ? excerptPageCount
-                          : undefined
-                      }
-
-                      onOpen={() => {
-                            const currentEntries =
-                              entriesRef.current;
-
-                            const currentIndex =
-                              currentEntries.findIndex(
-                                currentEntry =>
-                                  currentEntry.id === entry.id
-                              ) + 1;
-
-                            // const currentIndex = currentMusicIds.indexOf(music.id!) + 1;
-
-                            navigation.navigate("Reader", {
-                                uri: music.uri,
-                                musicId: music.id!,
-                                startPage:
-                                  entry.start_page ?? 1,
-                                origin: "setlist",
-                                context: {
-                                  setlistId,
-                                  setlistName: setlist?.name ?? "",
-                                  setlistDescription:
-                                    setlist?.description,
-
-                                  currentIndex,
-                                  totalItems:
-                                    currentEntries.length,
-
-                                  entries: currentEntries.map(
-                                    ({
-                                      music,
-                                      ...entry
-                                    }) => entry
-                                  ),
-                                },
-                            });
-                        }}
-
-                      onDelete={() =>
-                        handleRemoveSetlistItem(entry)
-                      }
-
-                      deleteTitle={
-                        `Remove "${
-                          customEntryTitle || sourceTitle
-                        }"?`
-                      }
-
-                      deleteMessage="This removes the score from this setlist only. The score remains in your library."
-
-                      deleteConfirmLabel="Remove"
-
-                      onShare={() => {}}
-                    />
-                    </View>
-                </View>
-            )}}
-        ListEmptyComponent={
-          <View
-            style={{
-                alignItems: 'center',
-                paddingTop: 48,
-            }}
-            >
-            <Ionicons
-                name="musical-notes-outline"
-                size={48}
-                color={colors.tertiaryText}
-            />
-
-            <Text
-                style={{ color: colors.text,
-                marginTop: 12,
-                fontSize: 18,
-                fontWeight: '600',
-                }}
-            >
-                No scores yet
-            </Text>
-
-            <TouchableOpacity
-                onPress={() => setAddScoresVisible(true)}
-                style={{
-                marginTop: 16,
-                backgroundColor: colors.accent,
-                paddingHorizontal: 20,
-                paddingVertical: 10,
-                borderRadius: 8,
-                }}
-            >
-                <Text style={{ color: colors.onAccent }}>
-                Add Scores
-                </Text>
-            </TouchableOpacity>
-          </View>
+        onRemove={() =>
+          void handleRemoveEntry(item.id)
         }
       />
+    );
+  };
+
+  // ----------------------------------
+  // Render active dialog.
+  // ----------------------------------
+
+  const renderDialog = () => {
+    switch (dialog.type) {
+      case "none":
+        return null;
+
+      case "edit-setlist":
+        return (
+          <SetlistFormModal
+            mode="edit"
+
+            initialName={
+              setlist?.name ?? ""
+            }
+
+            initialDescription={
+              setlist?.description
+            }
+
+            onCancel={closeDialog}
+
+            onSave={
+              handleEditSetlist
+            }
+          />
+        );
+
+      case "setlist-notes":
+        return (
+          <SetlistNotesModal
+            title="Performance Notes"
+
+            description={
+              setlist?.name
+            }
+
+            initialNotes={
+              setlist?.notes
+            }
+
+            onCancel={closeDialog}
+
+            onSave={
+              handleSaveSetlistNotes
+            }
+          />
+        );
+
+      case "entry-notes":
+        return (
+          <SetlistNotesModal
+            title="Entry Notes"
+
+            description={
+              getEntryTitle(
+                dialog.entry
+              )
+            }
+
+            initialNotes={
+              dialog.entry.notes
+            }
+
+            onCancel={closeDialog}
+
+            onSave={notes =>
+              handleSaveEntryNotes(
+                dialog.entry.id,
+                notes
+              )
+            }
+          />
+        );
+
+      case "delete-setlist":
+        return (
+          <DeleteModal
+            itemId={setlistId}
+
+            title={
+              `Delete "${setlist?.name ?? "Setlist"}"?`
+            }
+
+            message={
+              "This permanently removes the " +
+              "setlist from all folders, but " +
+              "not the scores in your library."
+            }
+
+            confirmLabel="Delete"
+
+            onCancel={closeDialog}
+
+            onDelete={
+              handleDeleteSetlist
+            }
+          />
+        );
+    }
+  };
+
+  // ----------------------------------
+  // Main screen.
+  // ----------------------------------
+
+  return (
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor:
+            colors.background,
+        },
+      ]}
+    >
+      {setlist ? (
+        <SetlistDetailHeader
+          title={setlist.name}
+
+          onBack={() =>
+            navigation.goBack()
+          }
+
+          onAddScores={() =>
+            setAddScoresVisible(true)
+          }
+
+          onEdit={editSetlist}
+
+          onEditNotes={
+            editSetlistNotes
+          }
+
+          onSettings={() =>
+            navigation.navigate(
+              "SetlistSettings",
+              {
+                setlistId,
+              }
+            )
+          }
+
+          onDelete={() =>
+            setDialog({
+              type: "delete-setlist",
+            })
+          }
+        />
+      ) : (
+        <View
+          style={[
+            styles.fallbackHeader,
+            {
+              paddingTop: insets.top,
+              borderBottomColor:
+                colors.separator,
+            },
+          ]}
+        >
+          <TouchableOpacity
+            onPress={() =>
+              navigation.goBack()
+            }
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <Ionicons
+              name="chevron-back"
+              size={26}
+              color={colors.accent}
+            />
+          </TouchableOpacity>
+
+          <Text
+            style={[
+              styles.fallbackTitle,
+              {
+                color: colors.text,
+              },
+            ]}
+          >
+            Setlist
+          </Text>
+        </View>
+      )}
+
+      {loading ? (
+        <View style={styles.centre}>
+          <ActivityIndicator
+            size="large"
+            color={colors.accent}
+          />
+        </View>
+      ) : loadError || !setlist ? (
+        <View style={styles.centre}>
+          <Ionicons
+            name="alert-circle-outline"
+            size={42}
+            color={colors.secondaryText}
+          />
+
+          <Text
+            style={[
+              styles.errorText,
+              {
+                color: colors.secondaryText,
+              },
+            ]}
+          >
+            {loadError ??
+              "Setlist unavailable."}
+          </Text>
+
+          <TouchableOpacity
+            onPress={() =>
+              void loadScreen()
+            }
+            style={[
+              styles.retryButton,
+              {
+                backgroundColor:
+                  colors.accent,
+              },
+            ]}
+          >
+            <Text
+              style={{
+                color: colors.onAccent,
+                fontWeight: "600",
+              }}
+            >
+              Retry
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <DraggableFlatList
+          data={entries}
+
+          keyExtractor={item =>
+            item.id.toString()
+          }
+
+          renderItem={renderEntry}
+
+          onDragEnd={handleDragEnd}
+
+          alwaysBounceVertical
+
+          showsVerticalScrollIndicator={
+            false
+          }
+
+          contentContainerStyle={[
+            styles.listContent,
+            {
+              paddingBottom:
+                insets.bottom + 24,
+            },
+          ]}
+
+          ListHeaderComponent={
+            <SetlistDetailOverview
+              description={
+                setlist.description
+              }
+
+              notes={
+                setlist.notes
+              }
+
+              entryCount={
+                entries.length
+              }
+
+              totalPages={
+                totalPages
+              }
+
+              onOpen={
+                openSetlist
+              }
+
+              onEditNotes={
+                editSetlistNotes
+              }
+
+              onAddScores={() =>
+                setAddScoresVisible(true)
+              }
+            />
+          }
+
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <View
+                style={[
+                  styles.emptyIcon,
+                  {
+                    backgroundColor:
+                      colors.surfaceSecondary,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="musical-notes-outline"
+                  size={36}
+                  color={colors.secondaryText}
+                />
+              </View>
+
+              <Text
+                style={[
+                  styles.emptyTitle,
+                  {
+                    color: colors.text,
+                  },
+                ]}
+              >
+                No scores yet
+              </Text>
+
+              <Text
+                style={[
+                  styles.emptyDescription,
+                  {
+                    color:
+                      colors.secondaryText,
+                  },
+                ]}
+              >
+                Add full scores or excerpts
+                to build your performance
+                programme.
+              </Text>
+
+              <TouchableOpacity
+                onPress={() =>
+                  setAddScoresVisible(true)
+                }
+                style={[
+                  styles.addButton,
+                  {
+                    backgroundColor:
+                      colors.accent,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="add"
+                  size={20}
+                  color={colors.onAccent}
+                />
+
+                <Text
+                  style={[
+                    styles.addLabel,
+                    {
+                      color: colors.onAccent,
+                    },
+                  ]}
+                >
+                  Add Scores
+                </Text>
+              </TouchableOpacity>
+            </View>
+          }
+        />
+      )}
 
       <AddScoreToSetlistModal
         visible={addScoresVisible}
+
         scores={allScores}
+
         onClose={() =>
           setAddScoresVisible(false)
         }
+
         onAddFullScores={
           handleAddFullScores
         }
+
         onAddExcerpt={
           handleAddExcerpt
         }
       />
 
-      {deleteSetlistVisible && (
-        <DeleteModal
-          itemId={setlistId}
-
-          title={`Delete "${setlist?.name ?? "Setlist"}"?`}
-
-          message="This permanently removes the setlist, but not the scores in your library."
-
-          confirmLabel="Delete"
-
-          onCancel={() =>
-            setDeleteSetlistVisible(false)
-          }
-
-          onDelete={handleDeleteSetlist}
-        />
-      )}
-
-    <Modal visible={editSetlistVisible} transparent animationType="fade">
-      <View style={{
-        flex: 1,
-        backgroundColor: colors.overlay,
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 24,
-      }}>
-        <View style={{
-          width: "70%",
-          maxWidth: 520,
-          backgroundColor: colors.elevated,
-          borderRadius: 18,
-          padding: 20,
-        }}>
-          <Text style={{ color: colors.text, fontSize: 22, fontWeight: "700", marginBottom: 16 }}>
-            Edit Setlist
-          </Text>
-
-          <TextInput
-            cursorColor={colors.accent}
-            selectionColor={colors.accent}
-            placeholderTextColor={colors.tertiaryText}
-            value={editName}
-            onChangeText={setEditName}
-            placeholder="Setlist name"
-            style={{ color: colors.text, backgroundColor: colors.surface,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: 10,
-              padding: 12,
-              fontSize: 16,
-              marginBottom: 12,
-            }}
-          />
-
-          <TextInput
-            cursorColor={colors.accent}
-            selectionColor={colors.accent}
-            placeholderTextColor={colors.tertiaryText}
-            value={editDescription}
-            onChangeText={setEditDescription}
-            placeholder="Description optional"
-            multiline
-            style={{ color: colors.text, backgroundColor: colors.surface,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: 10,
-              padding: 12,
-              fontSize: 16,
-              minHeight: 90,
-              textAlignVertical: "top",
-            }}
-          />
-
-          <View style={{
-            flexDirection: "row",
-            justifyContent: "flex-end",
-            gap: 12,
-            marginTop: 20,
-          }}>
-            <TouchableOpacity onPress={() => setEditSetlistVisible(false)}>
-              <Text style={{ color: colors.secondaryText, fontSize: 16 }}>Cancel</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={async () => {
-                const name = editName.trim();
-
-                if (!name) {
-                  Alert.alert("Name required", "Please enter a setlist name.");
-                  return;
-                }
-
-                await updateSetlist(
-                  setlistId,
-                  name,
-                  editDescription.trim()
-                );
-
-                setEditSetlistVisible(false);
-                await loadSetlist();
-              }}
-            >
-              <Text style={{ color: colors.accent, fontWeight: "700", fontSize: 16 }}>
-                Save
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-    </Modal>
+      {renderDialog()}
     </View>
   );
-};
+}
 
-export default SetlistDetailScreen;
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+
+  listContent: {
+    flexGrow: 1,
+  },
+
+  fallbackHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    borderBottomWidth:
+      StyleSheet.hairlineWidth,
+  },
+
+  backButton: {
+    width: 42,
+    height: 56,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  fallbackTitle: {
+    fontSize: 24,
+    fontWeight: "600",
+    marginLeft: 4,
+  },
+
+  centre: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+    gap: 14,
+  },
+
+  errorText: {
+    fontSize: 15,
+    textAlign: "center",
+  },
+
+  retryButton: {
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 10,
+  },
+
+  empty: {
+    alignItems: "center",
+    paddingHorizontal: 24,
+    paddingVertical: 40,
+    gap: 12,
+  },
+
+  emptyIcon: {
+    width: 76,
+    height: 76,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  emptyTitle: {
+    fontSize: 19,
+    fontWeight: "600",
+  },
+
+  emptyDescription: {
+    maxWidth: 320,
+    fontSize: 14,
+    lineHeight: 21,
+    textAlign: "center",
+  },
+
+  addButton: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+    marginTop: 6,
+    gap: 6,
+  },
+
+  addLabel: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+});

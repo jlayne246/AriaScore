@@ -277,8 +277,20 @@ function AppContent(){
                       headerShown: false,
                     }}
                   />
-                  <Stack.Screen name="Setlists" component={SetlistsScreen} />
-                  <Stack.Screen name="SetlistDetail" component={SetlistDetailScreen} />
+                  <Stack.Screen
+                    name="Setlists"
+                    component={SetlistsScreen}
+                    options={{
+                      headerShown: false,
+                    }}
+                  />
+                  <Stack.Screen
+                    name="SetlistDetail"
+                    component={SetlistDetailScreen}
+                    options={{
+                      headerShown: false,
+                    }}
+                  />
                   <Stack.Screen name="Settings" component={SettingsScreen} />
                   <Stack.Screen name="About" component={AboutScreen} />
                   <Stack.Screen name="Backups" component={BackupsScreen} />

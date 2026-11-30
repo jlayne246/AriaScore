@@ -14,7 +14,6 @@ import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { ThemeColors } from "../../utils/theme/types";
 
 interface ReaderTopBarProps {
-  performanceMode: boolean;
   annotationsReady: boolean;
 
   onBack: () => void;
@@ -23,9 +22,10 @@ interface ReaderTopBarProps {
   setlistMenu?: ReactNode;
   scoreInfoMenu: ReactNode;
 
-  onTogglePerformanceMode: () => void;
   onAnnotate: () => void;
   musicUtilitiesMenu?: ReactNode;
+
+  performanceMenu: ReactNode;
 
   toolsMenu: ReactNode;
 }
@@ -84,14 +84,13 @@ const ToolbarButton = ({
 };
 
 const ReaderTopBar = ({
-  performanceMode,
   annotationsReady,
   onBack,
   libraryMenu,
   bookmarksMenu,
   setlistMenu,
   scoreInfoMenu,
-  onTogglePerformanceMode,
+  performanceMenu,
   onAnnotate,
   musicUtilitiesMenu,
   toolsMenu,
@@ -146,20 +145,7 @@ const ReaderTopBar = ({
 
       {/* Right: Reader utilities */}
       <View style={styles.group}>
-        <ToolbarButton
-          icon={
-            performanceMode
-              ? "flash"
-              : "flash-outline"
-          }
-          label={
-            performanceMode
-              ? "Leave Performance Mode"
-              : "Performance Mode"
-          }
-          active={performanceMode}
-          onPress={onTogglePerformanceMode}
-        />
+        {performanceMenu}
 
         <ToolbarButton
           icon="create-outline"
