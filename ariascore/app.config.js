@@ -77,7 +77,6 @@ export default ({ config }) => {
     orientation: "default",
     icon: "./assets/adaptive-icon.png",
     userInterfaceStyle: "automatic",
-    newArchEnabled: true,
 
     splash: {
       image: "./assets/splash-icon.png",
@@ -119,7 +118,6 @@ export default ({ config }) => {
        */
       // versionCode: androidVersionCode,
 
-      edgeToEdgeEnabled: true,
       package: variantConfig.packageName,
     },
 
@@ -179,6 +177,9 @@ export default ({ config }) => {
           },
         },
       ],
+      "expo-image",
+      "expo-sharing",
+      "expo-sqlite",
     ],
   };
 };

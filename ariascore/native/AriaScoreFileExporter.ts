@@ -1,7 +1,7 @@
 import { Platform } from "react-native";
 import {
   requireNativeModule,
-} from "expo-modules-core";
+} from "expo";
 
 interface AriaScoreFileExporterModule {
   exportFile(
