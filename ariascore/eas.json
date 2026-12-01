@@ -60,6 +60,15 @@
       }
     },
 
+    "beta": {
+      "extends": "production",
+      "distribution": "store",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      }
+    },
+
     "production-apk": {
       "developmentClient": false,
       "distribution": "internal",
