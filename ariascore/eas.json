@@ -60,15 +60,6 @@
       }
     },
 
-    "beta": {
-      "extends": "production",
-      "distribution": "store",
-      "autoIncrement": true,
-      "android": {
-        "buildType": "app-bundle"
-      }
-    },
-
     "production-apk": {
       "developmentClient": false,
       "distribution": "internal",
@@ -80,6 +71,14 @@
         "APP_VARIANT": "production",
         "APP_VERSION": "2.0.0",
         "USE_DEV_CLIENT": "false"
+      }
+    }
+  },
+  "submit": {
+    "beta": {
+      "android": {
+        "track": "alpha",
+        "releaseStatus": "draft"
       }
     }
   }
