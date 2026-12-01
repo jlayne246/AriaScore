@@ -2,7 +2,11 @@ import { useAppTheme } from "../utils/theme/useAppTheme";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { runOnJS, useSharedValue } from 'react-native-reanimated';
+import {
+  runOnJS,
+  useSharedValue,
+  type SharedValue,
+} from "react-native-reanimated";
 import {
   ActivityIndicator,
   Alert,
@@ -198,6 +202,12 @@ const getBuffer = (mode: ReaderDisplayMode) => {
   };
 };
 
+type ScorePageLayout = {
+  width: number;
+  height: number;
+  zoomScale: SharedValue<number>;
+};
+
 type RenderedPageProps = {
   image?: PageImage;
   pageNumber: number;
@@ -219,88 +229,156 @@ type RenderedPageProps = {
   onEraseStrokes: (ids: string[]) => void;
 
   annotationSaving: boolean;
+
+  layout: ScorePageLayout;
 };
+
+
 
 const RenderedPage = React.memo(
   function RenderedPage({
     image,
     pageNumber,
+
     annotationMode,
     strokes,
+
     selectedId,
     pendingLink,
-    annotationTarget,
     linkDestinations,
+
     onSelectObject,
     onPlaceObject,
     onFollowLink,
+
     registerAnnotationPage,
     readerTaps,
+
     drawingSettings,
+
     onAddStroke,
     onEraseStrokes,
-    annotationSaving
+
+    annotationSaving,
+
+    layout,
   }: RenderedPageProps) {
-  const { colors } = useAppTheme();
-    const zoomScale = useSharedValue(1);
+    const { colors } = useAppTheme();
+
+    const {
+      width,
+      height,
+      zoomScale,
+    } = layout;
+
     const followLink = useCallback(
-      (link: LinkAnnotation) => onFollowLink(link, zoomScale.value),
+      (link: LinkAnnotation) => {
+        onFollowLink(
+          link,
+          zoomScale.value
+        );
+      },
+
       [onFollowLink, zoomScale]
     );
-    const [containerSize, setContainerSize] =
-      useState({ width: 0, height: 0 });
 
-    const registerPage = useCallback((node: View | null) => registerAnnotationPage(pageNumber, node), [pageNumber, registerAnnotationPage]);
-    const ink = useMemo(() => strokes.filter((item): item is StrokeAnnotation => !isAnnotationObject(item)), [strokes]);
-    const objects = useMemo(() => strokes.filter(isAnnotationObject), [strokes]);
+    const registerPage = useCallback(
+      (node: View | null) => {
+        registerAnnotationPage(
+          pageNumber,
+          node
+        );
+      },
+
+      [
+        pageNumber,
+        registerAnnotationPage,
+      ]
+    );
+
+    const ink = useMemo(
+      () =>
+        strokes.filter(
+          (
+            item
+          ): item is StrokeAnnotation =>
+            !isAnnotationObject(item)
+        ),
+
+      [strokes]
+    );
+
+    const objects = useMemo(
+      () => strokes.filter(isAnnotationObject),
+
+      [strokes]
+    );
+
     const pageRect = useMemo(() => {
-      if (!image) return null;
+      if (
+        !image ||
+        width <= 0 ||
+        height <= 0
+      ) {
+        return null;
+      }
 
       return getContainedPageRect(
-        containerSize.width,
-        containerSize.height,
+        width,
+        height,
+
         image.width,
         image.height
       );
-    }, [image, containerSize]);
+    }, [
+      image,
+      width,
+      height,
+    ]);
+
+    const ready =
+      !!image &&
+      !!pageRect &&
+      pageRect.width > 0 &&
+      pageRect.height > 0;
 
     return (
       <View
+        collapsable={false}
+
         style={{
-          flex: 1,
-          backgroundColor: image ? "white" : colors.readerBackground,
+          width,
+          height,
+
+          backgroundColor:
+            image
+              ? "white"
+              : colors.readerBackground,
+
           alignItems: "center",
           justifyContent: "center",
         }}
-        onLayout={(event) => {
-          const { width, height } =
-            event.nativeEvent.layout;
-
-          setContainerSize((previous) =>
-            previous.width === width &&
-            previous.height === height
-              ? previous
-              : { width, height }
-          );
-        }}
       >
-        {image && pageRect && pageRect.width > 0 && pageRect.height > 0 ? (
-          <ZoomablePage
-            viewportWidth={containerSize.width}
-            viewportHeight={containerSize.height}
-            pageWidth={pageRect.width}
-            pageHeight={pageRect.height}
-            maxScale={3}
-            resetKey={pageNumber}
-            focusTarget={annotationTarget}
-            zoomScale={zoomScale}
-            placingLinkDestination={!!pendingLink}
-            annotationMode={annotationMode}
-            palmRejectionEnabled={isDrawingTool(drawingSettings.tool) && drawingSettings.palmRejectionEnabled}
+        {ready && image && pageRect ? (
+          <View
+            collapsable={false}
+
+            style={{
+              position: "relative",
+
+              width: pageRect.width,
+              height: pageRect.height,
+
+              backgroundColor: "white",
+            }}
           >
             <ExpoImage
-              source={{ uri: image.uri }}
+              source={{
+                uri: image.uri,
+              }}
+
               contentFit="fill"
+
               style={{
                 width: "100%",
                 height: "100%",
@@ -309,49 +387,94 @@ const RenderedPage = React.memo(
 
             <View
               ref={registerPage}
+
               collapsable={false}
+
               pointerEvents={
-                annotationMode ? "auto" : "box-none"
+                annotationMode
+                  ? "auto"
+                  : "box-none"
               }
+
               style={{
                 position: "absolute",
+
                 top: 0,
                 left: 0,
                 right: 0,
                 bottom: 0,
+
                 zIndex: 10,
               }}
             >
               <AnnotationCanvas
                 pageIndex={pageNumber - 1}
+
                 width={pageRect.width}
                 height={pageRect.height}
+
                 strokes={ink}
                 objects={objects}
+
                 selectedId={selectedId}
+
                 readerTaps={readerTaps}
-                onSelectObject={onSelectObject}
-                onPlaceObject={onPlaceObject}
-                onFollowLink={annotationMode ? undefined : followLink}
+
+                onSelectObject={
+                  onSelectObject
+                }
+
+                onPlaceObject={
+                  onPlaceObject
+                }
+
+                onFollowLink={
+                  annotationMode
+                    ? undefined
+                    : followLink
+                }
+
                 pendingLink={pendingLink}
-                linkDestinations={annotationMode ? linkDestinations : undefined}
+
+                linkDestinations={
+                  annotationMode
+                    ? linkDestinations
+                    : undefined
+                }
+
                 settings={drawingSettings}
-                readOnly={!annotationMode || annotationSaving}
+
+                readOnly={
+                  !annotationMode ||
+                  annotationSaving
+                }
+
                 onAddStroke={onAddStroke}
-                onEraseStrokes={onEraseStrokes}
+
+                onEraseStrokes={
+                  onEraseStrokes
+                }
               />
             </View>
-          </ZoomablePage>
+          </View>
         ) : (
           <View
             style={{
               alignItems: "center",
               justifyContent: "center",
+
               gap: 8,
             }}
           >
-            <ActivityIndicator color={colors.accent} />
-            <Text style={{ color: colors.accent }}>
+            <ActivityIndicator
+              color={colors.accent}
+            />
+
+            <Text
+              style={{
+                color: colors.accent,
+              }}
+            >
               Rendering page {pageNumber}…
             </Text>
           </View>
@@ -360,6 +483,359 @@ const RenderedPage = React.memo(
     );
   }
 );
+
+
+
+interface RenderedSpreadProps {
+  left?: RenderedPageProps;
+  right?: RenderedPageProps;
+
+  resetKey: string | number;
+
+  annotationMode: boolean;
+
+  drawingSettings: DrawingSettings;
+
+  placingLinkDestination?: boolean;
+
+  singlePage?: boolean;
+}
+
+
+type ScoreViewportPage = Omit<
+  RenderedPageProps,
+  "layout"
+>;
+
+interface RenderedScoreViewportProps {
+  left?: ScoreViewportPage;
+
+  centre?: ScoreViewportPage;
+
+  right?: ScoreViewportPage;
+
+  resetKey: string | number;
+
+  annotationMode: boolean;
+
+  drawingSettings: DrawingSettings;
+
+  placingLinkDestination?: boolean;
+}
+
+const RenderedScoreViewport = React.memo(
+  function RenderedScoreViewport({
+    left,
+    centre,
+    right,
+
+    resetKey,
+
+    annotationMode,
+    drawingSettings,
+
+    placingLinkDestination,
+  }: RenderedScoreViewportProps) {
+    const { colors } = useAppTheme();
+
+    // VIEWPORT GEOMETRY
+
+    const [
+      containerSize,
+      setContainerSize,
+    ] = useState({
+      width: 0,
+      height: 0,
+    });
+
+    const viewportWidth =
+      containerSize.width;
+
+    const viewportHeight =
+      containerSize.height;
+
+    const singlePage =
+      centre !== undefined;
+
+    const slotWidth =
+      singlePage
+        ? viewportWidth
+        : viewportWidth / 2;
+
+    // SHARED ZOOM STATE
+
+    const zoomScale =
+      useSharedValue(1);
+
+    const pageLayout =
+      useMemo<ScorePageLayout>(
+        () => ({
+          width: slotWidth,
+          height: viewportHeight,
+
+          zoomScale,
+        }),
+
+        [
+          slotWidth,
+          viewportHeight,
+          zoomScale,
+        ]
+      );
+
+    // LINK DESTINATION FOCUS
+
+    const leftTarget =
+      left?.annotationTarget;
+
+    const centreTarget =
+      centre?.annotationTarget;
+
+    const rightTarget =
+      right?.annotationTarget;
+
+    const leftImage =
+      left?.image;
+
+    const centreImage =
+      centre?.image;
+
+    const rightImage =
+      right?.image;
+
+    const focusTarget = useMemo(() => {
+      if (
+        viewportWidth <= 0 ||
+        viewportHeight <= 0
+      ) {
+        return undefined;
+      }
+
+      let target:
+        | ScoreViewportPage["annotationTarget"];
+
+      let image:
+        | PageImage
+        | undefined;
+
+      let slotLeft = 0;
+
+      if (singlePage) {
+        target = centreTarget;
+        image = centreImage;
+      } else if (leftTarget) {
+        target = leftTarget;
+        image = leftImage;
+      } else {
+        target = rightTarget;
+        image = rightImage;
+
+        slotLeft = slotWidth;
+      }
+
+      if (!target || !image) {
+        return undefined;
+      }
+
+      const rect =
+        getContainedPageRect(
+          slotWidth,
+          viewportHeight,
+
+          image.width,
+          image.height
+        );
+
+      if (
+        !rect ||
+        rect.width <= 0 ||
+        rect.height <= 0
+      ) {
+        return undefined;
+      }
+
+      // Actual page position inside
+      // the full zoomable canvas.
+
+      const pageLeft =
+        slotLeft +
+        (slotWidth - rect.width) / 2;
+
+      const pageTop =
+        (viewportHeight -
+          rect.height) / 2;
+
+      const targetX =
+        target.point?.x ?? 0.5;
+
+      const targetY =
+        target.point?.y ?? 0.5;
+
+      return {
+        point: {
+          x:
+            (
+              pageLeft +
+              targetX * rect.width
+            ) / viewportWidth,
+
+          y:
+            (
+              pageTop +
+              targetY * rect.height
+            ) / viewportHeight,
+        },
+
+        scale: target.scale,
+      };
+    }, [
+      singlePage,
+
+      leftTarget,
+      centreTarget,
+      rightTarget,
+
+      leftImage,
+      centreImage,
+      rightImage,
+
+      slotWidth,
+      viewportWidth,
+      viewportHeight,
+    ]);
+
+    // PAGE SLOT RENDERING
+
+    const renderSlot = (
+      page?: ScoreViewportPage
+    ) => {
+      if (!page) {
+        return (
+          <View
+            collapsable={false}
+
+            style={{
+              width: slotWidth,
+              height: viewportHeight,
+
+              backgroundColor: "white",
+            }}
+          />
+        );
+      }
+
+      return (
+        <RenderedPage
+          {...page}
+
+          layout={pageLayout}
+        />
+      );
+    };
+
+    // SHARED VIEWPORT
+
+    return (
+      <View
+        collapsable={false}
+
+        style={{
+          flex: 1,
+
+          backgroundColor:
+            colors.readerBackground,
+        }}
+
+        onLayout={event => {
+          const {
+            width,
+            height,
+          } = event.nativeEvent.layout;
+
+          setContainerSize(previous =>
+            previous.width === width &&
+            previous.height === height
+              ? previous
+              : { width, height }
+          );
+        }}
+      >
+        {viewportWidth > 0 &&
+          viewportHeight > 0 && (
+            <ZoomablePage
+              viewportWidth={
+                viewportWidth
+              }
+
+              viewportHeight={
+                viewportHeight
+              }
+
+              pageWidth={
+                viewportWidth
+              }
+
+              pageHeight={
+                viewportHeight
+              }
+
+              maxScale={3}
+
+              resetKey={resetKey}
+
+              zoomScale={zoomScale}
+
+              focusTarget={focusTarget}
+
+              placingLinkDestination={
+                placingLinkDestination
+              }
+
+              annotationMode={
+                annotationMode
+              }
+
+              palmRejectionEnabled={
+                isDrawingTool(
+                  drawingSettings.tool
+                ) &&
+                drawingSettings.palmRejectionEnabled
+              }
+            >
+              <View
+                collapsable={false}
+
+                style={{
+                  flexDirection: "row",
+
+                  width: viewportWidth,
+                  height: viewportHeight,
+
+                  alignItems: "center",
+                  justifyContent: "center",
+
+                  backgroundColor:
+                    "white",
+                }}
+              >
+                {singlePage ? (
+                  renderSlot(centre)
+                ) : (
+                  <>
+                    {renderSlot(left)}
+
+                    {renderSlot(right)}
+                  </>
+                )}
+              </View>
+            </ZoomablePage>
+          )}
+      </View>
+    );
+  }
+);
+
+
 
   function InfoRow({
   label,
@@ -4222,165 +4698,155 @@ const handleDeleteBookmark = async (
                     );
                   }
 
-                  if (effectiveDisplayMode === "single") {
-                    const pageNumber =
-                      leftPage ?? rightPage;
-
-                    if (pageNumber === undefined) {
-                      return null;
-                    }
-
-                    return (
-                      <View
-                        key={`single-${pageNumber}`}
-                        style={{ flex: 1 }}
-                      >
-                        <RenderedPage
-                          image={pageImages[pageNumber]}
-                          pageNumber={pageNumber}
-                          annotationMode={
-                            annotationMode && annotationsReady
-                          }
-                          strokes={annotationsVisible ? getPageStrokes(pageNumber - 1) : EMPTY_PAGE_STROKES}
-                          drawingSettings={drawingSettings}
-                          selectedId={selectedAnnotationId}
-                          pendingLink={pendingLink}
-                          onSelectObject={setSelectedAnnotationId}
-                          onPlaceObject={placeAnnotationObject}
-                          onFollowLink={followAnnotationLink}
-                          registerAnnotationPage={registerAnnotationPage}
-                          readerTaps={readerTaps}
-                          annotationTarget={linkTarget?.pageIndex === pageNumber - 1 ? linkTarget : undefined}
-                          linkDestinations={linkDestinationsByPage.get(pageNumber - 1)}
-                          onAddStroke={handleAddStroke}
-                          onEraseStrokes={handleEraseStrokes}
-                          annotationSaving={annotationSaving}
-                        />
-                      </View>
-                    );
-                  }
+                  const isSinglePage =
+                    effectiveDisplayMode === "single";
 
                   const isCoverSpread =
+                    !isSinglePage &&
                     coverOffset &&
                     index === 0 &&
                     spread.pages.length === 1;
 
-                  if (
-                    isCoverSpread &&
-                    leftPage !== undefined
-                  ) {
-                    return (
-                      <View
-                        key="cover-spread"
-                        style={{
-                          flex: 1,
-                          flexDirection: "row",
-                          backgroundColor: "white",
-                        }}
-                      >
-                        <View
-                          style={{
-                            flex: 1,
-                            backgroundColor: "white",
-                          }}
-                        />
+                  // Build common page properties.
 
-                        <RenderedPage
-                          image={pageImages[leftPage]}
-                          pageNumber={leftPage}
-                          annotationMode={
-                            annotationMode && annotationsReady
-                          }
-                          strokes={annotationsVisible ? getPageStrokes(leftPage - 1) : EMPTY_PAGE_STROKES}
-                          drawingSettings={drawingSettings}
-                          selectedId={selectedAnnotationId}
-                          pendingLink={pendingLink}
-                          onSelectObject={setSelectedAnnotationId}
-                          onPlaceObject={placeAnnotationObject}
-                          onFollowLink={followAnnotationLink}
-                          registerAnnotationPage={registerAnnotationPage}
-                          readerTaps={readerTaps}
-                          annotationTarget={linkTarget?.pageIndex === leftPage - 1 ? linkTarget : undefined}
-                          linkDestinations={linkDestinationsByPage.get(leftPage - 1)}
-                          onAddStroke={handleAddStroke}
-                          onEraseStrokes={handleEraseStrokes}
-                          annotationSaving={annotationSaving}
-                        />
-                      </View>
-                    );
-                  }
+                  const buildPageProps = (
+                    pageNumber?: number
+                  ): ScoreViewportPage | undefined => {
+                    if (pageNumber === undefined) {
+                      return undefined;
+                    }
+
+                    return {
+                      image: pageImages[pageNumber],
+
+                      pageNumber,
+
+                      annotationMode:
+                        annotationMode &&
+                        annotationsReady,
+
+                      strokes:
+                        annotationsVisible
+                          ? getPageStrokes(pageNumber - 1)
+                          : EMPTY_PAGE_STROKES,
+
+                      drawingSettings,
+
+                      selectedId:
+                        selectedAnnotationId,
+
+                      pendingLink,
+
+                      onSelectObject:
+                        setSelectedAnnotationId,
+
+                      onPlaceObject:
+                        placeAnnotationObject,
+
+                      onFollowLink:
+                        followAnnotationLink,
+
+                      registerAnnotationPage,
+
+                      readerTaps,
+
+                      annotationTarget:
+                        linkTarget?.pageIndex ===
+                        pageNumber - 1
+                          ? linkTarget
+                          : undefined,
+
+                      linkDestinations:
+                        linkDestinationsByPage.get(
+                          pageNumber - 1
+                        ),
+
+                      onAddStroke:
+                        handleAddStroke,
+
+                      onEraseStrokes:
+                        handleEraseStrokes,
+
+                      annotationSaving,
+                    };
+                  };
+
+                  // Determine the physical page slots.
+
+                  const centrePage =
+                    isSinglePage
+                      ? leftPage ?? rightPage
+                      : undefined;
+
+                  const spreadLeftPage =
+                    isSinglePage || isCoverSpread
+                      ? undefined
+                      : leftPage;
+
+                  const spreadRightPage =
+                    isSinglePage
+                      ? undefined
+                      : isCoverSpread
+                        ? leftPage
+                        : rightPage;
+
+                  // Reset zoom when the displayed
+                  // page arrangement changes.
+
+                  const viewportKey =
+                    `${uri}:${effectiveDisplayMode}:${index}:` +
+                    `${spreadLeftPage ?? "blank"}:` +
+                    `${centrePage ?? "blank"}:` +
+                    `${spreadRightPage ?? "blank"}`;
+
                   return (
                     <View
                       key={`spread-${index}`}
+
+                      collapsable={false}
+
                       style={{
                         flex: 1,
-                        flexDirection: "row",
                         backgroundColor: "white",
                       }}
                     >
-                      {leftPage !== undefined ? (
-                        <RenderedPage
-                          image={pageImages[leftPage]}
-                          pageNumber={leftPage}
-                          annotationMode={
-                            annotationMode && annotationsReady
-                          }
-                          strokes={annotationsVisible ? getPageStrokes(leftPage - 1) : EMPTY_PAGE_STROKES}
-                          drawingSettings={drawingSettings}
-                          selectedId={selectedAnnotationId}
-                          pendingLink={pendingLink}
-                          onSelectObject={setSelectedAnnotationId}
-                          onPlaceObject={placeAnnotationObject}
-                          onFollowLink={followAnnotationLink}
-                          registerAnnotationPage={registerAnnotationPage}
-                          readerTaps={readerTaps}
-                          annotationTarget={linkTarget?.pageIndex === leftPage - 1 ? linkTarget : undefined}
-                          linkDestinations={linkDestinationsByPage.get(leftPage - 1)}
-                          onAddStroke={handleAddStroke}
-                          onEraseStrokes={handleEraseStrokes}
-                          annotationSaving={annotationSaving}
-                        />
-                      ) : (
-                        <View
-                          style={{
-                            flex: 1,
-                            backgroundColor: "white",
-                          }}
-                        />
-                      )}
+                      <RenderedScoreViewport
+                        left={
+                          buildPageProps(
+                            spreadLeftPage
+                          )
+                        }
 
-                      {rightPage !== undefined ? (
-                        <RenderedPage
-                          image={pageImages[rightPage]}
-                          pageNumber={rightPage}
-                          annotationMode={
-                            annotationMode && annotationsReady
-                          }
-                          strokes={annotationsVisible ? getPageStrokes(rightPage - 1) : EMPTY_PAGE_STROKES}
-                          drawingSettings={drawingSettings}
-                          selectedId={selectedAnnotationId}
-                          pendingLink={pendingLink}
-                          onSelectObject={setSelectedAnnotationId}
-                          onPlaceObject={placeAnnotationObject}
-                          onFollowLink={followAnnotationLink}
-                          registerAnnotationPage={registerAnnotationPage}
-                          readerTaps={readerTaps}
-                          annotationTarget={linkTarget?.pageIndex === rightPage - 1 ? linkTarget : undefined}
-                          linkDestinations={linkDestinationsByPage.get(rightPage - 1)}
-                          onAddStroke={handleAddStroke}
-                          onEraseStrokes={handleEraseStrokes}
-                          annotationSaving={annotationSaving}
-                        />
-                      ) : (
-                        <View
-                          style={{
-                            flex: 1,
-                            backgroundColor: "white",
-                          }}
-                        />
-                      )}
+                        centre={
+                          buildPageProps(
+                            centrePage
+                          )
+                        }
+
+                        right={
+                          buildPageProps(
+                            spreadRightPage
+                          )
+                        }
+
+                        resetKey={viewportKey}
+
+                        annotationMode={
+                          annotationMode &&
+                          annotationsReady
+                        }
+
+                        drawingSettings={
+                          drawingSettings
+                        }
+
+                        placingLinkDestination={
+                          !!pendingLink
+                        }
+                      />
                     </View>
                   );
+
                 }
               )}
             </PagerView>
