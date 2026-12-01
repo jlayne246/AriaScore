@@ -547,7 +547,7 @@ export default function AnnotationChromeToggle({
           }
 
           style={
-            StyleSheet.absoluteFillObject
+            StyleSheet.absoluteFill
           }
         />
       )}
@@ -737,7 +737,7 @@ export default function AnnotationChromeToggle({
 
 const styles = StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
 
     zIndex: 1500,
   },

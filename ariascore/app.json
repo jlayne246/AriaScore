@@ -7,15 +7,6 @@
     "orientation": "default",
     "icon": "./assets/adaptive-icon.png",
     "userInterfaceStyle": "automatic",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0099FF",
-      "imageWidth": 449
-    },
-    "androidNavigationBar": {
-      "enforceContrast": false
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.jlayne246.ariascore",

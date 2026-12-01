@@ -78,12 +78,6 @@ export default ({ config }) => {
     icon: "./assets/adaptive-icon.png",
     userInterfaceStyle: "automatic",
 
-    splash: {
-      image: "./assets/splash-icon.png",
-      resizeMode: "contain",
-      backgroundColor: "#0099FF",
-    },
-
     ios: {
       ...config.ios,
       supportsTablet: true,
@@ -162,7 +156,7 @@ export default ({ config }) => {
           },
 
           ios: {
-            deploymentTarget: "15.5",
+            deploymentTarget: "16.4",
           },
         },
       ],
@@ -180,6 +174,22 @@ export default ({ config }) => {
       "expo-image",
       "expo-sharing",
       "expo-sqlite",
+      [
+        "expo-splash-screen",
+        {
+          image: "./assets/splash-icon.png",
+          resizeMode: "contain",
+          backgroundColor: "#0099FF",
+        },
+      ],
+      [
+        "expo-navigation-bar",
+        {
+          enforceContrast: false,
+          style: "auto",
+          hidden: false,
+        },
+      ],
     ],
   };
 };
