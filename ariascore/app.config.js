@@ -173,6 +173,7 @@ export default ({ config }) => {
       ],
       "expo-image",
       "expo-sharing",
+      "expo-status-bar",
       "expo-sqlite",
       [
         "expo-splash-screen",
