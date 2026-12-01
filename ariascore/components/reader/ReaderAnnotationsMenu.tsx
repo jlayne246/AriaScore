@@ -5,8 +5,11 @@ import React, {
   useState,
 } from "react";
 
+import { Ionicons } from "@expo/vector-icons";
+
 import {
   BackHandler,
+  Keyboard,
   ScrollView,
   StyleSheet,
   Text,
@@ -81,6 +84,21 @@ import LinkManagementMenu
 import type {
   SymbolDragPreview,
 } from "./annotations/SymbolPalette";
+
+import {
+  normalizeLinkMarker,
+  isValidLinkMarker,
+} from "../../src/services/annotations/linkMarkers";
+
+import {
+  useSharedValue,
+} from "react-native-reanimated";
+
+import MusicalGlyph
+  from "../../src/services/annotations/MusicalGlyph";
+
+import SymbolDragOverlay
+  from "./annotations/SymbolDragOverlay";
 
 const { Popover } = renderers;
 
@@ -242,6 +260,14 @@ export default function ReaderAnnotationsMenu({
     SymbolDragPreview | undefined
   >();
 
+  const dragX = useSharedValue(0);
+  const dragY = useSharedValue(0);
+
+  const dragPreviewRef =
+    useRef<SymbolDragPreview | undefined>(
+      undefined
+    );
+
   // Derived state
 
   const editingSelected =
@@ -331,9 +357,12 @@ export default function ReaderAnnotationsMenu({
               glyph: object.glyph,
             }
           : {
-              linkAppearance:
-                object.appearance,
-            }
+            linkAppearance: object.appearance,
+
+            linkMarker: normalizeLinkMarker(
+              object.marker
+            ),
+          }
     ),
   });
 
@@ -342,16 +371,20 @@ export default function ReaderAnnotationsMenu({
   ): boolean => {
     if (next.tool === "symbol") {
       return (
-        fontReady &&
         !!next.glyph &&
-        symbolsById.has(
-          next.glyph
-        )
+        symbolsById.has(next.glyph)
       );
     }
 
     if (next.tool === "text") {
       return !!next.text?.trim();
+    }
+
+    if (next.tool === "link") {
+      return (
+        next.linkAppearance === "hotspot" ||
+        isValidLinkMarker(next.linkMarker)
+      );
     }
 
     return true;
@@ -360,7 +393,7 @@ export default function ReaderAnnotationsMenu({
   // Menu lifecycle
 
   const resetPanel = () => {
-    setDraggedSymbol(undefined);
+    handleSymbolPreviewChange(undefined);;
     setCategory(undefined);
     setManagingLinks(false);
 
@@ -467,6 +500,10 @@ export default function ReaderAnnotationsMenu({
       ].slice(0, 6));
     }
 
+    if (next.tool === "text" || next.tool === "link") {
+      Keyboard.dismiss();
+    }
+
     closeAndRun(() => {
       if (editingSelected) {
         onUpdateSelected?.(next);
@@ -485,7 +522,7 @@ export default function ReaderAnnotationsMenu({
 
     setManagingLinks(false);
 
-    setDraggedSymbol(undefined);
+    handleSymbolPreviewChange(undefined);;
 
     setDraft(
       settingsFor(tool)
@@ -515,7 +552,7 @@ export default function ReaderAnnotationsMenu({
   // Submenu navigation
 
   const handleBack = () => {
-    setDraggedSymbol(undefined);
+    handleSymbolPreviewChange(undefined);;
 
     if (managingLinks) {
       setManagingLinks(false);
@@ -592,6 +629,33 @@ export default function ReaderAnnotationsMenu({
         "[Annotations] Symbol placement failed:",
         error
       );
+    }
+  };
+
+  const handleSymbolPreviewChange = (
+    preview: SymbolDragPreview | undefined
+  ) => {
+    if (!preview) {
+      dragPreviewRef.current = undefined;
+      setDraggedSymbol(undefined);
+      return;
+    }
+
+    dragX.value = preview.x;
+    dragY.value = preview.y;
+
+    const previous =
+      dragPreviewRef.current;
+
+    if (
+      !previous ||
+      previous.glyph !== preview.glyph ||
+      previous.size !== preview.size ||
+      previous.color !== preview.color
+    ) {
+      dragPreviewRef.current = preview;
+
+      setDraggedSymbol(preview);
     }
   };
 
@@ -701,7 +765,7 @@ export default function ReaderAnnotationsMenu({
             }
 
             onPreviewChange={
-              setDraggedSymbol
+              handleSymbolPreviewChange
             }
 
             onDrop={
@@ -735,6 +799,14 @@ export default function ReaderAnnotationsMenu({
                     setManagingLinks(
                       true
                     )
+                : undefined
+            }
+
+            fontReady={fontReady}
+
+            targetPageIndex={
+              selected?.type === "link"
+                ? selected.targetPageIndex
                 : undefined
             }
           />
@@ -789,156 +861,146 @@ export default function ReaderAnnotationsMenu({
   ].join(":");
 
   return (
-    <Menu
-      ref={menuRef}
+    <>
+      <Menu
+        ref={menuRef}
 
-      renderer={Popover}
+        renderer={Popover}
 
-      rendererProps={{
-        placement: "bottom",
+        rendererProps={{
+          placement: "bottom",
 
-        anchorStyle: {
-          backgroundColor:
-            colors.elevated,
-        },
-      }}
-
-      onOpen={handleOpen}
-
-      onClose={handleClose}
-    >
-      <MenuTrigger
-        disabled={disabled}
-
-        customStyles={{
-          triggerTouchable: {
-            accessibilityRole:
-              "button",
-
-            accessibilityLabel:
-              triggerLabel,
-          },
-
-          triggerWrapper: [
-            disabled &&
-              styles.disabledTrigger,
-          ],
-        }}
-      >
-        <AnnotationToolTrigger
-          settings={settings}
-
-          editing={editing}
-
-          editingSelected={
-            editingSelected
-          }
-        />
-      </MenuTrigger>
-
-      <MenuOptions
-        customStyles={{
-          optionsContainer: {
-            width: menuWidth,
-
-            maxHeight:
-              menuMaxHeight,
-
+          anchorStyle: {
             backgroundColor:
               colors.elevated,
-
-            borderRadius: 14,
-
-            elevation: 10,
           },
         }}
+
+        onOpen={handleOpen}
+
+        onClose={handleClose}
       >
-        <View
-          ref={panelRef}
+        <MenuTrigger
+          disabled={disabled}
 
-          collapsable={false}
+          customStyles={{
+            triggerTouchable: {
+              accessibilityRole:
+                "button",
 
-          style={styles.panel}
-        >
-          <AnnotationMenuHeader
-            title={panelTitle}
+              accessibilityLabel:
+                triggerLabel,
+            },
 
-            icon={
-              configuredTool?.icon ??
-              "pencil-outline"
-            }
-
-            backLabel={backLabel}
-
-            onBack={
-              canGoBack
-                ? handleBack
-                : undefined
-            }
-          />
-
-          <ScrollView
-            key={contentKey}
-
-            keyboardShouldPersistTaps="handled"
-
-            showsVerticalScrollIndicator
-
-            style={styles.scroll}
-          >
-            {renderContent()}
-          </ScrollView>
-
-          {!!draggedSymbol && (
-            <View
-              pointerEvents="none"
-
-              style={[
-                styles.dragPreview,
-
-                {
-                  left:
-                    draggedSymbol.x -
-                    24,
-
-                  top:
-                    draggedSymbol.y -
-                    24,
+            triggerWrapper: editing
+              ? [disabled && styles.disabledTrigger]
+              : {
+                  ...styles.readerTrigger,
+                  opacity: disabled ? 0.35 : 1,
                 },
-              ]}
-            >
-              <Text
-                style={{
-                  color:
-                    draggedSymbol.color,
-
-                  fontFamily:
-                    "Bravura",
-
-                  fontSize:
-                    draggedSymbol.size,
-
-                  includeFontPadding:
-                    false,
-                }}
-              >
-                {draggedSymbol.character}
-              </Text>
-            </View>
+          }}
+        >
+          {editing ? (
+            <AnnotationToolTrigger
+              settings={settings}
+              editing={editing}
+              editingSelected={editingSelected}
+            />
+          ) : (
+            <Ionicons
+              name="create-outline"
+              size={24}
+              color={colors.accent}
+              accessibilityLabel={triggerLabel}
+            />
           )}
-        </View>
-      </MenuOptions>
-    </Menu>
+        </MenuTrigger>
+
+        <MenuOptions
+          customStyles={{
+            optionsContainer: {
+              width: menuWidth,
+
+              maxHeight:
+                menuMaxHeight,
+
+              backgroundColor:
+                colors.elevated,
+
+              borderRadius: 14,
+
+              elevation: 10,
+
+              overflow: "hidden",
+            },
+          }}
+        >
+          <View
+            ref={panelRef}
+
+            collapsable={false}
+
+            style={styles.panel}
+          >
+            <AnnotationMenuHeader
+              title={panelTitle}
+
+              icon={
+                configuredTool?.icon ??
+                "pencil-outline"
+              }
+
+              backLabel={backLabel}
+
+              onBack={
+                canGoBack
+                  ? handleBack
+                  : undefined
+              }
+            />
+
+            <ScrollView
+              key={contentKey}
+
+              keyboardShouldPersistTaps="handled"
+
+              showsVerticalScrollIndicator
+
+              style={styles.scroll}
+            >
+              {renderContent()}
+            </ScrollView>
+          </View>
+        </MenuOptions>
+      </Menu>
+
+      <SymbolDragOverlay
+        preview={draggedSymbol}
+        x={dragX}
+        y={dragY}
+      />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   panel: {
     flexShrink: 1,
+    maxHeight: "100%",
+    overflow: "hidden",
   },
 
   scroll: {
     flexShrink: 1,
+    minHeight: 0,
+  },
+
+  readerTrigger: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
   },
 
   disabledTrigger: {
@@ -948,10 +1010,13 @@ const styles = StyleSheet.create({
   dragPreview: {
     position: "absolute",
 
-    width: 48,
-    height: 48,
+    left: -40,
+    top: -40,
 
-    zIndex: 10,
+    width: 80,
+    height: 80,
+
+    zIndex: 100,
 
     alignItems: "center",
     justifyContent: "center",

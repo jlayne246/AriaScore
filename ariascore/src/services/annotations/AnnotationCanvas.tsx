@@ -12,6 +12,7 @@ import {
 } from "react-native-gesture-handler";
 
 import {
+  isDrawingTool,
   AnnotationObject,
   AnnotationPoint,
   LinkAnnotation,
@@ -35,6 +36,7 @@ interface Props {
   selectedId?: string;
   readerTaps?: ReaderTapRef[];
   pendingLink?: LinkAnnotation;
+  linkDestinations?: LinkAnnotation[];
   onSelectObject?: (id?: string) => void;
   onPlaceObject?: (pageIndex: number, point: AnnotationPoint, existing?: AnnotationObject, size?: number) => void;
   onFollowLink?: (link: LinkAnnotation) => void;
@@ -44,6 +46,35 @@ interface Props {
 
   onAddStroke: (stroke: StrokeAnnotation) => void;
   onEraseStrokes: (ids: string[]) => void;
+}
+
+function DestinationCrosshair({ point, width, height, active = false }: {
+  point: AnnotationPoint;
+  width: number;
+  height: number;
+  active?: boolean;
+}) {
+  const color = active ? "#005FCC" : "#46556B";
+  return (
+    <View
+      style={{
+        position: "absolute",
+        left: point.x * width - 12,
+        top: point.y * height - 12,
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        borderWidth: 2,
+        borderColor: color,
+        backgroundColor: "rgba(255, 255, 255, 0.8)",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <View style={{ position: "absolute", width: 16, height: 2, backgroundColor: color }} />
+      <View style={{ position: "absolute", width: 2, height: 16, backgroundColor: color }} />
+    </View>
+  );
 }
 
 const clamp = (value: number) =>
@@ -216,6 +247,7 @@ export function AnnotationCanvas({
   selectedId,
   readerTaps,
   pendingLink,
+  linkDestinations,
   onSelectObject,
   onPlaceObject,
   onFollowLink,
@@ -246,6 +278,7 @@ export function AnnotationCanvas({
 
   const objectGesture = useRef<{ start: AnnotationPoint; existing?: AnnotationObject; resize?: boolean } | null>(null);
   const [objectPreview, setObjectPreview] = useState<AnnotationObject | null>(null);
+  const multiTouch = useRef(false);
   const zoomPinch = useZoomPinchGesture();
   const zoomSinglePan = useZoomSinglePanGesture();
 
@@ -263,6 +296,8 @@ export function AnnotationCanvas({
   const acceptsInput = (pointer: PointerType) => {
     const stylus = pointer === PointerType.STYLUS;
     const touch = pointer === PointerType.TOUCH;
+
+    if (!isDrawingTool(settings.tool)) return stylus || touch;
 
     if (settings.inputMode === "stylus") {
       return stylus;
@@ -433,8 +468,11 @@ export function AnnotationCanvas({
     if (gesture && commit && acceptedRef.current) {
       const existing = gesture.existing;
       if (!existing) {
-        onSelectObject?.();
-        onPlaceObject?.(pageIndex, point);
+        if (selectedId) {
+          onSelectObject?.();
+        } else {
+          onPlaceObject?.(pageIndex, point);
+        }
       } else {
         onSelectObject?.(existing.id);
         if (Math.hypot((point.x - gesture.start.x) * width, (point.y - gesture.start.y) * height) >= 3) {
@@ -479,6 +517,9 @@ export function AnnotationCanvas({
     .minDistance(0)
     .maxPointers(1)
     .runOnJS(true)
+    .onTouchesDown((event) => {
+      multiTouch.current = event.numberOfTouches > 1;
+    })
     .onBegin((event) => {
       if (event.numberOfPointers !== 1) return;
 
@@ -499,7 +540,10 @@ export function AnnotationCanvas({
       );
     })
     .onFinalize((event, success) => {
-      finish(success, toPoint(event.x, event.y));
+      const placingSource = settings.tool === "link" && !objectGesture.current?.existing;
+      const linkGestureValid = !multiTouch.current &&
+        (!placingSource || Math.hypot(event.translationX, event.translationY) < 5);
+      finish(success && (settings.tool !== "link" || linkGestureValid), toPoint(event.x, event.y));
     });
 
   if (zoomPinch) {
@@ -509,6 +553,21 @@ export function AnnotationCanvas({
   if (zoomSinglePan) {
     pan.simultaneousWithExternalGesture(zoomSinglePan);
   }
+
+  const destinationTap = Gesture.Tap()
+    .maxDistance(4)
+    .runOnJS(true)
+    .onTouchesDown((event) => {
+      multiTouch.current = event.numberOfTouches > 1;
+    })
+    .onEnd((event, success) => {
+      if (success && !multiTouch.current && acceptsInput(event.pointerType)) {
+        onPlaceObject?.(pageIndex, toPoint(event.x, event.y));
+      }
+    });
+
+  if (zoomPinch) destinationTap.simultaneousWithExternalGesture(zoomPinch);
+  if (zoomSinglePan) destinationTap.simultaneousWithExternalGesture(zoomSinglePan);
 
   const remainingStrokes = strokes.filter(
     (stroke) => !pendingErasedIds.has(stroke.id)
@@ -547,6 +606,14 @@ export function AnnotationCanvas({
             />
         ))}
         </Canvas>
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
+           {linkDestinations?.map((link) => link.targetPosition && (
+             <DestinationCrosshair key={link.id} point={link.targetPosition} width={width} height={height} />
+           ))}
+           {pendingLink?.targetPageIndex === pageIndex && pendingLink.targetPosition && (
+             <DestinationCrosshair point={pendingLink.targetPosition} width={width} height={height} active />
+           )}
+         </View>
         <AnnotationObjectLayer objects={[...objects.filter((object) => !pendingErasedIds.has(object.id))
           .map((object) => object.id === objectPreview?.id ? objectPreview : object),
           ...(pendingLink?.pageIndex === pageIndex ? [pendingLink] : [])]}
@@ -559,7 +626,7 @@ export function AnnotationCanvas({
     }
 
     return (
-    <GestureDetector gesture={pan}>
+    <GestureDetector gesture={pendingLink ? destinationTap : pan}>
         {canvasContent}
     </GestureDetector>
     );

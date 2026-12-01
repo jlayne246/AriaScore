@@ -39,6 +39,9 @@ import AnnotationColourSelector
 import AnnotationActionButton
   from "./AnnotationActionButton";
 
+import MusicalGlyph
+  from "../../../src/services/annotations/MusicalGlyph";
+
 interface Props {
   settings: DrawingSettings;
 
@@ -287,26 +290,12 @@ export default function SymbolSettingsMenu({
       {selectedSymbol ? (
         <View style={styles.selectionRow}>
           <View style={styles.preview}>
-            <Text
-              style={{
-                fontFamily: "Bravura",
-
-                fontSize: Math.min(
-                  48,
-                  settings.width
-                ),
-
-                color: settings.color,
-
-                opacity:
-                  settings.opacity,
-
-                includeFontPadding:
-                  false,
-              }}
-            >
-              {selectedSymbol.character}
-            </Text>
+            <MusicalGlyph
+              glyph={selectedSymbol.id}
+              size={Math.min(48, settings.width)}
+              color={settings.color}
+              opacity={settings.opacity}
+            />
           </View>
 
           <View style={styles.details}>
@@ -431,7 +420,7 @@ export default function SymbolSettingsMenu({
         label={
           editingSelected
             ? "Apply Changes"
-            : "Use Tool"
+            : "Add Symbol"
         }
 
         disabled={

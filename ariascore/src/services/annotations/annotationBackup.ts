@@ -1,5 +1,9 @@
 import type { Annotation } from "./types";
 
+import {
+  MAX_LINK_LABEL_LENGTH,
+} from "./linkMarkers";
+
 export interface AnnotationRecord {
   musicId: number;
   updatedAt: number;
@@ -25,6 +29,61 @@ function isPoint(value: unknown): boolean {
     (value.pressure === undefined || isFiniteNumber(value.pressure));
 }
 
+function isLinkMarker(
+  value: unknown
+): boolean {
+  if (!isObject(value)) {
+    return false;
+  }
+
+  if (
+    value.style !== "filled" &&
+    value.style !== "outlined" &&
+    value.style !== "plain"
+  ) {
+    return false;
+  }
+
+  switch (value.type) {
+    case "arrow":
+      return true;
+
+    case "page":
+      return (
+        typeof value.showPrefix ===
+          "boolean" &&
+        (
+          value.labelOverride ===
+            undefined ||
+          (
+            typeof value.labelOverride ===
+              "string" &&
+            value.labelOverride.length <=
+              MAX_LINK_LABEL_LENGTH
+          )
+        )
+      );
+
+    case "text":
+      return (
+        typeof value.text === "string" &&
+        value.text.trim().length > 0 &&
+        value.text.length <=
+          MAX_LINK_LABEL_LENGTH
+      );
+
+    case "symbol":
+      return (
+        typeof value.glyph === "string" &&
+        /^[a-z0-9]+$/i.test(value.glyph) &&
+        value.glyph.length <= 100
+      );
+
+    default:
+      return false;
+  }
+}
+
 function isAnnotation(value: unknown, allowObjects: boolean): value is Annotation {
   if (!(isObject(value) &&
     typeof value.id === "string" && value.id.length > 0 &&
@@ -42,9 +101,28 @@ function isAnnotation(value: unknown, allowObjects: boolean): value is Annotatio
     return typeof value.text === "string" && value.text.trim().length > 0 && value.text.length <= 500 &&
       (value.font === "system" || value.font === "serif" || value.font === "monospace");
   }
-  return value.type === "link" && isNonnegativeInteger(value.targetPageIndex) &&
-    (value.appearance === "marker" || value.appearance === "hotspot") &&
-    (value.targetPosition === undefined || isPoint(value.targetPosition));
+  return (
+    value.type === "link" &&
+
+    isNonnegativeInteger(
+      value.targetPageIndex
+    ) &&
+
+    (
+      value.appearance === "marker" ||
+      value.appearance === "hotspot"
+    ) &&
+
+    (
+      value.targetPosition === undefined ||
+      isPoint(value.targetPosition)
+    ) &&
+
+    (
+      value.marker === undefined ||
+      isLinkMarker(value.marker)
+    )
+  );
 }
 
 export function validateAnnotationRecords(value: unknown, allowObjects = true): AnnotationRecord[] {

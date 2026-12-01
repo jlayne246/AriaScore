@@ -2,7 +2,7 @@ import { useAppTheme } from "../utils/theme/useAppTheme";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { runOnJS } from 'react-native-reanimated';
+import { runOnJS, useSharedValue } from 'react-native-reanimated';
 import {
   ActivityIndicator,
   Alert,
@@ -86,7 +86,7 @@ import { AnnotationToolbar }
 import { getContainedPageRect } from '../src/services/annotations/pageGeometry';
 import type { ReaderTapRef } from "../src/services/annotations/AnnotationObjectLayer";
 import { annotationColorSwatches, defaultAnnotationPreferences, loadAnnotationPreferences, saveAnnotationPreferences } from "../src/services/annotations/annotationPreferences";
-import { isAnnotationObject, type Annotation, type AnnotationObject, type AnnotationPoint, type DrawingSettings, type LinkAnnotation, type StrokeAnnotation } from '../src/services/annotations/types';
+import { isAnnotationObject, isDrawingTool, type Annotation, type AnnotationObject, type AnnotationPoint, type DrawingSettings, type LinkAnnotation, type StrokeAnnotation } from '../src/services/annotations/types';
 import {
   loadAnnotations,
   saveAnnotations,
@@ -123,6 +123,10 @@ import ReaderPerformanceMenu from "./reader/ReaderPerformanceMenu";
 import type {
   ReaderSessionOverrides,
 } from "../types";
+
+import {
+  normalizeLinkMarker,
+} from "../src/services/annotations/linkMarkers";
 
 type ScoreNavigationCallback =
     () => Promise<void> | void;
@@ -199,10 +203,11 @@ type RenderedPageProps = {
   strokes: Annotation[];
   selectedId?: string;
   pendingLink?: LinkAnnotation;
-  annotationTarget?: { point: AnnotationPoint; request: number };
+  annotationTarget?: { point?: AnnotationPoint; scale: number };
+  linkDestinations?: LinkAnnotation[];
   onSelectObject: (id?: string) => void;
   onPlaceObject: (pageIndex: number, point: AnnotationPoint, existing?: AnnotationObject, size?: number) => void;
-  onFollowLink: (link: LinkAnnotation) => void;
+  onFollowLink: (link: LinkAnnotation, scale: number) => void;
   readerTaps: ReaderTapRef[];
   registerAnnotationPage: (page: number, node: View | null) => void;
   drawingSettings: DrawingSettings;
@@ -222,6 +227,7 @@ const RenderedPage = React.memo(
     selectedId,
     pendingLink,
     annotationTarget,
+    linkDestinations,
     onSelectObject,
     onPlaceObject,
     onFollowLink,
@@ -233,6 +239,11 @@ const RenderedPage = React.memo(
     annotationSaving
   }: RenderedPageProps) {
   const { colors } = useAppTheme();
+    const zoomScale = useSharedValue(1);
+    const followLink = useCallback(
+      (link: LinkAnnotation) => onFollowLink(link, zoomScale.value),
+      [onFollowLink, zoomScale]
+    );
     const [containerSize, setContainerSize] =
       useState({ width: 0, height: 0 });
 
@@ -279,8 +290,10 @@ const RenderedPage = React.memo(
             maxScale={3}
             resetKey={pageNumber}
             focusTarget={annotationTarget}
+            zoomScale={zoomScale}
+            placingLinkDestination={!!pendingLink}
             annotationMode={annotationMode}
-            palmRejectionEnabled={drawingSettings.palmRejectionEnabled}
+            palmRejectionEnabled={isDrawingTool(drawingSettings.tool) && drawingSettings.palmRejectionEnabled}
           >
             <ExpoImage
               source={{ uri: image.uri }}
@@ -316,8 +329,9 @@ const RenderedPage = React.memo(
                 readerTaps={readerTaps}
                 onSelectObject={onSelectObject}
                 onPlaceObject={onPlaceObject}
-                onFollowLink={annotationMode ? undefined : onFollowLink}
+                onFollowLink={annotationMode ? undefined : followLink}
                 pendingLink={pendingLink}
+                linkDestinations={annotationMode ? linkDestinations : undefined}
                 settings={drawingSettings}
                 readOnly={!annotationMode || annotationSaving}
                 onAddStroke={onAddStroke}
@@ -509,7 +523,17 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   }, []);
   const [selectedAnnotationId, setSelectedAnnotationId] = useState<string>();
   const [pendingLink, setPendingLink] = useState<LinkAnnotation>();
-  const [linkTarget, setLinkTarget] = useState<{ pageIndex: number; point: AnnotationPoint; request: number }>();
+  const [linkTarget, setLinkTarget] = useState<{ pageIndex: number; point?: AnnotationPoint; scale: number }>();
+  const linkDestinationsByPage = useMemo(() => {
+    const destinations = new Map<number, LinkAnnotation[]>();
+    for (const annotation of annotations) {
+      if (annotation.type !== "link" || !annotation.targetPosition) continue;
+      const links = destinations.get(annotation.targetPageIndex);
+      if (links) links.push(annotation);
+      else destinations.set(annotation.targetPageIndex, [annotation]);
+    }
+    return destinations;
+  }, [annotations]);
   const [annotationText, setAnnotationText] = useState("");
   const selectedAnnotation = annotations.find((item): item is AnnotationObject => item.id === selectedAnnotationId && isAnnotationObject(item));
   const [annotationsVisible, setAnnotationsVisible] = useState(true);
@@ -2023,11 +2047,22 @@ const handleReaderMenuClose = () => {
     [commitAnnotations]
   );
 
-  const commitObject = useCallback((object: AnnotationObject, replace = false) => {
-    commitAnnotations((current) => replace
-      ? current.map((item) => item.id === object.id ? object : item)
-      : [...current, object]);
-  }, [commitAnnotations]);
+  const commitObject = useCallback(
+    (object: AnnotationObject, replace = false) => {
+      commitAnnotations((current) =>
+        replace
+          ? current.map((item) =>
+              item.id === object.id ? object : item
+            )
+          : [...current, object]
+      );
+
+      if (!replace) {
+        setSelectedAnnotationId(object.id);
+      }
+    },
+    [commitAnnotations]
+  );
 
   const finishLink = useCallback((pageIndex: number, point?: AnnotationPoint) => {
     if (!pendingLink || annotationSavingRef.current) return;
@@ -2058,10 +2093,28 @@ const handleReaderMenuClose = () => {
     } else if (settings.tool === "text" && settings.text?.trim()) {
       commitObject({ ...base, type: "text", text: settings.text.trim(), font: settings.font ?? "system" });
     } else if (settings.tool === "link") {
-      if (pendingLink) finishLink(pageIndex, position);
-      else setPendingLink({ ...base, type: "link", appearance: settings.linkAppearance ?? "marker", targetPageIndex: pageIndex });
+      setPendingLink((link) =>
+        link
+          ? {
+              ...link,
+              targetPageIndex: pageIndex,
+              targetPosition: position,
+            }
+          : {
+              ...base,
+              type: "link",
+
+              appearance:
+                settings.linkAppearance ?? "marker",
+
+              marker:
+                normalizeLinkMarker(settings.linkMarker),
+
+              targetPageIndex: pageIndex,
+            }
+      );
     }
-  }, [annotationMode, commitObject, drawingSettings, finishLink, pendingLink]);
+  }, [annotationMode, commitObject, drawingSettings]);
 
   const updateSelectedAnnotation = (settings: DrawingSettings) => {
     if (!selectedAnnotation) return;
@@ -2075,7 +2128,23 @@ const handleReaderMenuClose = () => {
     } else if (selectedAnnotation.type === "text") {
       commitObject({ ...base, type: "text", text: settings.text?.trim() || selectedAnnotation.text, font: settings.font ?? selectedAnnotation.font }, true);
     } else {
-      commitObject({ ...selectedAnnotation, ...base, type: "link", appearance: settings.linkAppearance ?? selectedAnnotation.appearance }, true);
+      commitObject(
+        {
+          ...selectedAnnotation,
+          ...base,
+          type: "link",
+
+          appearance:
+            settings.linkAppearance ??
+            selectedAnnotation.appearance,
+
+          marker: normalizeLinkMarker(
+            settings.linkMarker ??
+            selectedAnnotation.marker
+          ),
+        },
+        true
+      );
     }
   };
 
@@ -2802,6 +2871,7 @@ const handleReaderMenuClose = () => {
       page: number,
       options?: {
         showChrome?: boolean;
+        animated?: boolean;
       },
     ) => {
       setLinkTarget(undefined);
@@ -2824,7 +2894,7 @@ const handleReaderMenuClose = () => {
       pendingAnchorPageRef.current = safePage;
       setCurrentPage(safePage);
 
-      if (effectiveSettings.pageAnimation) {
+      if (options?.animated ?? effectiveSettings.pageAnimation) {
         pagerRef.current?.setPage(nextIndex);
       } else {
         pagerRef.current?.setPageWithoutAnimation(nextIndex);
@@ -2975,11 +3045,11 @@ const handleReaderMenuClose = () => {
     void runPageTurn(goToNextPage);
   }, [runPageTurn, goToNextPage]);
 
-  const followAnnotationLink = useCallback((link: LinkAnnotation) => {
+  const followAnnotationLink = useCallback((link: LinkAnnotation, scale: number) => {
     const targetPage = link.targetPageIndex + 1;
     if (annotationMode || targetPage < minimumPage || targetPage > maximumPage || targetPage > totalPages) return;
-    goToPage(targetPage, { showChrome: false });
-    if (link.targetPosition) setLinkTarget({ pageIndex: link.targetPageIndex, point: link.targetPosition, request: Date.now() });
+    goToPage(targetPage, { showChrome: false, animated: false });
+    setLinkTarget({ pageIndex: link.targetPageIndex, point: link.targetPosition, scale });
   }, [annotationMode, minimumPage, maximumPage, totalPages, goToPage]);
 
   const turnPreviousPage = useCallback(() => {
@@ -3981,6 +4051,24 @@ const handleDeleteBookmark = async (
                   page={currentPage}
                   totalPages={totalPages}
                 />
+                {pendingLink && (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!pendingLink.targetPosition || annotationSaving}
+                    onPress={() => {
+                      if (pendingLink.targetPosition) {
+                        finishLink(pendingLink.targetPageIndex, pendingLink.targetPosition);
+                      }
+                    }}
+                    style={{ alignSelf: "center", paddingVertical: 8, paddingHorizontal: 12 }}
+                  >
+                    <Text style={{ color: pendingLink.targetPosition ? colors.accent : colors.text }}>
+                      {pendingLink.targetPosition
+                        ? `Confirm destination · Page ${pendingLink.targetPageIndex + 1}`
+                        : "Tap the score to place the destination"}
+                    </Text>
+                  </Pressable>
+                )}
               </View>
 
               {annotationSaving && (
@@ -4054,6 +4142,9 @@ const handleDeleteBookmark = async (
 
                 if (selectedPhysicalPage !== currentPage) {
                   setCurrentPage(selectedPhysicalPage);
+                  if (linkTarget && !logicalPages.includes(linkTarget.pageIndex + 1)) {
+                    setLinkTarget(undefined);
+                  }
                 }
 
                 if (effectiveSettings.resumeLastPage) {
@@ -4146,6 +4237,7 @@ const handleDeleteBookmark = async (
                           registerAnnotationPage={registerAnnotationPage}
                           readerTaps={readerTaps}
                           annotationTarget={linkTarget?.pageIndex === pageNumber - 1 ? linkTarget : undefined}
+                          linkDestinations={linkDestinationsByPage.get(pageNumber - 1)}
                           onAddStroke={handleAddStroke}
                           onEraseStrokes={handleEraseStrokes}
                           annotationSaving={annotationSaving}
@@ -4195,6 +4287,7 @@ const handleDeleteBookmark = async (
                           registerAnnotationPage={registerAnnotationPage}
                           readerTaps={readerTaps}
                           annotationTarget={linkTarget?.pageIndex === leftPage - 1 ? linkTarget : undefined}
+                          linkDestinations={linkDestinationsByPage.get(leftPage - 1)}
                           onAddStroke={handleAddStroke}
                           onEraseStrokes={handleEraseStrokes}
                           annotationSaving={annotationSaving}
@@ -4228,6 +4321,7 @@ const handleDeleteBookmark = async (
                           registerAnnotationPage={registerAnnotationPage}
                           readerTaps={readerTaps}
                           annotationTarget={linkTarget?.pageIndex === leftPage - 1 ? linkTarget : undefined}
+                          linkDestinations={linkDestinationsByPage.get(leftPage - 1)}
                           onAddStroke={handleAddStroke}
                           onEraseStrokes={handleEraseStrokes}
                           annotationSaving={annotationSaving}
@@ -4258,6 +4352,7 @@ const handleDeleteBookmark = async (
                           registerAnnotationPage={registerAnnotationPage}
                           readerTaps={readerTaps}
                           annotationTarget={linkTarget?.pageIndex === rightPage - 1 ? linkTarget : undefined}
+                          linkDestinations={linkDestinationsByPage.get(rightPage - 1)}
                           onAddStroke={handleAddStroke}
                           onEraseStrokes={handleEraseStrokes}
                           annotationSaving={annotationSaving}

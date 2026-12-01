@@ -2,6 +2,11 @@ import { openDatabase } from "../../../utils/database";
 import { symbolsById } from "./symbols";
 import type { AnnotationTool, DrawingSettings } from "./types";
 
+import {
+  defaultLinkMarker,
+  normalizeLinkMarker,
+} from "./linkMarkers";
+
 export const annotationColorSwatches = ["#272727", "#E04545", "#337CCF", "#E7B92B", "#258866", "#BB42D8", "#FFFFFF"];
 
 const settingKey = "annotationPreferences";
@@ -13,7 +18,7 @@ export const defaultToolSettings: ToolSettings = {
   eraser: { color: "#272727", width: 12, opacity: 1, eraserBehavior: "strokes" },
   symbol: { color: "#272727", width: 28, opacity: 1 },
   text: { color: "#272727", width: 18, opacity: 1, font: "system" },
-  link: { color: "#337CCF", width: 28, opacity: 1, linkAppearance: "marker" },
+  link: { color: "#337CCF", width: 28, opacity: 1, linkAppearance: "marker", linkMarker: { ...defaultLinkMarker } },
 };
 
 export interface AnnotationPreferences {
@@ -65,6 +70,10 @@ export function normalizeAnnotationPreferences(value: unknown): AnnotationPrefer
   const font = input.tools?.text?.font;
   tools.text.font = font === "serif" || font === "monospace" ? font : "system";
   tools.link.linkAppearance = input.tools?.link?.linkAppearance === "hotspot" ? "hotspot" : "marker";
+  tools.link.linkMarker =
+    normalizeLinkMarker(
+      input.tools?.link?.linkMarker
+    );
   return {
     version: 1,
     activeTool: input.activeTool && toolIds.includes(input.activeTool) ? input.activeTool : "pen",

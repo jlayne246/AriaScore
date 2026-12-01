@@ -18,6 +18,7 @@ import {
 import type {
   DrawingSettings,
 } from "../../../src/services/annotations/types";
+import MusicalGlyph from "../../../src/services/annotations/MusicalGlyph";
 
 interface Props {
   settings: DrawingSettings;
@@ -72,28 +73,15 @@ export default function AnnotationToolPreview({
     );
   }
 
-  if (
-    settings.tool === "symbol" &&
-    symbol &&
-    fontReady
-  ) {
+  if (settings.tool === "symbol" && symbol) {
     return (
       <View style={styles.preview}>
-        <Text
-          style={{
-            fontFamily: "Bravura",
-
-            fontSize: settings.width,
-
-            color: settings.color,
-
-            opacity: settings.opacity,
-
-            includeFontPadding: false,
-          }}
-        >
-          {symbol.character}
-        </Text>
+        <MusicalGlyph
+          glyph={symbol.id}
+          size={settings.width}
+          color={settings.color}
+          opacity={settings.opacity}
+        />
       </View>
     );
   }

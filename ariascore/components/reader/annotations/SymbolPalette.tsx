@@ -28,10 +28,15 @@ import type {
   DrawingSettings,
 } from "../../../src/services/annotations/types";
 
+import MusicalGlyph
+  from "../../../src/services/annotations/MusicalGlyph";
+
+import { useMemo } from "react";
+
 export interface SymbolDragPreview {
   x: number;
   y: number;
-  character: string;
+  glyph: string;
   size: number;
   color: string;
 }
@@ -107,25 +112,16 @@ function SymbolTile({
   };
 
   const updatePreview = () => {
-    const bounds = boundsRef.current;
-
-    if (
-      !dragging.current ||
-      !bounds
-    ) {
+    if (!dragging.current) {
       return;
     }
 
     onPreviewChange({
-      x:
-        pointerRef.current.x -
-        bounds.x,
+      x: pointerRef.current.x,
 
-      y:
-        pointerRef.current.y -
-        bounds.y,
+      y: pointerRef.current.y,
 
-      character: symbol.character,
+      glyph: id,
 
       size: options.width,
 
@@ -134,7 +130,7 @@ function SymbolTile({
   };
 
   const drag = Gesture.Pan()
-    .activateAfterLongPress(220)
+    .activateAfterLongPress(150)
     .maxPointers(1)
     .runOnJS(true)
 
@@ -144,13 +140,7 @@ function SymbolTile({
 
       boundsRef.current = null;
 
-      dragging.current =
-        !!onDrop &&
-        (
-          !palmRejection ||
-          event.pointerType ===
-            PointerType.STYLUS
-        );
+      dragging.current = !!onDrop;
 
       pointerRef.current = {
         x: event.absoluteX,
@@ -160,6 +150,8 @@ function SymbolTile({
       if (!dragging.current) {
         return;
       }
+
+      updatePreview();
 
       panelRef.current?.measureInWindow(
         (x, y, width, height) => {
@@ -254,21 +246,28 @@ function SymbolTile({
         onSelect(id)
       }
 
-      style={styles.tile}
-    >
-      <Text
-        style={[
-          styles.glyph,
+      style={[
+        styles.tile,
+        {
+          backgroundColor: selected
+            ? colors.selectedBackground
+            : colors.surface,
 
-          {
-            color: selected
-              ? colors.accent
-              : colors.text,
-          },
-        ]}
-      >
-        {symbol.character}
-      </Text>
+          borderColor: selected
+            ? colors.accent
+            : colors.border,
+        },
+      ]}
+    >
+      <MusicalGlyph
+        glyph={id}
+        size={28}
+        color={
+          selected
+            ? colors.accent
+            : colors.text
+        }
+      />
     </Pressable>
   );
 
@@ -315,16 +314,5 @@ const styles = StyleSheet.create({
 
     alignItems: "center",
     justifyContent: "center",
-  },
-
-  glyph: {
-    fontFamily: "Bravura",
-
-    fontSize: 28,
-    lineHeight: 42,
-
-    includeFontPadding: false,
-
-    textAlign: "center",
   },
 });

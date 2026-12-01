@@ -46,6 +46,11 @@ import ThemeProvider from "./utils/theme/ThemeProvider";
 import { useAppTheme } from "./utils/theme/useAppTheme";
 import * as SystemUI from "expo-system-ui";
 
+import {
+  PortalProvider,
+  PortalHost,
+} from "@gorhom/portal";
+
 import "./global.css";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -250,95 +255,100 @@ function AppContent(){
               style={isDark ? "light" : "dark"}
             />
 
-            <MenuProvider>
-              <NavigationContainer ref={navigationRef} theme={navigationTheme}>
-                <Stack.Navigator
-                  initialRouteName="Dashboard"
-                  screenOptions={{
-                    contentStyle: {
-                      backgroundColor: colors.background,
-                    },
-                    headerStyle: {
-                      backgroundColor: colors.background,
-                    },
-                    headerTintColor: colors.accent,
-                    headerTitleStyle: {
-                      color: colors.text,
-                    },
-                  }}
-                >
-                  <Stack.Screen name="Dashboard" component={DashboardScreen} />
-                  <Stack.Screen name="Library" component={LibraryScreen} />
-                  <Stack.Screen
-                    name="Reader"
-                    component={ReaderScreen}
-                    initialParams={{ uri: '' }}
-                    options={{
-                      headerShown: false,
+            <PortalProvider>
+              <MenuProvider>
+                <NavigationContainer ref={navigationRef} theme={navigationTheme}>
+                  <Stack.Navigator
+                    initialRouteName="Dashboard"
+                    screenOptions={{
+                      contentStyle: {
+                        backgroundColor: colors.background,
+                      },
+                      headerStyle: {
+                        backgroundColor: colors.background,
+                      },
+                      headerTintColor: colors.accent,
+                      headerTitleStyle: {
+                        color: colors.text,
+                      },
                     }}
-                  />
-                  <Stack.Screen
-                    name="Setlists"
-                    component={SetlistsScreen}
-                    options={{
-                      headerShown: false,
-                    }}
-                  />
-                  <Stack.Screen
-                    name="SetlistDetail"
-                    component={SetlistDetailScreen}
-                    options={{
-                      headerShown: false,
-                    }}
-                  />
-                  <Stack.Screen name="Settings" component={SettingsScreen} />
-                  <Stack.Screen name="About" component={AboutScreen} />
-                  <Stack.Screen name="Backups" component={BackupsScreen} />
-                  <Stack.Screen
-                    name="SetlistSettings"
-                    component={SetlistSettingsScreen}
-                  />
-                  <Stack.Screen
-                    name="MusicSettings"
-                    component={MusicSettingsScreen}
-                  />
-                  <Stack.Screen
-                    name="Metadata"
-                    component={MetadataScreen}
-                  />
-                  <Stack.Screen
-                    name="OpenSourceLicenses"
-                    component={OpenSourceLicensesScreen}
-                    options={{ title: "Open Source Licences" }}
-                  />
+                  >
+                    <Stack.Screen name="Dashboard" component={DashboardScreen} />
+                    <Stack.Screen name="Library" component={LibraryScreen} />
+                    <Stack.Screen
+                      name="Reader"
+                      component={ReaderScreen}
+                      initialParams={{ uri: '' }}
+                      options={{
+                        headerShown: false,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="Setlists"
+                      component={SetlistsScreen}
+                      options={{
+                        headerShown: false,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="SetlistDetail"
+                      component={SetlistDetailScreen}
+                      options={{
+                        headerShown: false,
+                      }}
+                    />
+                    <Stack.Screen name="Settings" component={SettingsScreen} />
+                    <Stack.Screen name="About" component={AboutScreen} />
+                    <Stack.Screen name="Backups" component={BackupsScreen} />
+                    <Stack.Screen
+                      name="SetlistSettings"
+                      component={SetlistSettingsScreen}
+                    />
+                    <Stack.Screen
+                      name="MusicSettings"
+                      component={MusicSettingsScreen}
+                    />
+                    <Stack.Screen
+                      name="Metadata"
+                      component={MetadataScreen}
+                    />
+                    <Stack.Screen
+                      name="OpenSourceLicenses"
+                      component={OpenSourceLicensesScreen}
+                      options={{ title: "Open Source Licences" }}
+                    />
 
-                  <Stack.Screen
-                    name="FaceGestureCalibration"
-                    component={FaceGestureCalibrationScreen}
-                    options={{
-                      title: "Facial Gesture Calibration",
-                    }}
-                  />
+                    <Stack.Screen
+                      name="FaceGestureCalibration"
+                      component={FaceGestureCalibrationScreen}
+                      options={{
+                        title: "Facial Gesture Calibration",
+                      }}
+                    />
 
-                  {/* DEBUG SCREENS */}
-                  <Stack.Screen
-                    name="FaceGestureDebug"
-                    component={FaceGestureDebugScreen}
-                    options={{
-                      title: "Face Gesture Debug",
-                    }}
-                  />
+                    {/* DEBUG SCREENS */}
+                    <Stack.Screen
+                      name="FaceGestureDebug"
+                      component={FaceGestureDebugScreen}
+                      options={{
+                        title: "Face Gesture Debug",
+                      }}
+                    />
 
-                  <Stack.Screen
-                    name="AnnotationTest"
-                    component={AnnotationTestScreen}
-                    options={{
-                      title: "Annotation Test",
-                    }}
-                  />
-                </Stack.Navigator>
-              </NavigationContainer>
-            </MenuProvider>
+                    <Stack.Screen
+                      name="AnnotationTest"
+                      component={AnnotationTestScreen}
+                      options={{
+                        title: "Annotation Test",
+                      }}
+                    />
+                  </Stack.Navigator>
+                </NavigationContainer>
+              </MenuProvider>
+
+              <PortalHost name="symbol-drag-overlay" />
+            </PortalProvider>
+            
 
             {showDevTools && <DevToolsButton />}
           </View>

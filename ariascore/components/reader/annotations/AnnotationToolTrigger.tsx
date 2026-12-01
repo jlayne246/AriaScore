@@ -48,7 +48,7 @@ export default function AnnotationToolTrigger({
       <View style={styles.trigger}>
         <MaterialCommunityIcons
           name="tune"
-          size={23}
+          size={24}
           color={colors.accent}
         />
       </View>
@@ -104,7 +104,7 @@ export default function AnnotationToolTrigger({
 
         <Ionicons
           name="chevron-down"
-          size={12}
+          size={23}
           color={colors.accent}
         />
       </View>

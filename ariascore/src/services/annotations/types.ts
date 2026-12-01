@@ -1,9 +1,40 @@
 export type DrawingTool = "pen" | "highlighter" | "eraser";
 export type AnnotationTool = DrawingTool | "symbol" | "text" | "link";
+export function isDrawingTool(tool: AnnotationTool): tool is DrawingTool {
+  return tool === "pen" || tool === "highlighter" || tool === "eraser";
+}
+
 export type InputMode = "stylus" | "touch" | "auto";
 export type TextFont = "system" | "serif" | "monospace";
 export type LinkAppearance = "marker" | "hotspot";
 export type EraserBehavior = "strokes" | "objects" | "all";
+
+export type LinkMarkerStyle =
+  | "filled"
+  | "outlined"
+  | "plain";
+
+export type LinkMarker =
+  (
+    | {
+        type: "arrow";
+      }
+    | {
+        type: "page";
+        showPrefix: boolean;
+        labelOverride?: string;
+      }
+    | {
+        type: "text";
+        text: string;
+      }
+    | {
+        type: "symbol";
+        glyph: string;
+      }
+  ) & {
+    style: LinkMarkerStyle;
+  };
 
 export interface AnnotationPoint {
   x: number;
@@ -44,9 +75,14 @@ export interface SymbolAnnotation extends PositionedAnnotation {
   glyph: string;
 }
 
-export interface LinkAnnotation extends PositionedAnnotation {
+export interface LinkAnnotation
+  extends PositionedAnnotation {
   type: "link";
+
   appearance: LinkAppearance;
+
+  marker?: LinkMarker;
+
   targetPageIndex: number;
   targetPosition?: AnnotationPoint;
 }
@@ -76,4 +112,5 @@ export interface DrawingSettings {
   text?: string;
   font?: TextFont;
   linkAppearance?: LinkAppearance;
+  linkMarker?: LinkMarker;
 }

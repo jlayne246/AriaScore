@@ -223,7 +223,7 @@ export default function DrawingSettingsMenu({
         label={
           editingSelected
             ? "Apply Changes"
-            : "Use Tool"
+            : "Start Drawing"
         }
 
         onPress={onApply}

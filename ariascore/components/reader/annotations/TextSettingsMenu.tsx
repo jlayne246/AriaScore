@@ -1,5 +1,5 @@
 
-import React from "react";
+import React, { useState } from "react";
 
 import {
   View,
@@ -87,11 +87,14 @@ export default function TextSettingsMenu({
 }: Props) {
   const { colors } = useAppTheme();
 
+  const [inputText, setInputText] = useState(
+    settings.text ?? ""
+  );
+
   const selectedFont =
     settings.font ?? "system";
 
-  const hasText =
-    !!settings.text?.trim();
+  const hasText = !!inputText.trim();
 
   return (
     <View style={styles.container}>
@@ -120,14 +123,16 @@ export default function TextSettingsMenu({
 
           maxLength={500}
 
-          value={settings.text ?? ""}
+          defaultValue={inputText}
 
-          onChangeText={text =>
+          onChangeText={text => {
+            setInputText(text);
+
             onChange({
               ...settings,
               text,
-            })
-          }
+            });
+          }}
 
           style={[
             styles.input,
@@ -239,8 +244,7 @@ export default function TextSettingsMenu({
             textAlign: "center",
           }}
         >
-          {settings.text?.trim() ||
-            "Sample text"}
+          {inputText.trim() || "Sample text"}
         </Text>
       </View>
 
@@ -287,7 +291,7 @@ export default function TextSettingsMenu({
         label={
           editingSelected
             ? "Apply Changes"
-            : "Use Tool"
+            : "Add Text"
         }
 
         disabled={!hasText}

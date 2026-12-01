@@ -3,6 +3,7 @@ import React, {
   createContext,
   useContext,
   useEffect,
+  useRef,
 } from "react";
 
 import {
@@ -15,6 +16,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withTiming,
+  type SharedValue,
 } from "react-native-reanimated";
 
 import {
@@ -34,7 +36,9 @@ interface ZoomablePageProps {
 
   maxScale?: number;
   resetKey?: string | number;
-  focusTarget?: { point: { x: number; y: number }; request: number };
+  focusTarget?: { point?: { x: number; y: number }; scale: number };
+  zoomScale?: SharedValue<number>;
+  placingLinkDestination?: boolean;
 
   annotationMode: boolean;
   palmRejectionEnabled: boolean;
@@ -87,12 +91,16 @@ export function ZoomablePage({
   maxScale = DEFAULT_MAX_SCALE,
   resetKey,
   focusTarget,
+  zoomScale,
+  placingLinkDestination,
   annotationMode,
   palmRejectionEnabled,
 }: ZoomablePageProps) {
   // CURRENT TRANSFORMATION
 
-  const scale = useSharedValue(1);
+  const localScale = useSharedValue(1);
+  const scale = zoomScale ?? localScale;
+  const appliedFocusTarget = useRef<typeof focusTarget>(undefined);
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
 
@@ -185,13 +193,20 @@ export function ZoomablePage({
   }, [resetKey]);
 
   useEffect(() => {
-    if (!focusTarget || viewportWidth <= 0 || viewportHeight <= 0) return;
-    const targetScale = Math.min(maxScale, 2);
-    const x = (0.5 - focusTarget.point.x) * pageWidth * targetScale;
-    const y = (0.5 - focusTarget.point.y) * pageHeight * targetScale;
-    scale.value = withTiming(targetScale);
-    translateX.value = withTiming(clamp(x, -boundX(targetScale), boundX(targetScale)));
-    translateY.value = withTiming(clamp(y, -boundY(targetScale), boundY(targetScale)));
+    if (!focusTarget || focusTarget === appliedFocusTarget.current ||
+        viewportWidth <= 0 || viewportHeight <= 0) return;
+    appliedFocusTarget.current = focusTarget;
+    const targetScale = clamp(focusTarget.scale, MIN_SCALE, maxScale);
+    const x = (0.5 - (focusTarget.point?.x ?? 0.5)) * pageWidth * targetScale;
+    const y = (0.5 - (focusTarget.point?.y ?? 0.5)) * pageHeight * targetScale;
+    cancelAnimation(scale);
+    scale.value = targetScale;
+    const limitX = Math.max(0, (pageWidth * targetScale - viewportWidth) / 2);
+    const limitY = Math.max(0, (pageHeight * targetScale - viewportHeight) / 2);
+    cancelAnimation(translateX);
+    cancelAnimation(translateY);
+    translateX.value = clamp(x, -limitX, limitX);
+    translateY.value = clamp(y, -limitY, limitY);
   }, [focusTarget, maxScale, pageWidth, pageHeight, viewportWidth, viewportHeight]);
 
   // PINCH + TWO-FINGER MOVEMENT
@@ -324,14 +339,12 @@ const pinch = Gesture.Pinch()
 
   // SINGLE-FINGER PAN
   //
-  // Enabled when annotating with palm rejection.
-  // Touch moves the page; S Pen remains available
-  // for drawing through AnnotationCanvas.
+  // Touch pans during destination placement and stylus-only drawing.
 
   const singleFingerPan = Gesture.Pan()
     .enabled(
       annotationMode &&
-        palmRejectionEnabled
+        (palmRejectionEnabled || !!placingLinkDestination)
     )
     .minPointers(1)
     .maxPointers(1)
@@ -390,7 +403,7 @@ const pinch = Gesture.Pinch()
   //
   // Pinch handles all two-finger movement.
   // Single-finger pan handles touch-only dragging
-  // when palm rejection is enabled.
+  // in the annotation modes that reserve touch dragging for panning.
 
   const gesture = Gesture.Simultaneous(
     pinch,
