@@ -25,9 +25,6 @@ import AnnotationSettingSlider
 import AnnotationColourSelector
   from "./AnnotationColourSelector";
 
-import AnnotationActionButton
-  from "./AnnotationActionButton";
-
 interface Props {
   settings: DrawingSettings;
 
@@ -36,10 +33,6 @@ interface Props {
   onChange: (
     settings: DrawingSettings
   ) => void;
-
-  onApply: () => void;
-
-  editingSelected?: boolean;
 }
 
 const eraserOptions = [
@@ -61,8 +54,6 @@ export default function DrawingSettingsMenu({
   settings,
   colorPresets,
   onChange,
-  onApply,
-  editingSelected = false,
 }: Props) {
   const { colors } = useAppTheme();
 
@@ -208,26 +199,6 @@ export default function DrawingSettingsMenu({
           />
         </>
       )}
-
-      <View
-        style={[
-          styles.divider,
-          {
-            backgroundColor:
-              colors.separator,
-          },
-        ]}
-      />
-
-      <AnnotationActionButton
-        label={
-          editingSelected
-            ? "Apply Changes"
-            : "Start Drawing"
-        }
-
-        onPress={onApply}
-      />
     </View>
   );
 }

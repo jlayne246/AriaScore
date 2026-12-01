@@ -27,15 +27,24 @@ interface Props {
   icon?: AnnotationIcon;
 
   backLabel?: string;
-
   onBack?: () => void;
+
+  confirmLabel?: string;
+  confirmDisabled?: boolean;
+  onConfirm?: () => void;
 }
 
 export default function AnnotationMenuHeader({
   title,
+
   icon = "pencil-outline",
+
   backLabel = "Back",
   onBack,
+
+  confirmLabel = "Confirm",
+  confirmDisabled = false,
+  onConfirm,
 }: Props) {
   const { colors } = useAppTheme();
 
@@ -63,7 +72,9 @@ export default function AnnotationMenuHeader({
         >
           <Ionicons
             name="chevron-back"
+
             size={22}
+
             color={colors.accent}
           />
         </Pressable>
@@ -84,11 +95,47 @@ export default function AnnotationMenuHeader({
         {title}
       </Text>
 
-      <MaterialCommunityIcons
-        name={icon}
-        size={21}
-        color={colors.accent}
-      />
+      {onConfirm ? (
+        <Pressable
+          accessibilityRole="button"
+
+          accessibilityLabel={
+            confirmLabel
+          }
+
+          accessibilityState={{
+            disabled: confirmDisabled,
+          }}
+
+          disabled={confirmDisabled}
+
+          onPress={onConfirm}
+
+          style={styles.confirmButton}
+        >
+          <Ionicons
+            name="checkmark"
+
+            size={25}
+
+            color={
+              confirmDisabled
+                ? colors.disabledText
+                : colors.accent
+            }
+          />
+        </Pressable>
+      ) : (
+        <View style={styles.iconContainer}>
+          <MaterialCommunityIcons
+            name={icon}
+
+            size={21}
+
+            color={colors.accent}
+          />
+        </View>
+      )}
     </View>
   );
 }
@@ -96,11 +143,14 @@ export default function AnnotationMenuHeader({
 const styles = StyleSheet.create({
   container: {
     minHeight: 54,
+
     paddingHorizontal: 14,
     paddingVertical: 6,
 
     flexDirection: "row",
+
     alignItems: "center",
+
     gap: 10,
 
     borderBottomWidth:
@@ -110,6 +160,7 @@ const styles = StyleSheet.create({
   backButton: {
     width: 36,
     height: 40,
+
     borderRadius: 8,
 
     alignItems: "center",
@@ -118,8 +169,31 @@ const styles = StyleSheet.create({
     marginLeft: -6,
   },
 
+  confirmButton: {
+    width: 44,
+    height: 40,
+
+    borderRadius: 8,
+
+    alignItems: "center",
+    justifyContent: "center",
+
+    marginRight: -6,
+  },
+
+  iconContainer: {
+    width: 44,
+    height: 40,
+
+    alignItems: "center",
+    justifyContent: "center",
+
+    marginRight: -6,
+  },
+
   title: {
     flex: 1,
+
     fontSize: 18,
     fontWeight: "700",
   },

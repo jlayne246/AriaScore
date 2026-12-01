@@ -102,6 +102,13 @@ import SymbolDragOverlay
 
 const { Popover } = renderers;
 
+const isDrawingConfiguration = (
+  tool: AnnotationTool
+): boolean =>
+  tool === "pen" ||
+  tool === "highlighter" ||
+  tool === "eraser";
+
 export interface ReaderAnnotationsMenuProps {
   disabled?: boolean;
 
@@ -212,6 +219,11 @@ export default function ReaderAnnotationsMenu({
         typeof BackHandler.addEventListener
       > | undefined
     >(undefined);
+
+    const pendingDrawingToolRef =
+      useRef<DrawingSettings | undefined>(
+        undefined
+      );
 
   // Local preference fallback
 
@@ -444,12 +456,23 @@ export default function ReaderAnnotationsMenu({
   const handleClose = () => {
     backSubscription.current?.remove();
 
-    backSubscription.current =
+    backSubscription.current = undefined;
+
+    const pendingTool =
+      pendingDrawingToolRef.current;
+
+    pendingDrawingToolRef.current =
       undefined;
 
     resetPanel();
 
     onClose?.();
+
+    if (pendingTool) {
+      (onActivate ?? onChange)(
+        pendingTool
+      );
+    }
   };
 
   const closeAndRun = (
@@ -475,6 +498,9 @@ export default function ReaderAnnotationsMenu({
     if (!validTool(next)) {
       return;
     }
+
+    pendingDrawingToolRef.current =
+      undefined;
 
     localSettings.current = {
       ...remembered,
@@ -522,11 +548,20 @@ export default function ReaderAnnotationsMenu({
 
     setManagingLinks(false);
 
-    handleSymbolPreviewChange(undefined);;
+    handleSymbolPreviewChange(undefined);
 
-    setDraft(
-      settingsFor(tool)
-    );
+    const next = settingsFor(tool);
+
+    if (
+      !editingSelected &&
+      isDrawingConfiguration(tool)
+    ) {
+      pendingDrawingToolRef.current = next;
+
+      onChange(next);
+    }
+
+    setDraft(next);
   };
 
   const activateTool = (
@@ -565,6 +600,9 @@ export default function ReaderAnnotationsMenu({
     }
 
     if (!editingSelected) {
+      pendingDrawingToolRef.current =
+        undefined;
+
       setDraft(null);
     }
   };
@@ -661,6 +699,26 @@ export default function ReaderAnnotationsMenu({
 
   // Content rendering
 
+  const handleDraftChange = (
+    next: DrawingSettings
+  ) => {
+    setDraft(next);
+
+    if (
+      !editingSelected &&
+      isDrawingConfiguration(next.tool)
+    ) {
+      pendingDrawingToolRef.current = next;
+
+      localSettings.current = {
+        ...remembered,
+        [next.tool]: next,
+      };
+
+      onChange(next);
+    }
+  };
+
   const renderContent = () => {
     if (managingLinks) {
       return (
@@ -713,14 +771,11 @@ export default function ReaderAnnotationsMenu({
     const commonProps = {
       settings: draft,
 
-      colorPresets:
-        availableColours,
+      colorPresets: availableColours,
 
       editingSelected,
 
-      onChange: setDraft,
-
-      onApply: applyDraft,
+      onChange: handleDraftChange,
     };
 
     switch (draft.tool) {
@@ -860,6 +915,16 @@ export default function ReaderAnnotationsMenu({
       : "",
   ].join(":");
 
+  const requiresConfirmation =
+    !!draft && !managingLinks;
+
+  const confirmLabel =
+    editingSelected
+      ? "Apply Changes"
+      : draft?.tool === "link"
+        ? "Create Link"
+        : "Use Tool";
+
   return (
     <>
       <Menu
@@ -956,6 +1021,18 @@ export default function ReaderAnnotationsMenu({
                 canGoBack
                   ? handleBack
                   : undefined
+              }
+
+              onConfirm={
+                requiresConfirmation
+                  ? applyDraft
+                  : undefined
+              }
+
+              confirmLabel={confirmLabel}
+
+              confirmDisabled={
+                !draft || !validTool(draft)
               }
             />
 

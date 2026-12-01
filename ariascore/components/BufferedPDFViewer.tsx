@@ -128,6 +128,9 @@ import {
   normalizeLinkMarker,
 } from "../src/services/annotations/linkMarkers";
 
+import AnnotationChromeToggle
+  from "./reader/annotations/AnnotationChromeToggle";
+
 type ScoreNavigationCallback =
     () => Promise<void> | void;
 
@@ -497,6 +500,11 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [annotationSaving, setAnnotationSaving] =
     useState(false);
 
+  const [
+    annotationChromeVisible,
+    setAnnotationChromeVisible,
+  ] = useState(true);
+
   const annotationSavingRef = useRef(false);
 
   type AnnotationHistoryState = {
@@ -759,6 +767,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   isFocused,
   shouldRunFaceGestures,
 ]);
+
 
   // const effectiveAutoHideControls =
   // effectivePerformanceMode ? true : settings.autoHideControls;
@@ -2195,6 +2204,7 @@ const handleReaderMenuClose = () => {
       index: 0,
     });
 
+    setAnnotationChromeVisible(true);
     setAnnotationMode(true);
   };
 
@@ -3783,7 +3793,11 @@ const handleDeleteBookmark = async (
   return (
     <View style={{ flex: 1, backgroundColor: colors.readerBackground }}>
       
-      {(chromeVisible || annotationMode) && (
+      {(
+        annotationMode
+          ? annotationChromeVisible
+          : chromeVisible
+      ) && (
         <View
           pointerEvents="box-none"
           style={{
@@ -4382,9 +4396,47 @@ const handleDeleteBookmark = async (
       {/* </GestureDetector> */}
       
       
-      {annotationMode && <View style={{
-        flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-        paddingHorizontal: 12, paddingBottom: insets.bottom, backgroundColor: colors.readerChrome,
+      {/* {annotationMode && <View style={{
+        position: "absolute",
+
+        bottom: scoreUsesSafeArea
+          ? -insets.bottom
+          : 0,
+
+        left: scoreUsesSafeArea
+          ? -insets.left
+          : 0,
+
+        right: scoreUsesSafeArea
+          ? -insets.right
+          : 0,
+
+        zIndex: 1400,
+
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+
+        minHeight:
+          64 + insets.bottom +
+          (scoreUsesSafeArea ? insets.bottom : 0),
+
+        paddingTop: 4,
+
+        paddingBottom:
+          8 + insets.bottom +
+          (scoreUsesSafeArea ? insets.bottom : 0),
+
+        paddingLeft:
+          16 + (scoreUsesSafeArea ? insets.left : 0),
+
+        paddingRight:
+          16 + (scoreUsesSafeArea ? insets.right : 0),
+
+        backgroundColor: colors.readerChrome,
+
+        borderTopWidth: 1,
+        borderTopColor: colors.separator,
       }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Previous page" disabled={currentPage <= minimumPage || annotationSaving}
           onPress={() => goToPage(currentPage - 1, { showChrome: false })}
@@ -4397,8 +4449,13 @@ const handleDeleteBookmark = async (
           style={{ padding: 10, opacity: currentPage >= maximumPage ? 0.35 : 1 }}>
           <Ionicons name="chevron-forward" size={22} color={colors.accent} />
         </Pressable>
-      </View>}
-      {chromeVisible && !annotationMode && (
+      </View>} */}
+
+      {(
+        annotationMode
+          ? annotationChromeVisible
+          : chromeVisible
+      ) && (
         <ReaderBottomBar
           key={`${uri}:${minimumPage}:${maximumPage}`}
 
@@ -4423,6 +4480,8 @@ const handleDeleteBookmark = async (
           onInteractionEnd={handleSliderInteractionEnd}
         />
       )}
+
+
 
       {jumpOverlayVisible && (
         <ReaderPageBrowser
@@ -4527,6 +4586,49 @@ const handleDeleteBookmark = async (
           showChromeTemporarily();
         }}
       />
+
+      
+      {annotationMode && (
+        <AnnotationChromeToggle
+          visible={annotationChromeVisible}
+
+          onToggle={() =>
+            setAnnotationChromeVisible(
+              previous => !previous
+            )
+          }
+
+          activeTool={drawingSettings.tool}
+
+          canUndo={
+            annotationState.index > 0
+          }
+
+          canRedo={
+            annotationState.index <
+            annotationState.entries.length - 1
+          }
+
+          onUndo={handleUndoAnnotation}
+
+          onRedo={handleRedoAnnotation}
+
+          onSelectTool={tool => {
+            activateAnnotationTool({
+              ...drawingSettings,
+
+              ...preferencesRef.current.tools[tool],
+
+              tool,
+            });
+          }}
+
+          onMoreTools={() => {
+            setAnnotationChromeVisible(true);
+          }}
+        />
+      )}
+
 
       {/* {canUseReaderGestures && !annotationMode && ( // DEPRECATED
         <GestureDetector gesture={readerGesture}>

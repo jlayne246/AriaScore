@@ -81,8 +81,6 @@ interface Props {
     y: number,
     settings: DrawingSettings
   ) => void | Promise<void>;
-
-  onApply: () => void;
 }
 
 export default function SymbolSettingsMenu({
@@ -106,8 +104,6 @@ export default function SymbolSettingsMenu({
 
   onPreviewChange,
   onDrop,
-
-  onApply,
 }: Props) {
   const { colors } = useAppTheme();
 
@@ -404,30 +400,6 @@ export default function SymbolSettingsMenu({
             color,
           })
         }
-      />
-
-      <View
-        style={[
-          styles.divider,
-          {
-            backgroundColor:
-              colors.separator,
-          },
-        ]}
-      />
-
-      <AnnotationActionButton
-        label={
-          editingSelected
-            ? "Apply Changes"
-            : "Add Symbol"
-        }
-
-        disabled={
-          !selectedSymbol
-        }
-
-        onPress={onApply}
       />
     </View>
   );

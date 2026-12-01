@@ -45,12 +45,28 @@ export default function AnnotationToolTrigger({
 
   if (editingSelected) {
     return (
-      <View style={styles.trigger}>
-        <MaterialCommunityIcons
-          name="tune"
-          size={24}
-          color={colors.accent}
-        />
+      <View
+        style={[
+          styles.activeTrigger,
+          {
+            backgroundColor:
+              colors.surfaceSecondary,
+          },
+        ]}
+      >
+        <View style={styles.iconGroup}>
+          <MaterialCommunityIcons
+            name="tune"
+            size={23}
+            color={colors.accent}
+          />
+
+          <Ionicons
+            name="chevron-down"
+            size={16}
+            color={colors.accent}
+          />
+        </View>
       </View>
     );
   }
@@ -77,12 +93,12 @@ export default function AnnotationToolTrigger({
 
         {
           backgroundColor:
-            colors.selectedBackground,
+            colors.surfaceSecondary,
         },
       ]}
     >
       <View style={styles.iconGroup}>
-        <View style={styles.toolIcon}>
+        <View style={[styles.toolIcon, showColour && { paddingBottom: 4 }]}>
           <MaterialCommunityIcons
             name={activeTool.icon}
             size={23}
@@ -104,7 +120,7 @@ export default function AnnotationToolTrigger({
 
         <Ionicons
           name="chevron-down"
-          size={23}
+          size={16}
           color={colors.accent}
         />
       </View>
@@ -148,8 +164,6 @@ const styles = StyleSheet.create({
 
     alignItems: "center",
     justifyContent: "center",
-
-    paddingBottom: 4,
   },
 
   indicator: {

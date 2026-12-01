@@ -6,11 +6,10 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from "react-native";
 
 import {
-  MaterialCommunityIcons,
+  Ionicons,
 } from "@expo/vector-icons";
 
 import {
@@ -52,8 +51,7 @@ export interface AnnotationEditingHeaderProps {
   totalPages?: number;
 }
 
-type Icon =
-  keyof typeof MaterialCommunityIcons.glyphMap;
+type Icon = keyof typeof Ionicons.glyphMap;
 
 export default function AnnotationEditingHeader({
   tool,
@@ -82,16 +80,13 @@ export default function AnnotationEditingHeader({
 }: AnnotationEditingHeaderProps) {
   const { colors } = useAppTheme();
 
-  const { width } = useWindowDimensions();
-
-  const compact = width < 480;
+  // Toolbar controls
 
   const renderButton = (
     icon: Icon,
     label: string,
     onPress: () => void,
-    disabled = false,
-    accent = true
+    disabled = false
   ) => (
     <Pressable
       accessibilityRole="button"
@@ -106,23 +101,24 @@ export default function AnnotationEditingHeader({
 
       onPress={onPress}
 
-      style={styles.button}
+      style={[
+        styles.button,
+
+        disabled &&
+          styles.disabledButton,
+      ]}
     >
-      <MaterialCommunityIcons
+      <Ionicons
         name={icon}
 
-        size={23}
+        size={24}
 
-        color={
-          disabled
-            ? colors.disabledText
-            : accent
-              ? colors.accent
-              : colors.secondaryText
-        }
+        color={colors.accent}
       />
     </Pressable>
   );
+
+  // Contextual title
 
   const pageLabel =
     page !== undefined &&
@@ -144,7 +140,8 @@ export default function AnnotationEditingHeader({
         subtitle =
           symbolsById.get(
             selected.glyph
-          )?.label ?? "Musical symbol";
+          )?.label ??
+          "Musical symbol";
 
         break;
 
@@ -166,9 +163,23 @@ export default function AnnotationEditingHeader({
 
         break;
     }
-  } else if (tool === "link") {
-    title = "Place link";
-    subtitle = "Tap the score";
+  } else {
+    switch (tool) {
+        case "symbol":
+        title = "Place symbol";
+        subtitle = "Tap the score";
+        break;
+
+        case "text":
+        title = "Place text";
+        subtitle = "Tap the score";
+        break;
+
+        case "link":
+        title = "Place link";
+        subtitle = "Tap the score";
+        break;
+    }
   }
 
   const editingObject =
@@ -178,6 +189,7 @@ export default function AnnotationEditingHeader({
     <View
       style={[
         styles.container,
+
         {
           backgroundColor:
             colors.readerChrome,
@@ -188,7 +200,8 @@ export default function AnnotationEditingHeader({
       ]}
     >
       <View style={styles.header}>
-        {/* Session controls */}
+
+        {/* Left: Session controls */}
 
         <View style={styles.group}>
           {!!onCancel &&
@@ -199,94 +212,100 @@ export default function AnnotationEditingHeader({
             )}
 
           {renderButton(
-            "undo",
+            "arrow-undo-outline",
             "Undo",
             onUndo,
             !canUndo
           )}
 
           {renderButton(
-            "redo",
+            "arrow-redo-outline",
             "Redo",
             onRedo,
             !canRedo
           )}
         </View>
 
-        {/* Contextual heading */}
+        {/* Centre: Contextual information */}
 
         <View
           pointerEvents="none"
-          style={styles.titleContainer}
+
+          style={[
+            styles.titleContainer,
+
+            {
+              backgroundColor:
+                colors.surfaceSecondary,
+            },
+          ]}
         >
           <Text
             accessibilityRole="header"
 
             numberOfLines={1}
 
+            ellipsizeMode="tail"
+
             style={[
               styles.title,
+
               {
                 color: colors.text,
-
-                fontSize:
-                  compact ? 14 : 16,
               },
             ]}
           >
             {title}
+
+            {!!subtitle && (
+              <Text
+                style={[
+                  styles.subtitle,
+
+                  {
+                    color:
+                      colors.secondaryText,
+                  },
+                ]}
+              >
+                {" · "}
+                {subtitle}
+              </Text>
+            )}
           </Text>
-
-          {/* {!!subtitle && (
-            <Text
-              numberOfLines={1}
-
-              ellipsizeMode="tail"
-
-              style={[
-                styles.subtitle,
-                {
-                  color:
-                    colors.secondaryText,
-                },
-              ]}
-            >
-              {subtitle}
-            </Text>
-          )} */}
         </View>
 
-        {/* Contextual controls */}
+        {/* Right: Contextual tools */}
 
         <View style={styles.group}>
           {editingObject
-            ? selectedToolMenu ?? toolMenu
+            ? selectedToolMenu ??
+              toolMenu
             : toolMenu}
 
           {editingObject &&
             !!onDeleteSelected &&
             renderButton(
-              "trash-can-outline",
+              "trash-outline",
               "Delete selected annotation",
-              onDeleteSelected,
-              false,
-              false
+              onDeleteSelected
             )}
 
           {renderButton(
-            "check",
+            "checkmark",
             "Save annotations",
             onDone
           )}
         </View>
       </View>
 
-      {/* Link destination workflow */}
+      {/* Link destination controls */}
 
       {!!pendingLink && (
         <View
           style={[
             styles.linkRow,
+
             {
               borderTopColor:
                 colors.separator,
@@ -296,6 +315,7 @@ export default function AnnotationEditingHeader({
           <Text
             style={[
               styles.linkHint,
+
               {
                 color:
                   colors.secondaryText,
@@ -313,26 +333,27 @@ export default function AnnotationEditingHeader({
 
               onPress={onFinishPageLink}
 
-              style={({ pressed }) => [
+              style={[
                 styles.pageLinkButton,
 
                 {
                   backgroundColor:
-                    pressed
-                      ? colors.pressedBackground
-                      : colors.selectedBackground,
+                    colors.surfaceSecondary,
                 },
               ]}
             >
-              <MaterialCommunityIcons
-                name="link-variant"
-                size={17}
+              <Ionicons
+                name="link-outline"
+
+                size={20}
+
                 color={colors.accent}
               />
 
               <Text
                 style={[
                   styles.pageLinkLabel,
+
                   {
                     color: colors.accent,
                   },
@@ -357,34 +378,47 @@ export default function AnnotationEditingHeader({
 
 const styles = StyleSheet.create({
   container: {
-    borderBottomWidth:
-      StyleSheet.hairlineWidth,
+    borderBottomWidth: 1,
   },
 
   header: {
     flexDirection: "row",
+
     alignItems: "center",
-    minHeight: 56,
-    paddingHorizontal: 12,
-    gap: 8,
+
+    paddingHorizontal: 8,
+    paddingBottom: 6,
+
+    minHeight: 53,
+
+    gap: 6,
   },
 
   group: {
     flexDirection: "row",
+
     alignItems: "center",
+
     flexShrink: 0,
+
     gap: 2,
   },
 
   button: {
     width: 44,
     height: 44,
+
     flexShrink: 0,
 
     borderRadius: 8,
 
     alignItems: "center",
+
     justifyContent: "center",
+  },
+
+  disabledButton: {
+    opacity: 0.35,
   },
 
   titleContainer: {
@@ -392,25 +426,30 @@ const styles = StyleSheet.create({
 
     minWidth: 0,
 
+    minHeight: 36,
+
+    borderRadius: 8,
+
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+
     alignItems: "center",
 
     justifyContent: "center",
-
-    gap: 2,
-
-    paddingHorizontal: 4,
   },
 
   title: {
-    fontWeight: "700",
+    fontSize: 15,
+
+    fontWeight: "600",
 
     textAlign: "center",
   },
 
   subtitle: {
-    fontSize: 12,
+    fontSize: 14,
 
-    textAlign: "center",
+    fontWeight: "400",
   },
 
   linkRow: {
@@ -418,11 +457,10 @@ const styles = StyleSheet.create({
 
     alignItems: "center",
 
-    paddingHorizontal: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
 
-    paddingVertical: 2,
-
-    gap: 8,
+    gap: 6,
 
     borderTopWidth:
       StyleSheet.hairlineWidth,
@@ -443,17 +481,17 @@ const styles = StyleSheet.create({
 
     justifyContent: "center",
 
-    gap: 5,
+    gap: 6,
 
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
 
-    minHeight: 34,
+    minHeight: 36,
 
     borderRadius: 8,
   },
 
   pageLinkLabel: {
-    fontSize: 12,
+    fontSize: 13,
 
     fontWeight: "600",
   },

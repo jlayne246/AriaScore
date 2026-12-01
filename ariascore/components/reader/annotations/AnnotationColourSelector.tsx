@@ -12,6 +12,7 @@ import {
 
 import {
   Ionicons,
+  MaterialCommunityIcons,
 } from "@expo/vector-icons";
 
 import {
@@ -63,7 +64,7 @@ function getCheckmarkColour(
     0.7152 * rgb[1] +
     0.0722 * rgb[2];
 
-  return luminance > 0.179
+  return luminance > 0.25
     ? "#161616"
     : "#FFFFFF";
 }
@@ -163,15 +164,10 @@ export default function AnnotationColourSelector({
                 ]}
               >
                 {selected && (
-                  <Ionicons
-                    name="checkmark"
-                    size={17}
-
-                    color={
-                      getCheckmarkColour(
-                        swatch
-                      )
-                    }
+                  <MaterialCommunityIcons
+                    name="check-bold"
+                    size={18}
+                    color={getCheckmarkColour(swatch)}
                   />
                 )}
               </View>

@@ -37,8 +37,6 @@ interface Props {
   onChange: (
     settings: DrawingSettings
   ) => void;
-
-  onApply: () => void;
 }
 
 const fonts = [
@@ -83,7 +81,6 @@ export default function TextSettingsMenu({
   editingSelected = false,
 
   onChange,
-  onApply,
 }: Props) {
   const { colors } = useAppTheme();
 
@@ -93,8 +90,6 @@ export default function TextSettingsMenu({
 
   const selectedFont =
     settings.font ?? "system";
-
-  const hasText = !!inputText.trim();
 
   return (
     <View style={styles.container}>
@@ -275,28 +270,6 @@ export default function TextSettingsMenu({
             color,
           })
         }
-      />
-
-      <View
-        style={[
-          styles.divider,
-          {
-            backgroundColor:
-              colors.separator,
-          },
-        ]}
-      />
-
-      <AnnotationActionButton
-        label={
-          editingSelected
-            ? "Apply Changes"
-            : "Add Text"
-        }
-
-        disabled={!hasText}
-
-        onPress={onApply}
       />
     </View>
   );

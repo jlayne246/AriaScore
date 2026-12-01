@@ -41,9 +41,6 @@ import AnnotationSettingSlider
 import AnnotationColourSelector
   from "./AnnotationColourSelector";
 
-import AnnotationActionButton
-  from "./AnnotationActionButton";
-
 import MusicalGlyph
   from "../../../src/services/annotations/MusicalGlyph";
 
@@ -65,8 +62,6 @@ interface Props {
   onChange: (
     settings: DrawingSettings
   ) => void;
-
-  onApply: () => void;
 }
 
 type MarkerType =
@@ -141,7 +136,6 @@ export default function LinkSettingsMenu({
   onManageLinks,
 
   onChange,
-  onApply,
 }: Props) {
   const { colors } = useAppTheme();
 
@@ -719,20 +713,6 @@ export default function LinkSettingsMenu({
           </Text>
         )}
       </View>
-
-      {divider}
-
-      <AnnotationActionButton
-        label={
-          editingSelected
-            ? "Apply Changes"
-            : "Create Link"
-        }
-
-        disabled={!valid}
-
-        onPress={onApply}
-      />
 
       {!editingSelected &&
         !!onManageLinks && (
