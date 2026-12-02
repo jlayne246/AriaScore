@@ -1,3 +1,4 @@
+import type { ScrollViewInstance } from "react-native";
 
 import React, {
   useEffect,
@@ -41,7 +42,7 @@ export default function SetlistsBreadcrumb({
   const { colors } = useAppTheme();
 
   const scrollRef =
-    useRef<ScrollView>(null);
+    useRef<ScrollViewInstance>(null);
 
   useEffect(() => {
 

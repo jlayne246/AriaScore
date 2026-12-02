@@ -1,3 +1,4 @@
+import type { TextInputInstance } from "react-native";
 
 import React, {
   useEffect,
@@ -42,7 +43,7 @@ export default function SetlistsSearchBar({
   const { colors } = useAppTheme();
 
   const inputRef =
-    useRef<TextInput>(null);
+    useRef<TextInputInstance>(null);
 
   useEffect(() => {
 

@@ -9,6 +9,8 @@ import {
   StyleSheet,
 } from "react-native";
 
+import type { ViewInstance } from "react-native";
+
 import {
   Ionicons,
 } from "@expo/vector-icons";
@@ -56,7 +58,7 @@ interface Props {
 
   editingSelected?: boolean;
 
-  panelRef: React.RefObject<View | null>;
+  panelRef: React.RefObject<ViewInstance | null>;
 
   palmRejection: boolean;
 

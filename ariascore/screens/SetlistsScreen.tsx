@@ -1383,7 +1383,7 @@ export default function SetlistsScreen() {
               >
                 {loadError} Pull down to retry.
               </Text>
-            ) : null
+            ) : undefined
           }
           ListEmptyComponent={
             !loading && !loadError ? (
@@ -1402,7 +1402,7 @@ export default function SetlistsScreen() {
                   setSearch("")
                 }
               />
-            ) : null
+            ) : undefined
           }
           extraData={selectedIds}
         />

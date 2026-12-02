@@ -1,3 +1,4 @@
+import type { ViewInstance } from "react-native";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
@@ -222,7 +223,7 @@ type RenderedPageProps = {
   onPlaceObject: (pageIndex: number, point: AnnotationPoint, existing?: AnnotationObject, size?: number) => void;
   onFollowLink: (link: LinkAnnotation, scale: number) => void;
   readerTaps: ReaderTapRef[];
-  registerAnnotationPage: (page: number, node: View | null) => void;
+  registerAnnotationPage: (page: number, node: ViewInstance | null) => void;
   drawingSettings: DrawingSettings;
 
   onAddStroke: (stroke: StrokeAnnotation) => void;
@@ -283,7 +284,7 @@ const RenderedPage = React.memo(
     );
 
     const registerPage = useCallback(
-      (node: View | null) => {
+      (node: ViewInstance | null) => {
         registerAnnotationPage(
           pageNumber,
           node
@@ -1000,8 +1001,8 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const annotations =
     annotationState.entries[annotationState.index] ?? [];
 
-  const annotationPageViews = useRef(new Map<number, View>());
-  const registerAnnotationPage = useCallback((page: number, node: View | null) => {
+  const annotationPageViews = useRef(new Map<number, ViewInstance>());
+  const registerAnnotationPage = useCallback((page: number, node: ViewInstance | null) => {
     if (node) annotationPageViews.current.set(page, node);
     else annotationPageViews.current.delete(page);
   }, []);

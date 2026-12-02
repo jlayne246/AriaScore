@@ -1,3 +1,4 @@
+import type { ViewInstance } from "react-native";
 
 import React, {
   useEffect,
@@ -211,7 +212,7 @@ export default function ReaderAnnotationsMenu({
     useRef<Menu>(null);
 
   const panelRef =
-    useRef<View>(null);
+    useRef<ViewInstance>(null);
 
   const backSubscription =
     useRef<

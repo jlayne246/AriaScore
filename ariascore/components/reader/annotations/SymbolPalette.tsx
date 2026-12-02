@@ -1,3 +1,4 @@
+import type { ViewInstance } from "react-native";
 
 import React, {
   useRef,
@@ -53,7 +54,7 @@ interface Props {
 
   settings: DrawingSettings;
 
-  panelRef: React.RefObject<View | null>;
+  panelRef: React.RefObject<ViewInstance | null>;
 
   palmRejection: boolean;
 

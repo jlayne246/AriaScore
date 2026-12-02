@@ -85,9 +85,9 @@ function buildPath(
   width: number,
   height: number
 ) {
-  const path = Skia.Path.Make();
+  const path = Skia.PathBuilder.Make();
 
-  if (points.length === 0) return path;
+  if (points.length === 0) return path.build();
 
   const first = points[0];
 
@@ -111,7 +111,7 @@ function buildPath(
     );
   }
 
-  return path;
+  return path.build();
 }
 
 function distanceToSegment(

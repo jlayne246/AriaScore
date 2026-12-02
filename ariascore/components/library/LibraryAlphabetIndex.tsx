@@ -1,3 +1,4 @@
+import type { ViewInstance } from "react-native";
 
 import React, {
   useCallback,
@@ -55,7 +56,7 @@ const LibraryAlphabetIndex = ({
     ReturnType<typeof setTimeout> | null
   >(null);
 
-  const trackRef = useRef<View>(null);
+  const trackRef = useRef<ViewInstance>(null);
 
   const available = new Set(availableLetters);
 

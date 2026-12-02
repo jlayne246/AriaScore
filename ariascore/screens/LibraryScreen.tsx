@@ -1159,7 +1159,7 @@ const LibraryScreen = () => {
               ]}
 
               ListEmptyComponent={
-                loading ? null : (
+                loading ? undefined : (
                   <LibraryEmptyState
                     collection={
                       libraryQuery

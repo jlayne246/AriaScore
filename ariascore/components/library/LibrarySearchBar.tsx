@@ -1,3 +1,4 @@
+import type { TextInputInstance } from "react-native";
 
 import React, {
   useEffect,
@@ -38,7 +39,7 @@ const LibrarySearchBar = ({
   const { colors } = useAppTheme();
 
   const inputRef =
-    useRef<TextInput>(null);
+    useRef<TextInputInstance>(null);
 
   useEffect(() => {
     if (!visible) return;
