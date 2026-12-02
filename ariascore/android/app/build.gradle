@@ -124,6 +124,13 @@ android {
             resValue "string", "app_name", "AriaScore Preview"
         }
 
+        diagnostic {
+            dimension "environment"
+            applicationId 'com.jlayne246.ariascore.diagnostic'
+            versionNameSuffix "-diagnostic"
+            resValue "string", "app_name", "AriaScore Diagnostic"
+        }
+
         development {
             dimension "environment"
             applicationId 'com.jlayne246.ariascore.dev'
@@ -137,11 +144,13 @@ android {
 
         def isValid =
             (flavorNames.contains("development") &&
-            buildTypeName == "debug") ||
+                buildTypeName == "debug") ||
             (flavorNames.contains("preview") &&
-            buildTypeName == "release") ||
+                buildTypeName == "release") ||
             (flavorNames.contains("production") &&
-            buildTypeName == "release")
+                buildTypeName == "release") ||
+            (flavorNames.contains("diagnostic") &&
+                buildTypeName == "release")
 
         if (!isValid) {
             setIgnore(true)

@@ -34,6 +34,20 @@
       "autoIncrement": true
     },
 
+    "diagnostic": {
+      "developmentClient": false,
+      "distribution": "internal",
+      "env": {
+        "APP_VARIANT": "diagnostic",
+        "EXPO_PUBLIC_BUILD_MODE": "preview",
+        "APP_VERSION": "2.0.0",
+        "USE_DEV_CLIENT": "false"
+      },
+      "android": {
+        "gradleCommand": ":app:assembleDiagnosticRelease"
+      }
+    },
+
     "production": {
       "developmentClient": false,
       "distribution": "store",

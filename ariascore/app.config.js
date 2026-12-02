@@ -9,6 +9,10 @@ const APP_VARIANTS = {
     name: "AriaScore Preview",
     packageName: "com.jlayne246.ariascore.preview",
   },
+  diagnostic: {
+    name: "AriaScore Diagnostic",
+    packageName: "com.jlayne246.ariascore.diagnostic",
+  },
   production: {
     name: "AriaScore",
     packageName: "com.jlayne246.ariascore",
@@ -21,7 +25,8 @@ function getAppVariant() {
   if (
     variant === "development" ||
     variant === "preview" ||
-    variant === "production"
+    variant === "production" ||
+    variant === "diagnostic"
   ) {
     return variant;
   }
