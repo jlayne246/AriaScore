@@ -44,7 +44,8 @@
         "USE_DEV_CLIENT": "false"
       },
       "android": {
-        "gradleCommand": ":app:assembleDiagnosticRelease"
+        "resourceClass": "large",
+        "gradleCommand": ":app:assembleDiagnosticRelease -PreactNativeArchitectures=arm64-v8a --max-workers=2 --no-parallel"
       }
     },
 
