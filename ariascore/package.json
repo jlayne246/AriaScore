@@ -70,7 +70,6 @@
     "postcss": "^8.4.27",
     "react": "19.3.0",
     "react-native": "0.88.1",
-    "react-native-blob-util": "^0.22.2",
     "react-native-draggable-flatlist": "^4.0.3",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-nitro-image": "^0.15.2",
