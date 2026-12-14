@@ -15,7 +15,6 @@
         "USE_DEV_CLIENT": "true"
       }
     },
-
     "preview": {
       "developmentClient": false,
       "distribution": "internal",
@@ -30,9 +29,10 @@
       "android": {
         "gradleCommand": ":app:assemblePreviewRelease"
       },
-      "autoIncrement": true
+      "autoIncrement": true,
+      "channel": "preview",
+      "environment": "preview"
     },
-
     "production": {
       "developmentClient": false,
       "distribution": "store",
@@ -44,9 +44,10 @@
         "APP_VARIANT": "production",
         "APP_VERSION": "2.0.0",
         "USE_DEV_CLIENT": "false"
-      }
+      },
+      "channel": "production",
+      "environment": "production"
     },
-
     "ios-simulator": {
       "developmentClient": false,
       "distribution": "internal",
@@ -56,10 +57,12 @@
       "env": {
         "APP_VARIANT": "preview",
         "APP_VERSION": "2.0.0",
-        "USE_DEV_CLIENT": "false"
-      }
+        "USE_DEV_CLIENT": "false",
+        "EXPO_PUBLIC_BUILD_MODE": "preview"
+      },
+      "channel": "preview",
+      "environment": "preview"
     },
-
     "production-apk": {
       "developmentClient": false,
       "distribution": "internal",
@@ -71,7 +74,9 @@
         "APP_VARIANT": "production",
         "APP_VERSION": "2.0.0",
         "USE_DEV_CLIENT": "false"
-      }
+      },
+      "channel": "production",
+      "environment": "production"
     }
   },
   "submit": {
