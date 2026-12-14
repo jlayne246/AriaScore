@@ -110,9 +110,11 @@ export default function SoftwareUpdatesCard() {
         ? "Downloading update…"
         : operation === "checking" || isChecking || isStartupProcedureRunning
           ? "Checking for updates…"
-          : pending
-            ? "An update is ready to apply. Restart now or the next time you open AriaScore."
-            : feedback?.text ?? (isUpdateAvailable
+          : feedback?.error
+            ? feedback.text
+            : pending
+              ? "An update is ready to apply. Restart now or close and reopen AriaScore later."
+              : feedback?.text ?? (isUpdateAvailable
               ? "An update is available."
               : "Updates are checked automatically when AriaScore starts.");
 
