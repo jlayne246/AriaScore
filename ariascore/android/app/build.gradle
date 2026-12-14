@@ -97,6 +97,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 7
         versionName appVersionName
+        manifestPlaceholders["otaUpdatesEnabled"] = "false"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
@@ -114,12 +115,14 @@ android {
         production {
             dimension "environment"
             applicationId 'com.jlayne246.ariascore'
+            manifestPlaceholders["otaUpdatesEnabled"] = "true"
             resValue "string", "app_name", "AriaScore"
         }
 
         preview {
             dimension "environment"
             applicationId 'com.jlayne246.ariascore.preview'
+            manifestPlaceholders["otaUpdatesEnabled"] = "true"
             versionNameSuffix "-preview"
             resValue "string", "app_name", "AriaScore Preview"
         }
