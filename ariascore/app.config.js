@@ -120,8 +120,14 @@ export default ({ config }) => {
       package: variantConfig.packageName,
     },
 
+    // Bump this runtime whenever native code or native dependencies change.
+    runtimeVersion: "2.0.0-ota.1",
+
     updates: {
       ...config.updates,
+      enabled: appVariant === "preview" || appVariant === "production",
+      url: "https://u.expo.dev/3d7912dd-b338-46d4-9545-b1933e85224a",
+      checkAutomatically: "ON_LOAD",
       fallbackToCacheTimeout: 0,
     },
 
