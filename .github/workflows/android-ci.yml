@@ -1,47 +1,119 @@
-name: Android CI
+name: AriaScore CI
 
 on:
-  pull_request:
-    branches: [main]
   push:
-    branches: [main]
+    paths:
+      - 'ariascore/**'
+      - '.github/workflows/android-ci.yml'
+  pull_request:
+    paths:
+      - 'ariascore/**'
+      - '.github/workflows/android-ci.yml'
+  workflow_dispatch:
+    inputs:
+      native_build:
+        description: 'Also compile an ARM64 Android preview APK'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ariascore-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+  EXPO_NO_TELEMETRY: '1'
+  APP_VARIANT: preview
+  APP_VERSION: '2.0.0'
+  USE_DEV_CLIENT: 'false'
+  EXPO_PUBLIC_BUILD_MODE: preview
+
+defaults:
+  run:
+    working-directory: ariascore
 
 jobs:
-  android:
+  validate:
+    name: Application validation
     runs-on: ubuntu-latest
-
+    timeout-minutes: 30
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: 20
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
           cache: npm
           cache-dependency-path: ariascore/package-lock.json
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npx --no-install tsc --noEmit
+
+      - name: Jest tests
+        run: npm test -- --ci --runInBand
+
+      - name: Validate OTA configuration
+        run: python3 scripts/check-ota-config.py
+
+      - name: Expo Doctor (advisory)
+        run: npx --yes expo-doctor
+        continue-on-error: true
+
+      - name: Android JavaScript and assets export
+        run: npx --no-install expo export --platform android --output-dir dist/ci-android
+
+      - name: iOS JavaScript and assets export
+        run: npx --no-install expo export --platform ios --output-dir dist/ci-ios
+
+      - name: Confirm native configuration is unchanged
+        run: git diff --exit-code -- android/app/src/main/AndroidManifest.xml android/app/src/main/res/values/strings.xml ios/AriaScorePreview/Supporting/Expo.plist app.config.js eas.json
+
+  android:
+    name: Android native smoke build (ARM64)
+    needs: validate
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.native_build) || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ariascore/package-lock.json
+
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
 
-      - name: Install dependencies
-        working-directory: ariascore
+      - name: Install locked dependencies
         run: npm ci
 
-      - name: TypeScript check
-        working-directory: ariascore
-        run: npx tsc --noEmit
+      - name: Install Android SDK components
+        run: sdkmanager 'platforms;android-37' 'build-tools;36.0.0'
 
-      - name: Expo doctor
-        working-directory: ariascore
-        run: npx expo-doctor
-        continue-on-error: true
-
-      - name: Build Android debug APK
+      - name: Compile Android preview (ARM64 only)
         working-directory: ariascore/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew :app:assemblePreviewRelease -PreactNativeArchitectures=arm64-v8a --max-workers=2 --no-parallel --stacktrace
+
+      - name: Preserve smoke-build APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-preview-arm64-ci-only
+          path: ariascore/android/app/build/outputs/apk/preview/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
