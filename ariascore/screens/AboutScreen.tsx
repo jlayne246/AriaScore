@@ -12,6 +12,7 @@ import * as Application from "expo-application";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../utils/theme/useAppTheme";
+import SoftwareUpdatesCard from "../components/about/SoftwareUpdatesCard";
 
 export default function AboutScreen() {
   const { colors } = useAppTheme();
@@ -148,6 +149,8 @@ export default function AboutScreen() {
           musicians, accompanists, and conductors.
         </Text>
       </View>
+
+      <SoftwareUpdatesCard />
 
       <View
         style={{
