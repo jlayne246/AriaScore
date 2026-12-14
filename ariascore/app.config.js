@@ -123,8 +123,13 @@ export default ({ config }) => {
       package: variantConfig.packageName,
     },
 
+    // Change this runtime for every incompatible native build.
+    runtimeVersion: "2.0.0-sdk54-ota.1",
     updates: {
       ...config.updates,
+      enabled: appVariant !== "development",
+      url: "https://u.expo.dev/3d7912dd-b338-46d4-9545-b1933e85224a",
+      checkAutomatically: "ON_LOAD",
       fallbackToCacheTimeout: 0,
     },
 
