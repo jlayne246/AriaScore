@@ -192,7 +192,7 @@ export default function SoftwareUpdatesCard() {
           style={({ pressed }) => ({
             flexDirection: "row",
             alignItems: "center",
-            alignSelf: "flex-start",
+            alignSelf: "center",
             gap: 8,
             opacity: busy ? 0.65 : pressed ? 0.7 : 1,
             paddingVertical: 4,
