@@ -42,6 +42,8 @@ class AriaScoreAudioModule : Module() {
     private var captureThread: Thread? = null
     @Volatile private var capturing = false
     @Volatile private var detectedFrequency = 0.0
+    @Volatile private var tunerLevelDb = -100.0
+    @Volatile private var tunerSensitivity = 1
 
     override fun definition() = ModuleDefinition {
         Name("AriaScoreAudio")
@@ -79,6 +81,8 @@ class AriaScoreAudioModule : Module() {
         AsyncFunction("startTuner") { synchronized(guard) { startTunerLocked() } }
         AsyncFunction("stopTuner") { synchronized(guard) { stopTunerLocked() } }
         AsyncFunction("tunerFrequency") { detectedFrequency }
+        AsyncFunction("tunerLevel") { tunerLevelDb }
+        AsyncFunction("setTunerSensitivity") { level:Int -> tunerSensitivity=level.coerceIn(0,2);Unit }
         AsyncFunction("loadMedia") { uri: String -> synchronized(guard) { loadMediaLocked(uri) } }
         AsyncFunction("playMedia") { synchronized(guard) { media?.let{requestFocusLocked();it.start()}; Unit } }
         AsyncFunction("pauseMedia") { synchronized(guard) { if(media?.isPlaying==true)media?.pause();releaseFocusIfIdleLocked(); Unit } }
@@ -259,13 +263,17 @@ class AriaScoreAudioModule : Module() {
         val input=recorder;recorder=null
         try {input?.stop()} catch (_:Exception){}
         try {captureThread?.join(300)} catch (_:InterruptedException){}
-        captureThread=null;input?.release();detectedFrequency=0.0
+        captureThread=null;input?.release();detectedFrequency=0.0;tunerLevelDb=-100.0
     }
     // YIN cumulative mean normalized difference, with parabolic refinement.
     private fun estimatePitch(x:DoubleArray, sampleRate:Double):Double {
         val mean=x.average()
         val energy=x.sumOf{(it-mean)*(it-mean)}/x.size
-        if(energy<0.000005)return 0.0
+        tunerLevelDb=10*log10(max(energy,1e-10))
+        val sensitivity=tunerSensitivity
+        val gate=when(sensitivity){0->0.000005;1->0.00000016;else->0.000000025}
+        val threshold=when(sensitivity){0->0.15;1->0.22;else->0.28}
+        if(energy<gate)return 0.0
         val maxLag=min(x.size/2-1,(sampleRate/30).toInt())
         val minLag=max(2,(sampleRate/2000).toInt())
         val d=DoubleArray(maxLag+1)
@@ -279,7 +287,7 @@ class AriaScoreAudioModule : Module() {
         }
         var lag=minLag
         while(lag<maxLag-1){
-            if(d[lag]<0.15){
+            if(d[lag]<threshold){
                 while(lag<maxLag-1&&d[lag+1]<d[lag])lag++
                 val a=d[lag-1];val b=d[lag];val c=d[lag+1]
                 val denominator=a-2*b+c

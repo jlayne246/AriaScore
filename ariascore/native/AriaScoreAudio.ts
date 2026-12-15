@@ -17,6 +17,8 @@ interface AudioModule {
   startTuner?(): Promise<void>;
   stopTuner?(): Promise<void>;
   tunerFrequency?(): Promise<number>;
+  tunerLevel?(): Promise<number>;
+  setTunerSensitivity?(level:number): Promise<void>;
   loadMedia?(uri:string): Promise<void>;
   playMedia?(): Promise<void>;
   pauseMedia?(): Promise<void>;
@@ -119,3 +121,7 @@ export function subscribeAudioInterruption(callback:()=>void){
    }
  };
 }
+
+export const tunerSensitivityAvailable=typeof native?.setTunerSensitivity==="function"&&typeof native?.tunerLevel==="function";
+export function setTunerSensitivity(level:number){return serial(async()=>{await native?.setTunerSensitivity?.(level);});}
+export function tunerLevel(){return native?.tunerLevel?.()??Promise.resolve(-100);}

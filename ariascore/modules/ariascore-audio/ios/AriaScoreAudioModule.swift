@@ -18,6 +18,8 @@ public class AriaScoreAudioModule: Module {
   private let tunerEngine=AVAudioEngine()
   private let tunerLock=NSLock()
   private var tunerReading:Double=0
+  private var tunerLevelDb:Double = -100
+  private var tunerSensitivity=1
   private var tunerActive=false
   private var tunerSamples:[Double]=[]
   private var tunerTapInstalled=false
@@ -89,6 +91,8 @@ public class AriaScoreAudioModule: Module {
       self.tunerLock.lock(); defer {self.tunerLock.unlock()}
       return self.tunerReading
     }
+    AsyncFunction("tunerLevel") { () -> Double in self.tunerLock.lock();defer{self.tunerLock.unlock()};return self.tunerLevelDb }
+    AsyncFunction("setTunerSensitivity") { (level:Int) in self.tunerLock.lock();defer{self.tunerLock.unlock()};self.tunerSensitivity=max(0,min(2,level)) }
     AsyncFunction("loadMedia") { (uri:String) in
       self.lock.lock();defer{self.lock.unlock()}
       try self.loadMediaLocked(uri)
@@ -309,7 +313,7 @@ public class AriaScoreAudioModule: Module {
     do {try tunerEngine.start()} catch {stopTunerLocked();throw error}
   }
   private func stopTunerLocked() {
-    tunerLock.lock();tunerActive=false;tunerReading=0;tunerSamples=[];tunerLock.unlock()
+    tunerLock.lock();tunerActive=false;tunerReading=0;tunerLevelDb = -100;tunerSamples=[];tunerLock.unlock()
     if tunerTapInstalled {tunerEngine.inputNode.removeTap(onBus:0);tunerTapInstalled=false}
     if tunerEngine.isRunning {tunerEngine.stop()}
     tunerEngine.reset()
@@ -317,7 +321,13 @@ public class AriaScoreAudioModule: Module {
   private func estimatePitch(_ x:[Double],_ sampleRate:Double)->Double {
     let mean=x.reduce(0,+)/Double(x.count)
     let energy=x.reduce(0){$0+($1-mean)*($1-mean)}/Double(x.count)
-    if energy<0.000005{return 0}
+    tunerLock.lock()
+    tunerLevelDb=10*log10(max(energy,1e-10))
+    let sensitivity=tunerSensitivity
+    tunerLock.unlock()
+    let gate:Double=sensitivity==0 ? 0.000005 : sensitivity==1 ? 0.00000016 : 0.000000025
+    let threshold:Double=sensitivity==0 ? 0.15 : sensitivity==1 ? 0.22 : 0.28
+    if energy<gate{return 0}
     let maxLag=min(x.count/2-1,Int(sampleRate/30))
     let minLag=max(2,Int(sampleRate/2000))
     guard maxLag>minLag+1 else{return 0}
@@ -332,7 +342,7 @@ public class AriaScoreAudioModule: Module {
     }
     var lag=minLag
     while lag<maxLag-1 {
-      if d[lag]<0.15 {
+      if d[lag]<threshold {
         while lag<maxLag-1 && d[lag+1]<d[lag] {lag+=1}
         let a=d[lag-1],b=d[lag],c=d[lag+1]
         let denominator=a-2*b+c
