@@ -129,11 +129,16 @@ export async function createAnnotatedPdf(source: string, annotations: Annotation
     const copied=await pdf.copyPages(original,Array.from({length:end-start+1},(_,i)=>start-1+i));
     copied.forEach(page=>pdf.addPage(page));
   }
+  await flattenPageAnnotations(pdf, pdf.getPages(), annotations, start-1);
+  return pdf.saveAsBase64();
+}
+
+// Scope links to the copied pages of this occurrence of the score.
+export async function flattenPageAnnotations(pdf: PDFDocument, pages: PDFPage[], annotations: Annotation[], sourceOffset: number): Promise<void> {
   const fonts={system:await pdf.embedFont(StandardFonts.Helvetica),serif:await pdf.embedFont(StandardFonts.TimesRoman),monospace:await pdf.embedFont(StandardFonts.Courier)};
-  const pages=pdf.getPages();
   const grouped=new Map<number,Annotation[]>();
   for(const annotation of annotations) {
-    const index=annotation.pageIndex-(start-1);
+    const index=annotation.pageIndex-sourceOffset;
     if(index<0||index>=pages.length) continue;
     const list=grouped.get(index)??[];
     list.push(annotation); grouped.set(index,list);
@@ -175,11 +180,10 @@ export async function createAnnotatedPdf(source: string, annotations: Annotation
             drawText(page,font,label,box.center,fs,mw,foreground,item.opacity);
           }
         }
-        const target=pages[item.targetPageIndex-(start-1)];
+        const target=pages[item.targetPageIndex-sourceOffset];
         if(target) addLink(page,item,box,g,target);
       }
     }
     page.pushOperators(popGraphicsState());
   }
-  return pdf.saveAsBase64();
 }

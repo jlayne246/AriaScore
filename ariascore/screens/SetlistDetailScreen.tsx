@@ -61,6 +61,7 @@ import AddScoreToSetlistModal, {
 
 import DeleteModal from "../components/DeleteModal";
 
+import SetlistPdfExportModal from "../components/setlists/SetlistPdfExportModal";
 import SetlistDetailHeader from "../components/setlists/SetlistDetailHeader";
 import SetlistDetailOverview from "../components/setlists/SetlistDetailOverview";
 import SetlistEntryCard from "../components/setlists/SetlistEntryCard";
@@ -97,6 +98,8 @@ export default function SetlistDetailScreen({
 
   const [allScores, setAllScores] =
     useState<MusicItemWithAllData[]>([]);
+
+  const [exportEntries, setExportEntries] = useState<SetlistEntryWithMusic[] | null>(null);
 
   const [loading, setLoading] =
     useState(true);
@@ -841,6 +844,8 @@ export default function SetlistDetailScreen({
             setAddScoresVisible(true)
           }
 
+          onExport={entries.length && !loading ? () => setExportEntries([...entriesRef.current]) : undefined}
+
           onEdit={editSetlist}
 
           onEditNotes={
@@ -1106,6 +1111,7 @@ export default function SetlistDetailScreen({
         }
       />
 
+      {setlist && exportEntries && <SetlistPdfExportModal title={setlist.name} entries={exportEntries} onClose={() => setExportEntries(null)} />}
       {renderDialog()}
     </View>
   );

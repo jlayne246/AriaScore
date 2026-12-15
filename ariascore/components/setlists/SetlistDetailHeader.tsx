@@ -27,6 +27,7 @@ interface Props {
   onEditNotes: () => void;
   onSettings: () => void;
   onDelete: () => void;
+  onExport?: () => void;
 }
 
 export default function SetlistDetailHeader({
@@ -38,6 +39,7 @@ export default function SetlistDetailHeader({
   onEditNotes,
   onSettings,
   onDelete,
+  onExport,
 }: Props) {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
@@ -79,6 +81,9 @@ export default function SetlistDetailHeader({
           {title}
         </Text>
 
+        {onExport && <TouchableOpacity onPress={onExport} style={styles.action} accessibilityRole="button" accessibilityLabel="Export setlist">
+          <Ionicons name="share-outline" size={23} color={colors.accent} />
+        </TouchableOpacity>}
         <SetlistContextMenu
           accessibilityLabel="Setlist options"
           actions={[
