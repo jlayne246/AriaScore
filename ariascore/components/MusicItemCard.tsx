@@ -1,5 +1,5 @@
 import { useAppTheme } from "../utils/theme/useAppTheme";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   type ViewStyle,
@@ -134,6 +134,26 @@ const MusicItemCard: React.FC<Props> = ({
     useNavigation<NavigationProp>();
 
   const [thumbnailUri, setThumbnailUri] = useState("");
+  const pendingExport = useRef<(() => void) | null>(null);
+  const exportFrame = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    pendingExport.current = null;
+    if (exportFrame.current !== null) cancelAnimationFrame(exportFrame.current);
+  }, []);
+
+  const handleMenuClose = () => {
+    const action = pendingExport.current;
+    pendingExport.current = null;
+    if (!action) return;
+    // Let the closing popup leave the render tree before mounting a native modal.
+    exportFrame.current = requestAnimationFrame(() => {
+      exportFrame.current = requestAnimationFrame(() => {
+        exportFrame.current = null;
+        action();
+      });
+    });
+  };
 
   const [showDeleteConfirmation, setShowDeleteConfirmation] =
     useState(false);
@@ -326,7 +346,7 @@ const MusicItemCard: React.FC<Props> = ({
   );
 
   const menu = (
-      <Menu>
+      <Menu onClose={handleMenuClose}>
         <MenuTrigger
           style={{ paddingHorizontal: 12, paddingVertical: 8 }}
           customStyles={libraryLayout ? {
@@ -395,7 +415,9 @@ const MusicItemCard: React.FC<Props> = ({
             icon="share-outline"
             label="Export Score"
             disabled={!onShare || item.id == null || !item.uri}
-            onPress={() => onShare?.(item.id)}
+            onPress={() => {
+              if (onShare && item.id != null) pendingExport.current = () => onShare(item.id);
+            }}
           />
 
           <MusicMenuItem
