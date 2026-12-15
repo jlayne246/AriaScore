@@ -1,13 +1,15 @@
 import { requireOptionalNativeModule } from "expo";
-export interface MetronomeConfig { bpm: number; beats: number; subdivision: number; accent: boolean; volume: number }
+export interface MetronomeConfig { bpm: number; beats: number; subdivision: number; accentMask: number; volume: number }
 interface AudioModule {
   startMetronome(bpm: number, beats: number, subdivision: number, accent: boolean, volume: number): Promise<void>;
+  startMetronomePattern?(bpm: number, beats: number, subdivision: number, accentMask: number, volume: number): Promise<void>;
   stopMetronome(): Promise<void>;
   setMetronomeVolume(volume: number): Promise<void>;
   metronomeFrame(): Promise<number>;
 }
 const native = requireOptionalNativeModule<AudioModule>("AriaScoreAudio");
 export const audioAvailable = native != null;
+export const customAccentsAvailable = typeof native?.startMetronomePattern === "function";
 let queue: Promise<unknown> = Promise.resolve();
 function serial<T>(work: () => Promise<T>): Promise<T> {
   const next = queue.then(work, work);
@@ -17,7 +19,12 @@ function serial<T>(work: () => Promise<T>): Promise<T> {
 export function startMetronome(c: MetronomeConfig) {
   return serial(async () => {
     if (!native) throw new Error("Install a developer build containing the AriaScore audio module.");
-    await native.startMetronome(c.bpm,c.beats,c.subdivision,c.accent,c.volume);
+    if (native.startMetronomePattern) {
+      await native.startMetronomePattern(c.bpm,c.beats,c.subdivision,c.accentMask,c.volume);
+    } else {
+      if (c.accentMask > 1) throw new Error("Custom accents require a newer native build.");
+      await native.startMetronome(c.bpm,c.beats,c.subdivision,c.accentMask === 1,c.volume);
+    }
   });
 }
 export function stopMetronome() { return serial(async () => { await native?.stopMetronome(); }); }

@@ -15,15 +15,33 @@ class AriaScoreAudioModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("AriaScoreAudio")
         AsyncFunction("startMetronome") { bpm: Int, beats: Int, subdivision: Int, accent: Boolean, volume: Double ->
+            startPattern(bpm, beats, subdivision, if (accent) 1 else 0, volume)
+        }
+        AsyncFunction("startMetronomePattern") { bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double ->
+            startPattern(bpm, beats, subdivision, accentMask, volume)
+        }
+        AsyncFunction("stopMetronome") { synchronized(guard) { stopLocked() } }
+        AsyncFunction("setMetronomeVolume") { volume: Double ->
+            synchronized(guard) { track?.setVolume(volume.coerceIn(0.0, 1.0).toFloat()); Unit }
+        }
+        AsyncFunction("metronomeFrame") {
+            synchronized(guard) { track?.playbackHeadPosition?.toLong()?.and(0xffffffffL)?.toDouble() ?: -1.0 }
+        }
+        OnDestroy { synchronized(guard) { stopLocked() } }
+        OnActivityEntersBackground { synchronized(guard) { stopLocked() } }
+    }
+
+    private fun startPattern(bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double) {
             synchronized(guard) {
                 require(bpm in 20..300 && beats in 1..12 && subdivision in 1..4 && volume in 0.0..1.0)
+                require(accentMask in 0 until (1 shl beats))
                 stopLocked()
                 // A whole bar loops in native audio; no JS callback drives the clicks.
                 val length = (rate * 60.0 * beats / bpm).roundToInt()
                 val samples = ShortArray(length)
                 for (step in 0 until beats * subdivision) {
                     val start = (step.toDouble() * length / (beats * subdivision)).roundToInt()
-                    val downbeat = accent && step == 0
+                    val downbeat = step % subdivision == 0 && (accentMask and (1 shl (step / subdivision))) != 0
                     val main = step % subdivision == 0
                     val frequency = if (downbeat) 1800.0 else if (main) 1200.0 else 800.0
                     val gain = if (downbeat) 0.8 else if (main) 0.55 else 0.28
@@ -53,17 +71,6 @@ class AriaScoreAudioModule : Module() {
                 }
             }
         }
-        AsyncFunction("stopMetronome") { synchronized(guard) { stopLocked() } }
-        AsyncFunction("setMetronomeVolume") { volume: Double ->
-            synchronized(guard) { track?.setVolume(volume.coerceIn(0.0, 1.0).toFloat()); Unit }
-        }
-        AsyncFunction("metronomeFrame") {
-            synchronized(guard) { track?.playbackHeadPosition?.toLong()?.and(0xffffffffL)?.toDouble() ?: -1.0 }
-        }
-        OnDestroy { synchronized(guard) { stopLocked() } }
-        OnActivityEntersBackground { synchronized(guard) { stopLocked() } }
-    }
-
     private fun stopLocked() {
         val old = track ?: return
         track = null

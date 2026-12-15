@@ -12,9 +12,34 @@ public class AriaScoreAudioModule: Module {
   public func definition() -> ModuleDefinition {
     Name("AriaScoreAudio")
     AsyncFunction("startMetronome") { (bpm: Int, beats: Int, subdivision: Int, accent: Bool, volume: Double) in
+      try self.startPattern(bpm: bpm, beats: beats, subdivision: subdivision, accentMask: accent ? 1 : 0, volume: volume)
+    }
+    AsyncFunction("startMetronomePattern") { (bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double) in
+      try self.startPattern(bpm: bpm, beats: beats, subdivision: subdivision, accentMask: accentMask, volume: volume)
+    }
+    AsyncFunction("stopMetronome") {
+      self.lock.lock(); defer { self.lock.unlock() }
+      self.stopLocked()
+    }
+    AsyncFunction("setMetronomeVolume") { (volume: Double) in
+      self.lock.lock(); defer { self.lock.unlock() }
+      self.player.volume = Float(max(0, min(1, volume)))
+    }
+    AsyncFunction("metronomeFrame") { () -> Double in
+      self.lock.lock(); defer { self.lock.unlock() }
+      guard self.player.isPlaying, let nodeTime = self.player.lastRenderTime,
+            let time = self.player.playerTime(forNodeTime: nodeTime) else { return -1 }
+      return Double(time.sampleTime)
+    }
+    OnDestroy {
+      self.lock.lock(); defer { self.lock.unlock() }
+      self.stopLocked()
+    }
+  }
+  private func startPattern(bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double) throws {
       self.lock.lock()
       defer { self.lock.unlock() }
-      guard (20...300).contains(bpm), (1...12).contains(beats), (1...4).contains(subdivision), (0...1).contains(volume) else {
+      guard (20...300).contains(bpm), (1...12).contains(beats), (1...4).contains(subdivision), (0...1).contains(volume), accentMask >= 0, accentMask < (1 << beats) else {
         throw NSError(domain: "AriaScoreAudio", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid metronome settings."])
       }
       self.stopLocked()
@@ -28,7 +53,7 @@ public class AriaScoreAudioModule: Module {
       for i in 0..<length { samples[i] = 0 }
       for step in 0..<(beats * subdivision) {
         let start = Int((Double(step) * Double(length) / Double(beats * subdivision)).rounded())
-        let downbeat = accent && step == 0
+        let downbeat = step % subdivision == 0 && (accentMask & (1 << (step / subdivision))) != 0
         let main = step % subdivision == 0
         let frequency: Double = downbeat ? 1800 : main ? 1200 : 800
         let gain: Double = downbeat ? 0.8 : main ? 0.55 : 0.28
@@ -56,25 +81,6 @@ public class AriaScoreAudioModule: Module {
         self.stopLocked()
         throw error
       }
-    }
-    AsyncFunction("stopMetronome") {
-      self.lock.lock(); defer { self.lock.unlock() }
-      self.stopLocked()
-    }
-    AsyncFunction("setMetronomeVolume") { (volume: Double) in
-      self.lock.lock(); defer { self.lock.unlock() }
-      self.player.volume = Float(max(0, min(1, volume)))
-    }
-    AsyncFunction("metronomeFrame") { () -> Double in
-      self.lock.lock(); defer { self.lock.unlock() }
-      guard self.player.isPlaying, let nodeTime = self.player.lastRenderTime,
-            let time = self.player.playerTime(forNodeTime: nodeTime) else { return -1 }
-      return Double(time.sampleTime)
-    }
-    OnDestroy {
-      self.lock.lock(); defer { self.lock.unlock() }
-      self.stopLocked()
-    }
   }
   private func stopLocked() {
     if player.isPlaying { player.stop() }
