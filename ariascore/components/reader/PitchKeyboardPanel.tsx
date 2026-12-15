@@ -300,7 +300,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
 }
 const styles=StyleSheet.create({
   panel:{borderWidth:1,padding:12,gap:8,zIndex:2100,elevation:24},
-  dock:{flexShrink:0,borderTopLeftRadius:14,borderTopRightRadius:14,paddingHorizontal:12,paddingTop:6,gap:9},
+  dock:{flexShrink:0,borderTopLeftRadius:14,borderTopRightRadius:14,paddingHorizontal:12,paddingTop:2,gap:9},
   row:{flexDirection:"row",alignItems:"center",gap:6,flexWrap:"wrap"},
   button:{minHeight:42,borderWidth:1,borderRadius:8,paddingHorizontal:10,alignItems:"center",justifyContent:"center"},
   close:{width:44,height:44,alignItems:"center",justifyContent:"center"},
