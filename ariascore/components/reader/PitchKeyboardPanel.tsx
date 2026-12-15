@@ -1,5 +1,5 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from "react";
-import {AppState,Pressable,Text,View,StyleSheet,useWindowDimensions,ScrollView,PanResponder,Animated,Easing,type GestureResponderEvent} from "react-native";
+import {AppState,Pressable,Text,View,StyleSheet,useWindowDimensions,ScrollView,PanResponder,Animated,type GestureResponderEvent} from "react-native";
 import {Ionicons} from "@expo/vector-icons";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import Slider from "@react-native-community/slider";
@@ -10,18 +10,14 @@ import TunerPanel from "./TunerPanel";
 import Svg,{Rect} from "react-native-svg";
 import {readMusicPreferences,saveMusicPreferences} from "../../src/services/audio/preferences";
 
-export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockHeight}:{visible:boolean;focused:boolean;onClose:()=>void;mode:"pitch"|"keyboard";onDockHeight:(height:number)=>void}) {
+export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockHeight,dockHeight,dockInteractive}:{visible:boolean;focused:boolean;onClose:()=>void;mode:"pitch"|"keyboard";onDockHeight:(height:number)=>void;dockHeight:Animated.Value;dockInteractive:boolean}) {
   const {colors}=useAppTheme();
   const {width,height}=useWindowDimensions();
   const insets=useSafeAreaInsets();
-  const dockReveal=useRef(new Animated.Value(0)).current;
   const [measuredDock,setMeasuredDock]=useState(0);
-  useEffect(()=>{
-    if(!visible||mode!=="keyboard"){dockReveal.setValue(0);setMeasuredDock(0);return;}
-    if(measuredDock<=0)return;
-    const animation=Animated.timing(dockReveal,{toValue:1,duration:220,easing:Easing.out(Easing.cubic),useNativeDriver:true});
-    animation.start();return()=>animation.stop();
-  },[visible,mode,measuredDock,dockReveal]);
+  useEffect(()=>{if(!visible||mode!=="keyboard")setMeasuredDock(0);},[visible,mode]);
+  // The visible portion is exactly the space reserved by the score.
+  const dockTranslation=React.useMemo(()=>Animated.subtract(measuredDock,dockHeight),[measuredDock,dockHeight]);
   const [pitchTab,setPitchTab]=useState<"reference"|"tuner">("reference");
   const [keyWidth,setKeyWidth]=useState(52);
   const [keyHeightPreference,setKeyHeightPreference]=useState(130);
@@ -178,7 +174,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   const rangeLeft=totalWidth?Math.min(overviewWidth,offset/totalWidth*overviewWidth):0;
   const rangeWidth=totalWidth?Math.min(overviewWidth,viewportWidth/totalWidth*overviewWidth):0;
   const iconButton=(name:keyof typeof Ionicons.glyphMap,label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={action} style={[styles.navButton,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border,opacity:disabled?0.4:1}]}><Ionicons name={name} size={19} color={colors.accent}/></Pressable>;
-  return <Animated.View onLayout={docked?e=>{const h=e.nativeEvent.layout.height;setMeasuredDock(h);onDockHeight(h);}:undefined} style={[styles.panel,docked?[styles.dock,{position:"absolute",bottom:0,left:0,right:0}]:{position:"absolute",right:12,top:80,width:Math.min(380,width-24),borderRadius:14},{backgroundColor:colors.elevated,borderColor:colors.border},docked&&{paddingBottom:Math.max(8,insets.bottom),opacity:measuredDock>0?1:0,transform:[{translateY:dockReveal.interpolate({inputRange:[0,1],outputRange:[measuredDock,0]})}]}]}>
+  return <Animated.View pointerEvents={docked&&!dockInteractive?"none":"auto"} accessibilityElementsHidden={docked&&!dockInteractive} importantForAccessibility={docked&&!dockInteractive?"no-hide-descendants":"auto"} onLayout={docked?e=>{const h=e.nativeEvent.layout.height;setMeasuredDock(h);onDockHeight(h);}:undefined} style={[styles.panel,docked?[styles.dock,{position:"absolute",bottom:0,left:0,right:0}]:{position:"absolute",right:12,top:80,width:Math.min(380,width-24),borderRadius:14},{backgroundColor:colors.elevated,borderColor:colors.border},docked&&{paddingBottom:Math.max(8,insets.bottom),opacity:measuredDock>0?1:0,transform:[{translateY:dockTranslation}]}]}>
     {docked&&<View style={styles.resizeHandle} accessibilityRole="adjustable" accessibilityLabel="Keyboard panel height" accessibilityValue={{min:72,max:Math.round(maxKeyHeight),now:Math.round(keyHeight)}} accessibilityActions={[{name:"increment"},{name:"decrement"}]} onAccessibilityAction={e=>setKeyHeightPreference(clampHeight(keyHeight+(e.nativeEvent.actionName==="increment"?20:-20)))} {...resizeResponder.panHandlers}><View pointerEvents="none" style={{width:44,height:5,borderRadius:3,backgroundColor:colors.secondaryText}}/></View>}
     <View style={docked?styles.dockToolbar:styles.row}><Text style={{flex:docked?0:1,color:colors.text,fontSize:docked?14:18,fontWeight:"700"}}>{docked?"Keyboard":"Pitch & Tuner"}</Text>
       {docked&&<><Pressable accessibilityRole="button" accessibilityLabel="Sustain (extend notes after release)" accessibilityState={{selected:sustain}} onPress={()=>{stop();setSustain(v=>!v);}} style={[styles.navButton,{backgroundColor:sustain?colors.selectedBackground:colors.surfaceSecondary,borderColor:colors.border}]}><Text style={{color:sustain?colors.accent:colors.secondaryText,fontSize:10,fontWeight:"700"}}>SUS</Text></Pressable><Text numberOfLines={1} style={{flex:1,color:colors.secondaryText,fontSize:11}}>{playing===null?"":noteName(playing)}</Text><Ionicons name="volume-medium-outline" size={18} color={colors.secondaryText}/><Slider style={{width:Math.min(160,width*0.26),height:32}} minimumValue={0} maximumValue={1} value={volume} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.separator} thumbTintColor={colors.accent} onSlidingComplete={v=>{stop();setVolume(v);}}/></>}
