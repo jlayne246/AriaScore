@@ -6,14 +6,14 @@ import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { audioAvailable, customAccentsAvailable, startMetronome, stopMetronome, setMetronomeVolume, metronomeFrame, type MetronomeConfig } from "../../native/AriaScoreAudio";
 import { clampTempo, tapTempo, beatUnits, trimAccentMask, toggleAccent, isAccented, pulseAtFrame } from "../../src/services/audio/metronome";
 
-export default function MetronomePanel({visible,focused,onClose}: {visible:boolean;focused:boolean;onClose:()=>void}) {
+export default function MetronomePanel({visible,focused,onClose,pulseOpacity}: {visible:boolean;focused:boolean;onClose:()=>void;pulseOpacity:Animated.Value}) {
   const {colors}=useAppTheme();
   const [config,setConfig]=useState<MetronomeConfig>({bpm:96,beats:4,subdivision:1,accentMask:1,volume:0.7});
   const [running,setRunning]=useState(false);
   const [beat,setBeat]=useState(-1);
   const [unit,setUnit]=useState<number>(4);
   const [flash,setFlash]=useState(false);
-  const opacity=useRef(new Animated.Value(0)).current;
+  const opacity=pulseOpacity;
   const flashRef=useRef(false);
   flashRef.current=flash;
   useEffect(()=>{if(!flash)opacity.setValue(0);},[flash,opacity]);
@@ -34,7 +34,7 @@ export default function MetronomePanel({visible,focused,onClose}: {visible:boole
   },[focused]);
   useEffect(()=>{
     const sub=AppState.addEventListener("change",state=>{if(state!=="active")halt();});
-    return()=>{sub.remove();generation.current++;active.current=false;void stopMetronome().catch(()=>{});};
+    return()=>{sub.remove();generation.current++;active.current=false;opacity.setValue(0);void stopMetronome().catch(()=>{});};
   },[]);
   useEffect(()=>{
     if(!running)return;
@@ -81,21 +81,8 @@ export default function MetronomePanel({visible,focused,onClose}: {visible:boole
     const bpm=tapTempo(taps.current);if(bpm!==null)tempo(bpm);
   };
   const button=(label:string,action:()=>void,selected=false)=><Pressable accessibilityRole="button" accessibilityState={{selected}} onPress={action} style={[styles.button,{backgroundColor:selected?colors.accent:colors.surfaceSecondary,borderWidth:1,borderColor:selected?colors.accent:colors.border}]}><Text style={{color:selected?colors.onAccent:colors.text,fontWeight:"600"}}>{label}</Text></Pressable>;
-  const perimeter=flash&&running?<View
-    collapsable={false}
-    pointerEvents="none"
-    accessibilityElementsHidden
-    importantForAccessibility="no-hide-descendants"
-    style={styles.perimeter}
-  >
-    {([styles.pulseTop,styles.pulseBottom,styles.pulseLeft,styles.pulseRight]).map((edge,index)=><Animated.View
-      key={index}
-      pointerEvents="none"
-      style={[styles.pulseStrip,edge,{opacity}]}
-    />)}
-  </View>:null;
-  if(!visible)return <>{perimeter}{running||busy?<Pressable accessibilityRole="button" accessibilityLabel="Stop metronome" onPress={halt} style={[styles.mini,{backgroundColor:colors.elevated,borderWidth:1,borderColor:colors.border}]}><Ionicons name="stop" size={18} color={colors.accent}/><Text style={{color:colors.text,fontWeight:"600"}}>{beatUnits.find(u=>u.value===unit)?.symbol} = {config.bpm}</Text></Pressable>:null}</>;
-  return <>{perimeter}<View style={[styles.panel,{backgroundColor:colors.elevated,borderColor:colors.border}]}>
+  if(!visible)return <>{running||busy?<Pressable accessibilityRole="button" accessibilityLabel="Stop metronome" onPress={halt} style={[styles.mini,{backgroundColor:colors.elevated,borderWidth:1,borderColor:colors.border}]}><Ionicons name="stop" size={18} color={colors.accent}/><Text style={{color:colors.text,fontWeight:"600"}}>{beatUnits.find(u=>u.value===unit)?.symbol} = {config.bpm}</Text></Pressable>:null}</>;
+  return <><View style={[styles.panel,{backgroundColor:colors.elevated,borderColor:colors.border}]}>
     <View style={styles.row}><Text style={{flex:1,fontSize:18,fontWeight:"700",color:colors.text}}>Metronome</Text><Pressable accessibilityRole="button" accessibilityLabel="Hide metronome" onPress={onClose} style={styles.button}><Ionicons name="close" size={23} color={colors.accent}/></Pressable></View>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:10}}>
       <View style={[styles.row,{justifyContent:"center"}]}>
@@ -127,14 +114,6 @@ export default function MetronomePanel({visible,focused,onClose}: {visible:boole
   </View></>;
 }
 const styles=StyleSheet.create({
-  // Android draws elevated native siblings above views with only a zIndex.
-  // Use real filled strips in an elevated, non-interactive Reader overlay.
-  perimeter:{...StyleSheet.absoluteFillObject,zIndex:10000,elevation:1600,shadowColor:"transparent",backgroundColor:"transparent"},
-  pulseStrip:{position:"absolute",backgroundColor:"#225BD9"},
-  pulseTop:{top:0,left:0,right:0,height:10},
-  pulseBottom:{bottom:0,left:0,right:0,height:10},
-  pulseLeft:{left:0,top:10,bottom:10,width:10},
-  pulseRight:{right:0,top:10,bottom:10,width:10},
   panel:{position:"absolute",right:12,top:80,width:340,maxWidth:"94%",maxHeight:"75%",borderWidth:1,borderRadius:14,padding:12,gap:10,zIndex:2000,elevation:16},
   row:{flexDirection:"row",alignItems:"center",gap:6},
   button:{minHeight:40,borderRadius:8,paddingHorizontal:9,alignItems:"center",justifyContent:"center"},

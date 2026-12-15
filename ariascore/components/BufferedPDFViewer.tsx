@@ -1,4 +1,6 @@
 import MetronomePanel from "./reader/MetronomePanel";
+import ScorePulseOverlay from "./reader/ScorePulseOverlay";
+import { Animated } from "react-native";
 import type { ViewInstance } from "react-native";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -511,6 +513,7 @@ type ScoreViewportPage = Omit<
 >;
 
 interface RenderedScoreViewportProps {
+  pulseOpacity?: Animated.Value;
   left?: ScoreViewportPage;
 
   centre?: ScoreViewportPage;
@@ -528,6 +531,7 @@ interface RenderedScoreViewportProps {
 
 const RenderedScoreViewport = React.memo(
   function RenderedScoreViewport({
+    pulseOpacity,
     left,
     centre,
     right,
@@ -833,6 +837,7 @@ const RenderedScoreViewport = React.memo(
               </View>
             </ZoomablePage>
           )}
+        {pulseOpacity && <ScorePulseOverlay opacity={pulseOpacity} />}
       </View>
     );
   }
@@ -948,6 +953,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const thumbnailViewportRequestRef = useRef(0);
 
   const [metronomeOpen, setMetronomeOpen] = useState(false);
+  const pulseOpacity = useRef(new Animated.Value(0)).current;
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
@@ -4822,6 +4828,7 @@ const handleDeleteBookmark = async (
                       }}
                     >
                       <RenderedScoreViewport
+                        pulseOpacity={spread.pages.includes(currentPage) ? pulseOpacity : undefined}
                         left={
                           buildPageProps(
                             spreadLeftPage
@@ -5135,7 +5142,7 @@ const handleDeleteBookmark = async (
           onEraseStrokes={handleEraseStrokes}
         />
       )} */}
-      <MetronomePanel visible={metronomeOpen} focused={isFocused} onClose={() => setMetronomeOpen(false)} />
+      <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused} onClose={() => setMetronomeOpen(false)} />
     </View>
   );
 };
