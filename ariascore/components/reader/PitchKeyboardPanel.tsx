@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from "react";
 import {AppState,Pressable,Text,View,StyleSheet,useWindowDimensions} from "react-native";
 import {Ionicons} from "@expo/vector-icons";
+import {useSafeAreaInsets} from "react-native-safe-area-context";
 import Slider from "@react-native-community/slider";
 import {useAppTheme} from "../../utils/theme/useAppTheme";
 import {tonesAvailable,playTone,stopTone} from "../../native/AriaScoreAudio";
@@ -8,7 +9,8 @@ import {noteFrequency,noteName,octaveKeys} from "../../src/services/audio/pitch"
 
 export default function PitchKeyboardPanel({visible,focused,onClose}:{visible:boolean;focused:boolean;onClose:()=>void}) {
   const {colors}=useAppTheme();
-  const {width}=useWindowDimensions();
+  const {width,height}=useWindowDimensions();
+  const insets=useSafeAreaInsets();
   const [mode,setMode]=useState<"pitch"|"keyboard">("pitch");
   const [octave,setOctave]=useState(4);
   const [midi,setMidi]=useState(69);
@@ -48,17 +50,19 @@ export default function PitchKeyboardPanel({visible,focused,onClose}:{visible:bo
     <Text style={{color:selected?colors.onAccent:colors.text,fontWeight:"600"}}>{label}</Text>
   </Pressable>;
   if(!visible)return null;
+  const docked=mode==="keyboard";
+  const keyHeight=Math.max(88,Math.min(180,height*0.22));
   const keys=octaveKeys(octave);
   const whiteWidth=keyWidth/7;
   const blackWidth=whiteWidth*0.58;
-  return <View style={[styles.panel,{width:Math.min(560,width-24),backgroundColor:colors.elevated,borderColor:colors.border}]}>
-    <View style={styles.row}><Text style={{flex:1,color:colors.text,fontSize:18,fontWeight:"700"}}>Pitch & Keyboard</Text>
+  return <View style={[styles.panel,docked?styles.dock:{right:12,top:80,width:Math.min(380,width-24),borderRadius:14},{backgroundColor:colors.elevated,borderColor:colors.border},docked&&{paddingBottom:Math.max(8,insets.bottom)}]}>
+    <View style={styles.row}><Text style={{flex:1,color:colors.text,fontSize:18,fontWeight:"700"}}>{docked?"Keyboard":"Pitch reference"}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="Close pitch and keyboard" onPress={()=>{stop();onClose();}} style={styles.close}>
         <Ionicons name="close" size={24} color={colors.accent}/>
       </Pressable>
     </View>
     <View style={styles.row}>{button("Pitch reference",()=>{stop();setMode("pitch");},mode==="pitch")}{button("Keyboard",()=>{stop();setMode("keyboard");},mode==="keyboard")}</View>
-    <View style={[styles.row,{justifyContent:"space-between"}]}>
+    <View style={[styles.row,{justifyContent:docked?"center":"space-between"}]}>
       {button("−",()=>{stop();setA4(v=>Math.max(415,v-1));})}
       <Text style={{color:colors.text,fontWeight:"600"}}>A4 = {a4} Hz</Text>
       {button("+",()=>{stop();setA4(v=>Math.min(466,v+1));})}
@@ -84,7 +88,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose}:{visible:bo
         <Text style={{color:colors.text,fontWeight:"600"}}>Octave {octave}</Text>
         {button("+ octave",()=>{stop();setOctave(v=>Math.min(6,v+1));},false,octave>=6)}
       </View>
-      <View onLayout={e=>setKeyWidth(e.nativeEvent.layout.width)} style={styles.keyboard}>
+      <View onLayout={e=>setKeyWidth(e.nativeEvent.layout.width)} style={[styles.keyboard,{height:keyHeight}]}>
         <View style={{flexDirection:"row",flex:1}}>
           {keys.white.map(n=><Pressable key={n} accessibilityRole="button" accessibilityLabel={noteName(n)} disabled={!tonesAvailable}
             onPressIn={()=>void sound(n,true)} style={[styles.white,{backgroundColor:playing===n?"#A9C8FF":"#FFFFFF"}]}>
@@ -92,7 +96,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose}:{visible:bo
           </Pressable>)}
         </View>
         {keyWidth>0&&keys.black.map(k=><Pressable key={k.midi} accessibilityRole="button" accessibilityLabel={noteName(k.midi)} disabled={!tonesAvailable}
-          onPressIn={()=>void sound(k.midi,true)} style={[styles.black,{left:(k.after+1)*whiteWidth-blackWidth/2,width:blackWidth,backgroundColor:playing===k.midi?"#3978DB":"#20242B"}]}/>)}
+          onPressIn={()=>void sound(k.midi,true)} style={[styles.black,{left:(k.after+1)*whiteWidth-blackWidth/2,width:blackWidth,height:keyHeight*0.62,backgroundColor:playing===k.midi?"#3978DB":"#20242B"}]}/>)}
       </View>
       <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{playing===null?"Tap a key to hear its pitch":noteName(playing)+" · "+noteFrequency(playing,a4).toFixed(2)+" Hz"}</Text>
     </>}
@@ -105,7 +109,8 @@ export default function PitchKeyboardPanel({visible,focused,onClose}:{visible:bo
   </View>;
 }
 const styles=StyleSheet.create({
-  panel:{position:"absolute",right:12,top:80,borderWidth:1,borderRadius:14,padding:12,gap:10,zIndex:2100,elevation:24},
+  panel:{position:"absolute",borderWidth:1,padding:12,gap:8,zIndex:2100,elevation:24},
+  dock:{left:0,right:0,bottom:0,borderTopLeftRadius:14,borderTopRightRadius:14,paddingHorizontal:12,paddingTop:6},
   row:{flexDirection:"row",alignItems:"center",gap:6,flexWrap:"wrap"},
   button:{minHeight:42,borderWidth:1,borderRadius:8,paddingHorizontal:10,alignItems:"center",justifyContent:"center"},
   close:{width:44,height:44,alignItems:"center",justifyContent:"center"},
