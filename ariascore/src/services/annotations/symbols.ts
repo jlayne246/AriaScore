@@ -72,6 +72,46 @@ export const symbolGroups = [
         "id": "dynamicFortePiano",
         "label": "Forte-piano",
         "character": ""
+      },
+      {
+        "id": "dynamicPPP",
+        "label": "ppp",
+        "character": ""
+      },
+      {
+        "id": "dynamicFFF",
+        "label": "fff",
+        "character": ""
+      },
+      {
+        "id": "dynamicSforzato",
+        "label": "Sforzato",
+        "character": ""
+      },
+      {
+        "id": "dynamicSforzandoPiano",
+        "label": "Sforzando-piano",
+        "character": ""
+      },
+      {
+        "id": "dynamicSforzatoFF",
+        "label": "Sforzatissimo",
+        "character": ""
+      },
+      {
+        "id": "dynamicRinforzando",
+        "label": "Rinforzando",
+        "character": ""
+      },
+      {
+        "id": "dynamicCrescendoHairpin",
+        "label": "Crescendo",
+        "character": ""
+      },
+      {
+        "id": "dynamicDiminuendoHairpin",
+        "label": "Diminuendo",
+        "character": ""
       }
     ]
   },
@@ -107,6 +147,86 @@ export const symbolGroups = [
         "id": "fermataAbove",
         "label": "Fermata above",
         "character": ""
+      },
+      {
+        "id": "articAccentBelow",
+        "label": "Accent below",
+        "character": ""
+      },
+      {
+        "id": "articStaccatoBelow",
+        "label": "Staccato below",
+        "character": ""
+      },
+      {
+        "id": "articTenutoBelow",
+        "label": "Tenuto below",
+        "character": ""
+      },
+      {
+        "id": "articMarcatoBelow",
+        "label": "Marcato below",
+        "character": ""
+      },
+      {
+        "id": "articStaccatissimoBelow",
+        "label": "Staccatissimo below",
+        "character": ""
+      },
+      {
+        "id": "articAccentStaccatoAbove",
+        "label": "Accent-staccato above",
+        "character": ""
+      },
+      {
+        "id": "articAccentStaccatoBelow",
+        "label": "Accent-staccato below",
+        "character": ""
+      },
+      {
+        "id": "articTenutoStaccatoAbove",
+        "label": "Louré (tenuto-staccato) above",
+        "character": ""
+      },
+      {
+        "id": "articTenutoStaccatoBelow",
+        "label": "Louré (tenuto-staccato) below",
+        "character": ""
+      },
+      {
+        "id": "articMarcatoStaccatoAbove",
+        "label": "Marcato-staccato above",
+        "character": ""
+      },
+      {
+        "id": "articMarcatoStaccatoBelow",
+        "label": "Marcato-staccato below",
+        "character": ""
+      },
+      {
+        "id": "fermataBelow",
+        "label": "Fermata below",
+        "character": ""
+      },
+      {
+        "id": "fermataShortAbove",
+        "label": "Short fermata above",
+        "character": ""
+      },
+      {
+        "id": "fermataShortBelow",
+        "label": "Short fermata below",
+        "character": ""
+      },
+      {
+        "id": "fermataLongAbove",
+        "label": "Long fermata above",
+        "character": ""
+      },
+      {
+        "id": "fermataLongBelow",
+        "label": "Long fermata below",
+        "character": ""
       }
     ]
   },
@@ -142,6 +262,16 @@ export const symbolGroups = [
         "id": "daCapo",
         "label": "Da capo",
         "character": ""
+      },
+      {
+        "id": "repeatDots",
+        "label": "Repeat dots",
+        "character": ""
+      },
+      {
+        "id": "codaSquare",
+        "label": "Square coda",
+        "character": ""
       }
     ]
   },
@@ -177,6 +307,21 @@ export const symbolGroups = [
         "id": "fingering5",
         "label": "Fingering 5 (little finger)",
         "character": ""
+      },
+      {
+        "id": "fingeringSubstitutionAbove",
+        "label": "Finger substitution above",
+        "character": ""
+      },
+      {
+        "id": "fingeringSubstitutionBelow",
+        "label": "Finger substitution below",
+        "character": ""
+      },
+      {
+        "id": "fingeringSubstitutionDash",
+        "label": "Finger substitution dash",
+        "character": ""
       }
     ]
   },
@@ -202,6 +347,26 @@ export const symbolGroups = [
         "id": "keyboardPedalHeel2",
         "label": "Pedal heel 2",
         "character": ""
+      },
+      {
+        "id": "keyboardPedalHeel3",
+        "label": "Pedal heel 3 (Davis)",
+        "character": ""
+      },
+      {
+        "id": "keyboardPedalHeelToe",
+        "label": "Pedal heel or toe",
+        "character": ""
+      },
+      {
+        "id": "keyboardPedalHeelToToe",
+        "label": "Pedal heel to toe",
+        "character": ""
+      },
+      {
+        "id": "keyboardPedalToeToHeel",
+        "label": "Pedal toe to heel",
+        "character": ""
       }
     ]
   },
@@ -232,6 +397,26 @@ export const symbolGroups = [
         "id": "caesura",
         "label": "Caesura",
         "character": ""
+      },
+      {
+        "id": "stringsHarmonic",
+        "label": "Harmonic",
+        "character": ""
+      },
+      {
+        "id": "breathMarkUpbow",
+        "label": "Breath mark (upbow-like)",
+        "character": ""
+      },
+      {
+        "id": "caesuraShort",
+        "label": "Short caesura",
+        "character": ""
+      },
+      {
+        "id": "caesuraCurved",
+        "label": "Curved caesura",
+        "character": ""
       }
     ]
   },
@@ -254,6 +439,46 @@ export const symbolGroups = [
         "character": ""
       },
       {
+        "id": "gClef8vb",
+        "label": "G clef ottava bassa",
+        "character": ""
+      },
+      {
+        "id": "fClef8vb",
+        "label": "F clef ottava bassa",
+        "character": ""
+      },
+      {
+        "id": "gClef8va",
+        "label": "G clef ottava alta",
+        "character": ""
+      },
+      {
+        "id": "fClef8va",
+        "label": "F clef ottava alta",
+        "character": ""
+      },
+      {
+        "id": "unpitchedPercussionClef1",
+        "label": "Unpitched percussion clef 1",
+        "character": ""
+      },
+      {
+        "id": "timeSigCommon",
+        "label": "Common time",
+        "character": ""
+      },
+      {
+        "id": "timeSigCutCommon",
+        "label": "Cut time",
+        "character": ""
+      }
+    ]
+  },
+  {
+    "group": "Ornaments",
+    "symbols": [
+      {
         "id": "ornamentTrill",
         "label": "Trill",
         "character": ""
@@ -262,6 +487,101 @@ export const symbolGroups = [
         "id": "ornamentTurn",
         "label": "Turn",
         "character": ""
+      },
+      {
+        "id": "ornamentShortTrill",
+        "label": "Short trill",
+        "character": ""
+      },
+      {
+        "id": "ornamentMordent",
+        "label": "Mordent",
+        "character": ""
+      },
+      {
+        "id": "ornamentTurnInverted",
+        "label": "Inverted turn",
+        "character": ""
+      },
+      {
+        "id": "ornamentTurnSlash",
+        "label": "Turn with slash",
+        "character": ""
+      }
+    ]
+  },
+  {
+    "group": "Piano pedalling",
+    "symbols": [
+      {
+        "id": "keyboardPedalPed",
+        "label": "Pedal mark",
+        "character": ""
+      },
+      {
+        "id": "keyboardPedalUp",
+        "label": "Pedal up mark",
+        "character": ""
+      },
+      {
+        "id": "keyboardPedalHalf",
+        "label": "Half-pedal mark",
+        "character": ""
+      },
+      {
+        "id": "keyboardPedalSost",
+        "label": "Sostenuto pedal mark",
+        "character": ""
+      }
+    ]
+  },
+  {
+    "group": "Notes and rests",
+    "symbols": [
+      {
+        "id": "noteheadBlack",
+        "label": "Black notehead",
+        "character": ""
+      },
+      {
+        "id": "noteheadHalf",
+        "label": "Half (minim) notehead",
+        "character": ""
+      },
+      {
+        "id": "noteheadWhole",
+        "label": "Whole (semibreve) notehead",
+        "character": ""
+      },
+      {
+        "id": "noteheadXBlack",
+        "label": "X notehead black",
+        "character": ""
+      },
+      {
+        "id": "restWhole",
+        "label": "Whole (semibreve) rest",
+        "character": ""
+      },
+      {
+        "id": "restHalf",
+        "label": "Half (minim) rest",
+        "character": ""
+      },
+      {
+        "id": "restQuarter",
+        "label": "Quarter (crotchet) rest",
+        "character": ""
+      },
+      {
+        "id": "rest8th",
+        "label": "Eighth (quaver) rest",
+        "character": ""
+      },
+      {
+        "id": "rest16th",
+        "label": "16th (semiquaver) rest",
+        "character": ""
       }
     ]
   }
