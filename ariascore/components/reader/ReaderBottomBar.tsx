@@ -10,6 +10,7 @@ import { ThemeColors } from "../../utils/theme/types";
 
 const BAR_MIN_HEIGHT = 64;
 const BAR_BOTTOM_PADDING = 8;
+const KEYBOARD_OVERLAP = 16;
 
 const ReaderBottomBar = ({bottomOffset=0,...sliderProps}: ReaderPageSliderProps & {bottomOffset?:number | Animated.Value}) => {
   const { colors } = useAppTheme();
@@ -28,8 +29,8 @@ const ReaderBottomBar = ({bottomOffset=0,...sliderProps}: ReaderPageSliderProps 
   );
 
   const animatedBottom = typeof bottomOffset === "number"
-    ? Math.max(bottom, bottomOffset - 12)
-    : bottomOffset.interpolate({inputRange:[0, 12, 1000],outputRange:[bottom, 0, 988],extrapolate:"extend"});
+    ? Math.max(bottom, bottomOffset - KEYBOARD_OVERLAP)
+    : bottomOffset.interpolate({inputRange:[0, KEYBOARD_OVERLAP, 1000],outputRange:[bottom, 0, 1000 - KEYBOARD_OVERLAP],extrapolate:"extend"});
 
   return (
     <Animated.View
