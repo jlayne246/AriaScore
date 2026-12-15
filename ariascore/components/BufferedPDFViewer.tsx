@@ -111,7 +111,6 @@ import ReaderSetlistMenu, {
   type SetlistSelection,
 } from "./reader/ReaderSetlistMenu";
 
-import ScoreExportModal from "./reader/ScoreExportModal";
 
 import ReaderToolsMenu, {
   type ReaderToolAction,
@@ -1159,7 +1158,6 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [scoreInfoVisible, setScoreInfoVisible] = useState(false);
   const [manageSetlistsVisible, setManageSetlistsVisible] = useState(false);
-  const [scoreExportVisible, setScoreExportVisible] = useState(false);
 
   const pageTurnInProgressRef = useRef(false);
 
@@ -1895,7 +1893,6 @@ const handleReaderMenuClose = () => {
     !jumpOverlayVisible &&
     !scoreInfoVisible &&
     !manageSetlistsVisible &&
-    !scoreExportVisible &&
     !overflowMenuOpen;
 
   const PAGE_ASPECT_RATIO = 1.414;
@@ -4213,9 +4210,6 @@ const handleReaderToolAction = (
       void handleToggleFavourite();
       break;
 
-    case "export":
-      setScoreExportVisible(true);
-      break;
   }
 };
 
@@ -4485,6 +4479,8 @@ const handleDeleteBookmark = async (
                 onOpen={handleReaderMenuOpen}
                 onClose={handleReaderMenuClose}
 
+                scoreUri={uri}
+                scoreTitle={score.title}
                 onSelectAction={handleReaderToolAction}
 
                 onJumpToPage={(page) => {
@@ -5044,18 +5040,6 @@ const handleDeleteBookmark = async (
         }}
       />
 
-
-      {scoreExportVisible && (
-        <ScoreExportModal
-          uri={uri}
-          title={score.title}
-          totalPages={totalPages}
-          onClose={() => {
-            setScoreExportVisible(false);
-            showChromeTemporarily();
-          }}
-        />
-      )}
 
       <ManageSetlistsModal
         visible={manageSetlistsVisible}

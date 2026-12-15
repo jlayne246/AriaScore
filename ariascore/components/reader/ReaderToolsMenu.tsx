@@ -1,5 +1,5 @@
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 
 import {
   View,
@@ -20,6 +20,7 @@ import {
   renderers,
 } from "react-native-popup-menu";
 
+import ScoreExportFlow, { type ExportStage } from "./ScoreExportFlow";
 import ReaderDisplayOptions, {
   type ReaderDisplayOptionsProps,
 } from "./ReaderDisplayOptions";
@@ -40,12 +41,13 @@ export type ReaderToolAction =
   | "score-settings"
   | "setlist-settings"
   | "global-settings"
-  | "favorite"
-  | "export";
+  | "favorite";
 
 interface ReaderToolsMenuProps
   extends ReaderDisplayOptionsProps {
 
+  scoreUri: string;
+  scoreTitle: string;
   currentPage: number;
   totalPages: number;
   minimumPage: number;
@@ -164,6 +166,8 @@ const ToolSection = ({
 )};
 
 const ReaderToolsMenu = ({
+  scoreUri,
+  scoreTitle,
   hasSetlist = false,
   disabled = false,
 
@@ -197,12 +201,15 @@ const ReaderToolsMenu = ({
   );
 
   const [activeView, setActiveView] =
-    useState<"tools" | "display" | "jump">(
+    useState<"tools" | "display" | "jump" | "export">(
         "tools"
     );
 
+  const [exportStage, setExportStage] = useState<ExportStage>("format");
+  const [exportBusy, setExportBusy] = useState(false);
+  const exportLock = useRef(false);
   const menuWidth = Math.min(
-    330,
+    activeView === "export" ? 400 : 330,
     width - 24
   );
 
@@ -218,6 +225,7 @@ const ReaderToolsMenu = ({
 
       onOpen={() => {
         setActiveView("tools");
+        setExportStage("format");
         onOpen?.();
       }}
 
@@ -283,8 +291,14 @@ const ReaderToolsMenu = ({
                 <View style={styles.headerNavigation}>
                 <TouchableOpacity
                     style={styles.backButton}
-                    onPress={() => setActiveView("tools")}
-                    accessibilityLabel="Back to tools"
+                    disabled={activeView === "export" && exportBusy}
+                    onPress={() => {
+                      if (activeView !== "export") setActiveView("tools");
+                      else if (exportStage === "destination") setExportStage("options");
+                      else if (exportStage === "options") setExportStage("format");
+                      else setActiveView("tools");
+                    }}
+                    accessibilityLabel="Back"
                 >
                     <Ionicons
                     name="chevron-back"
@@ -296,7 +310,7 @@ const ReaderToolsMenu = ({
                 <Text style={styles.heading}>
                     {activeView === "display"
                     ? "Display Options"
-                    : "Jump to Page"}
+                    : activeView === "export" ? ({ format: "Export Score", options: "PDF", destination: "Export PDF", complete: "Export Complete" }[exportStage]) : "Jump to Page"}
                 </Text>
                 </View>
             ) : (
@@ -350,6 +364,11 @@ const ReaderToolsMenu = ({
                 minimumPage={minimumPage}
                 maximumPage={maximumPage}
                 />
+            ) : activeView === "export" ? (
+                <ScoreExportFlow uri={scoreUri} title={scoreTitle} totalPages={totalPages}
+                  stage={exportStage} onStageChange={setExportStage}
+                  lockRef={exportLock} onBusyChange={setExportBusy}
+                  onExit={() => setActiveView("tools")} />
             ) : (
                 <>
 
@@ -413,11 +432,13 @@ const ReaderToolsMenu = ({
                         disabled={favouriteBusy}
                     />
 
-                    <ToolItem
-                        icon="share-outline"
-                        label="Export Score"
-                        action="export"
-                    />
+                    <TouchableOpacity style={styles.item} disabled={exportBusy}
+                      onPress={() => { if (!exportLock.current) { setExportStage("format"); setActiveView("export"); } }}
+                      accessibilityRole="button" accessibilityLabel="Export Score">
+                      <View style={styles.itemIcon}><Ionicons name="share-outline" size={22} color={colors.accent} /></View>
+                      <View style={styles.itemDetails}><Text style={styles.itemLabel}>Export Score</Text></View>
+                      <Ionicons name="chevron-forward" size={16} color={colors.tertiaryText} />
+                    </TouchableOpacity>
                     </ToolSection>
 
                     <View style={styles.divider} />
