@@ -13,11 +13,15 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   const {width,height}=useWindowDimensions();
   const insets=useSafeAreaInsets();
   const [pitchTab,setPitchTab]=useState<"reference"|"tuner">("reference");
-  const [keySize,setKeySize]=useState<"small"|"medium"|"large">("medium");
+  const [keyWidth,setKeyWidth]=useState(52);
+  const [locked,setLocked]=useState(false);
+  const [viewportWidth,setViewportWidth]=useState(0);
+  const [overviewWidth,setOverviewWidth]=useState(0);
+  const [offset,setOffset]=useState(0);
+  const drag=useRef({pageX:0,start:0});
+  const pendingOffset=useRef<number|null>(null);
   const scrollRef=useRef<ScrollView>(null);
   const scrollX=useRef(0);
-  const keyWidth=keySize==="small"?36:keySize==="medium"?52:72;
-  const previousWidth=useRef(keyWidth);
   const initialized=useRef(false);
   const [midi,setMidi]=useState(69);
   const [a4,setA4]=useState(440);
@@ -34,7 +38,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
     void stopTone().catch(()=>{});
   };
   useEffect(()=>{stop();},[visible,focused,mode,pitchTab]);
-  useEffect(()=>{if(!visible||mode!=="keyboard"){onDockHeight(0);initialized.current=false;}},[visible,mode,onDockHeight]);
+  useEffect(()=>{if(!visible||mode!=="keyboard"){onDockHeight(0);initialized.current=false;pendingOffset.current=null;}},[visible,mode,onDockHeight]);
   useEffect(()=>{
     const subscription=AppState.addEventListener("change",s=>{if(s!=="active")stop();});
     return()=>{subscription.remove();generation.current++;if(timer.current)clearTimeout(timer.current);void stopTone().catch(()=>{});};
@@ -57,11 +61,31 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   </Pressable>;
   if(!visible)return null;
   const docked=mode==="keyboard";
-  const keyHeight=Math.max(72,Math.min(keySize==="small"?100:keySize==="medium"?145:200,height*0.24));
+  const keyHeight=Math.max(72,Math.min(keyWidth*2.8,height*0.24,200));
   const octaves=Array.from({length:7},(_,i)=>octaveKeys(i));
   const whiteWidth=keyWidth;
   const blackWidth=whiteWidth*0.58;
-  const changeSize=(size:typeof keySize)=>{stop();previousWidth.current=keyWidth;setKeySize(size);};
+  const totalWidth=49*keyWidth;
+  const maxOffset=Math.max(0,totalWidth-viewportWidth);
+  const clampOffset=(x:number)=>Math.max(0,Math.min(maxOffset,x));
+  const navigate=(x:number,animated=false)=>{
+    const next=clampOffset(x);
+    scrollX.current=next;setOffset(next);
+    scrollRef.current?.scrollTo({x:next,animated});
+  };
+  const changeSize=(delta:number)=>{
+    const next=Math.max(24,Math.min(96,keyWidth+delta));
+    if(locked||next===keyWidth)return;
+    stop();
+    pendingOffset.current=(scrollX.current+viewportWidth/2)*next/keyWidth-viewportWidth/2;
+    setKeyWidth(next);
+  };
+  const flatNames:Record<number,string>={1:"D♭",3:"E♭",6:"G♭",8:"A♭",10:"B♭"};
+  const flatName=(n:number)=>flatNames[n%12]+(Math.floor(n/12)-1);
+  const miniWidth=overviewWidth/49;
+  const rangeLeft=totalWidth?Math.min(overviewWidth,offset/totalWidth*overviewWidth):0;
+  const rangeWidth=totalWidth?Math.min(overviewWidth,viewportWidth/totalWidth*overviewWidth):0;
+  const iconButton=(name:keyof typeof Ionicons.glyphMap,label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={action} style={[styles.navButton,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border,opacity:disabled?0.4:1}]}><Ionicons name={name} size={19} color={colors.accent}/></Pressable>;
   return <View onLayout={docked?e=>onDockHeight(e.nativeEvent.layout.height):undefined} style={[styles.panel,docked?styles.dock:{position:"absolute",right:12,top:80,width:Math.min(380,width-24),borderRadius:14},{backgroundColor:colors.elevated,borderColor:colors.border},docked&&{paddingBottom:Math.max(8,insets.bottom)}]}>
     <View style={styles.row}><Text style={{flex:1,color:colors.text,fontSize:18,fontWeight:"700"}}>{docked?"Keyboard":"Pitch & Tuner"}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="Close pitch and keyboard" onPress={()=>{stop();onClose();}} style={styles.close}>
@@ -90,28 +114,53 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
       </View>
       <Text style={{color:colors.secondaryText,fontSize:11,textAlign:"center"}}>Pure tone · 10 seconds</Text>
     </>):<>
-      <View style={[styles.row,{justifyContent:"space-between"}]}>
-        <View style={styles.row}><Text style={{color:colors.secondaryText,fontSize:12}}>Key size</Text>
-          {(["small","medium","large"] as const).map(size=><View key={size}>{button(size==="small"?"S":size==="medium"?"M":"L",()=>changeSize(size),size===keySize)}</View>)}
+      <View style={[styles.row,{flexWrap:"nowrap"}]}>
+        {iconButton(locked?"lock-closed":"lock-open",locked?"Unlock keyboard navigation":"Lock keyboard navigation",()=>setLocked(v=>!v))}
+        <View onLayout={e=>setOverviewWidth(e.nativeEvent.layout.width)} style={[styles.overview,{borderColor:colors.border}]}
+          accessibilityRole="adjustable" accessibilityLabel="Keyboard visible range"
+          accessibilityActions={locked?[]:[{name:"increment"},{name:"decrement"}]}
+          onAccessibilityAction={e=>{if(!locked)navigate(scrollX.current+(e.nativeEvent.actionName==="increment"?1:-1)*7*keyWidth);}}
+          onStartShouldSetResponder={()=>!locked&&overviewWidth>0}
+          onMoveShouldSetResponder={()=>!locked&&overviewWidth>0}
+          onResponderGrant={e=>{
+            const local=e.nativeEvent.locationX;
+            const next=local>=rangeLeft&&local<=rangeLeft+rangeWidth?scrollX.current:clampOffset(local/overviewWidth*totalWidth-viewportWidth/2);
+            drag.current={pageX:e.nativeEvent.pageX,start:next};navigate(next);
+          }}
+          onResponderMove={e=>navigate(drag.current.start+(e.nativeEvent.pageX-drag.current.pageX)*totalWidth/overviewWidth)}
+          onResponderTerminationRequest={()=>true}>
+          <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+            <View style={{flexDirection:"row",flex:1}}>
+              {octaves.flatMap(o=>o.white).map(n=><View key={n} style={{flex:1,backgroundColor:n===60?"#F0B65C":"#ECECEC",borderRightWidth:StyleSheet.hairlineWidth,borderColor:"#747474"}}/>)}
+            </View>
+            {overviewWidth>0&&octaves.flatMap((o,i)=>o.black.map(k=>({...k,after:k.after+7*i}))).map(k=><View key={k.midi} style={{position:"absolute",top:0,left:(k.after+1)*miniWidth-miniWidth*0.29,width:miniWidth*0.58,height:"58%",backgroundColor:"#20242B"}}/>)}
+            <View style={{position:"absolute",top:0,bottom:0,left:0,width:rangeLeft,backgroundColor:"#00000070"}}/>
+            <View style={{position:"absolute",top:0,bottom:0,left:rangeLeft+rangeWidth,right:0,backgroundColor:"#00000070"}}/>
+            <View style={{position:"absolute",top:0,bottom:0,left:rangeLeft,width:rangeWidth,borderWidth:2,borderColor:colors.accent,borderRadius:3}}/>
+          </View>
         </View>
-        {button("Middle C",()=>scrollRef.current?.scrollTo({x:28*keyWidth,animated:true}))}
+        {iconButton("remove","Show more keys",()=>changeSize(-8),locked||keyWidth<=24)}
+        {iconButton("add","Enlarge keys",()=>changeSize(8),locked||keyWidth>=96)}
       </View>
-      <ScrollView horizontal ref={scrollRef} showsHorizontalScrollIndicator nestedScrollEnabled
-        onScroll={e=>{scrollX.current=e.nativeEvent.contentOffset.x;}} scrollEventThrottle={16}
+      <ScrollView horizontal ref={scrollRef} showsHorizontalScrollIndicator={false} nestedScrollEnabled scrollEnabled={!locked}
+        style={{height:keyHeight,flexGrow:0,flexShrink:0}}
+        onLayout={e=>setViewportWidth(e.nativeEvent.layout.width)}
+        onScroll={e=>{scrollX.current=e.nativeEvent.contentOffset.x;setOffset(scrollX.current);}} scrollEventThrottle={16}
         onContentSizeChange={()=>{
-          const x=initialized.current?scrollX.current*keyWidth/previousWidth.current:28*keyWidth;
-          initialized.current=true;previousWidth.current=keyWidth;
-          scrollRef.current?.scrollTo({x,animated:false});
+          const x=pendingOffset.current??(initialized.current?scrollX.current:28*keyWidth);
+          initialized.current=true;pendingOffset.current=null;navigate(x);
         }}>
         <View style={[styles.keyboard,{height:keyHeight,width:49*keyWidth}]}>
           <View style={{flexDirection:"row",flex:1}}>
             {octaves.flatMap(o=>o.white).map(n=><Pressable key={n} accessibilityRole="button" accessibilityLabel={noteName(n)} disabled={!tonesAvailable}
-              onPress={()=>void sound(n,true)} style={[styles.white,{width:whiteWidth,backgroundColor:playing===n?"#A9C8FF":"#FFFFFF"}]}>
-              <Text style={{color:"#333333",fontSize:11,fontWeight:"600"}}>{noteName(n)}</Text>
+              onPress={()=>void sound(n,true)} style={[styles.white,{width:whiteWidth,backgroundColor:playing===n?"#A9C8FF":n===60?"#FFF3D9":"#FFFFFF"}]}>
+              <Text style={{color:n===60?"#A65C00":"#333333",fontSize:keyWidth<36?9:12,fontWeight:"700"}}>{noteName(n)}</Text>
             </Pressable>)}
           </View>
           {octaves.flatMap((o,i)=>o.black.map(k=>({...k,after:k.after+7*i}))).map(k=><Pressable key={k.midi} accessibilityRole="button" accessibilityLabel={noteName(k.midi)} disabled={!tonesAvailable}
-            onPress={()=>void sound(k.midi,true)} style={[styles.black,{left:(k.after+1)*whiteWidth-blackWidth/2,width:blackWidth,height:keyHeight*0.62,backgroundColor:playing===k.midi?"#3978DB":"#20242B"}]}/>)}
+            onPress={()=>void sound(k.midi,true)} style={[styles.black,{left:(k.after+1)*whiteWidth-blackWidth/2,width:blackWidth,height:keyHeight*0.62,backgroundColor:playing===k.midi?"#3978DB":"#20242B"}]}>
+              {keyWidth>=44&&<Text style={{color:"#FFFFFF",fontSize:keyWidth<60?9:11,fontWeight:"600",textAlign:"center"}}>{noteName(k.midi)}{"\n"}{flatName(k.midi)}</Text>}
+            </Pressable>)}
         </View>
       </ScrollView>
       <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{playing===null?"Tap a key to hear its pitch":noteName(playing)+" · "+noteFrequency(playing,a4).toFixed(2)+" Hz"}</Text>
@@ -130,7 +179,9 @@ const styles=StyleSheet.create({
   row:{flexDirection:"row",alignItems:"center",gap:6,flexWrap:"wrap"},
   button:{minHeight:42,borderWidth:1,borderRadius:8,paddingHorizontal:10,alignItems:"center",justifyContent:"center"},
   close:{width:44,height:44,alignItems:"center",justifyContent:"center"},
+  navButton:{width:38,height:38,borderWidth:1,borderRadius:8,alignItems:"center",justifyContent:"center"},
+  overview:{flex:1,height:38,borderWidth:1,borderRadius:4,overflow:"hidden"},
   keyboard:{height:140,position:"relative",borderRadius:6,overflow:"hidden",borderWidth:1,borderColor:"#6B7280"},
   white:{borderRightWidth:1,borderColor:"#9CA3AF",justifyContent:"flex-end",alignItems:"center",paddingBottom:9},
-  black:{position:"absolute",top:0,height:88,borderBottomLeftRadius:5,borderBottomRightRadius:5,zIndex:2,elevation:3},
+  black:{position:"absolute",top:0,height:88,justifyContent:"flex-end",paddingBottom:5,alignItems:"center",borderBottomLeftRadius:5,borderBottomRightRadius:5,zIndex:2,elevation:3},
 });
