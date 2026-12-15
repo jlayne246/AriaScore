@@ -28,7 +28,8 @@ const { Popover } = renderers;
 
 export type MusicUtilityAction =
   | "metronome"
-  | "pitch-keyboard"
+  | "pitch-tuner"
+  | "keyboard"
   | "audio-playback"
   | "audio-recording";
 
@@ -214,9 +215,17 @@ const ReaderMusicUtilitiesMenu = ({
 
           <UtilityItem
             icon="piano"
-            label="Pitch & Keyboard"
-            description="Virtual piano and pitch reference"
-            action="pitch-keyboard"
+            label="Keyboard"
+            description="Scrollable virtual piano"
+            action="keyboard"
+            available={!!onSelectAction}
+          />
+
+          <UtilityItem
+            icon="tune"
+            label="Pitch & Tuner"
+            description="Reference tones and chromatic tuner"
+            action="pitch-tuner"
             available={!!onSelectAction}
           />
 

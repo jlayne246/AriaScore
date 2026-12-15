@@ -11,7 +11,7 @@ import { ThemeColors } from "../../utils/theme/types";
 const BAR_MIN_HEIGHT = 64;
 const BAR_BOTTOM_PADDING = 8;
 
-const ReaderBottomBar = (sliderProps: ReaderPageSliderProps) => {
+const ReaderBottomBar = ({bottomOffset=0,...sliderProps}: ReaderPageSliderProps & {bottomOffset?:number}) => {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
   const scoreUsesSafeArea = Platform.OS === "ios";
@@ -32,7 +32,7 @@ const ReaderBottomBar = (sliderProps: ReaderPageSliderProps) => {
       style={[
         styles.container,
         {
-          bottom,
+          bottom: bottomOffset>0?bottomOffset:bottom,
           left: -left,
           right: -right,
           minHeight: BAR_MIN_HEIGHT + extension,

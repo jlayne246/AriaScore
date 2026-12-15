@@ -956,6 +956,8 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
 
   const [metronomeOpen, setMetronomeOpen] = useState(false);
   const [pitchOpen,setPitchOpen] = useState(false);
+  const [keyboardOpen,setKeyboardOpen] = useState(false);
+  const [keyboardHeight,setKeyboardHeight] = useState(0);
   const pulseOpacity = useRef(new Animated.Value(0)).current;
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -4411,8 +4413,9 @@ const handleDeleteBookmark = async (
             musicUtilitiesMenu={
               <ReaderMusicUtilitiesMenu
                 onSelectAction={action => {
-                  if (action === "metronome") { setPitchOpen(false); setMetronomeOpen(true); }
-                  if (action === "pitch-keyboard") { setMetronomeOpen(false); setPitchOpen(true); }
+                  if (action === "metronome") { setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }
+                  if (action === "pitch-tuner") { setMetronomeOpen(false); setKeyboardOpen(false); setPitchOpen(true); }
+                  if (action === "keyboard") { setMetronomeOpen(false); setPitchOpen(false); setKeyboardOpen(true); }
                 }}
 
                 disabled={
@@ -4945,6 +4948,7 @@ const handleDeleteBookmark = async (
           : chromeVisible
       ) && (
         <ReaderBottomBar
+          bottomOffset={keyboardOpen?keyboardHeight:0}
           key={`${uri}:${minimumPage}:${maximumPage}`}
 
           currentPage={currentPage}
@@ -5146,8 +5150,8 @@ const handleDeleteBookmark = async (
           onEraseStrokes={handleEraseStrokes}
         />
       )} */}
-      <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused} onOpen={() => { setPitchOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
-      <PitchKeyboardPanel visible={pitchOpen} focused={isFocused} onClose={()=>setPitchOpen(false)} />
+      <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused} onOpen={() => { setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
+      <PitchKeyboardPanel visible={pitchOpen||keyboardOpen} mode={keyboardOpen?"keyboard":"pitch"} focused={isFocused} onDockHeight={setKeyboardHeight} onClose={()=>{setPitchOpen(false);setKeyboardOpen(false);}} />
     </View>
   );
 };
