@@ -136,7 +136,16 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
         <Ionicons name="close" size={24} color={colors.accent}/>
       </Pressable>
     </View>
-    {!docked&&<View style={styles.row}>{button("Pitch reference",()=>setPitchTab("reference"),pitchTab==="reference")}{button("Tuner",()=>setPitchTab("tuner"),pitchTab==="tuner")}</View>}
+    {!docked&&<View style={[styles.pitchTabs,{backgroundColor:colors.surfaceSecondary}]} accessibilityRole="tablist">
+      {([{value:"reference",label:"Pitch reference"},{value:"tuner",label:"Tuner"}] as const).map(tab=>{
+        const selected=pitchTab===tab.value;
+        return <Pressable key={tab.value} accessibilityRole="tab" accessibilityState={{selected}}
+          onPress={()=>setPitchTab(tab.value)}
+          style={[styles.pitchTab,{backgroundColor:selected?colors.selectedBackground:"transparent"}]}>
+          <Text style={{fontWeight:"700",color:selected?colors.accent:colors.secondaryText,textAlign:"center"}}>{tab.label}</Text>
+        </Pressable>;
+      })}
+    </View>}
     {!docked&&<View style={styles.tuningSection}>
       <Text style={{color:colors.secondaryText,fontSize:12,fontWeight:"600"}}>Concert pitch (A4)</Text>
       <View style={styles.tuningRow}>
@@ -251,6 +260,8 @@ const styles=StyleSheet.create({
   row:{flexDirection:"row",alignItems:"center",gap:6,flexWrap:"wrap"},
   button:{minHeight:42,borderWidth:1,borderRadius:8,paddingHorizontal:10,alignItems:"center",justifyContent:"center"},
   close:{width:44,height:44,alignItems:"center",justifyContent:"center"},
+  pitchTabs:{alignSelf:"center",width:"100%",maxWidth:320,flexDirection:"row",borderRadius:10,padding:3},
+  pitchTab:{flex:1,minHeight:38,paddingVertical:9,paddingHorizontal:4,borderRadius:8,alignItems:"center",justifyContent:"center"},
   tuningSection:{alignItems:"center",gap:6,paddingVertical:4},
   tuningRow:{flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},
   tuningStepper:{flexDirection:"row",alignItems:"center",borderWidth:1,borderRadius:9,overflow:"hidden"},
