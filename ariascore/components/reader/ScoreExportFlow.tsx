@@ -72,7 +72,6 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
   }
 
   const section = (label: string) => <Text style={[styles.section, { color: colors.secondaryText }]}>{label}</Text>;
-  const row = (label: string, value: string) => <View style={[styles.row, { borderBottomColor: colors.separator }]}><Text style={[styles.label, { color: colors.text }]}>{label}</Text><Text style={{ color: colors.secondaryText, fontSize: 13 }}>{value}</Text></View>;
   const action = (label: string, icon: keyof typeof Ionicons.glyphMap, press: () => void) => <Pressable accessibilityRole="button" disabled={busy} onPress={press} style={[styles.row, { borderBottomColor: colors.separator, opacity: busy ? 0.5 : 1 }]}><Ionicons name={icon} size={21} color={colors.accent} /><Text style={[styles.label, { color: colors.text }]}>{label}</Text><Ionicons name="chevron-forward" size={16} color={colors.tertiaryText} /></Pressable>;
 
   return <View style={styles.content}>
