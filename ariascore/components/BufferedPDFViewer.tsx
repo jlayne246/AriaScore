@@ -1,5 +1,6 @@
 import MetronomePanel from "./reader/MetronomePanel";
 import PitchKeyboardPanel from "./reader/PitchKeyboardPanel";
+import ScoreAudioPanel from "./reader/ScoreAudioPanel";
 import ScorePulseOverlay from "./reader/ScorePulseOverlay";
 import { Animated } from "react-native";
 import type { ViewInstance } from "react-native";
@@ -957,6 +958,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [metronomeOpen, setMetronomeOpen] = useState(false);
   const [pitchOpen,setPitchOpen] = useState(false);
   const [keyboardOpen,setKeyboardOpen] = useState(false);
+  const [audioMode,setAudioMode]=useState<"playback"|"recording"|null>(null);
   const [keyboardHeight,setKeyboardHeight] = useState(0);
   const pulseOpacity = useRef(new Animated.Value(0)).current;
   const [currentPage, setCurrentPage] = useState(1);
@@ -4413,6 +4415,8 @@ const handleDeleteBookmark = async (
             musicUtilitiesMenu={
               <ReaderMusicUtilitiesMenu
                 onSelectAction={action => {
+                  setAudioMode(action === "audio-playback" ? "playback" : action === "audio-recording" ? "recording" : null);
+                  if(action === "audio-playback" || action === "audio-recording"){setMetronomeOpen(false);setPitchOpen(false);setKeyboardOpen(false);}
                   if (action === "metronome") { setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }
                   if (action === "pitch-tuner") { setMetronomeOpen(false); setKeyboardOpen(false); setPitchOpen(true); }
                   if (action === "keyboard") { setMetronomeOpen(false); setPitchOpen(false); setKeyboardOpen(true); }
@@ -5150,7 +5154,8 @@ const handleDeleteBookmark = async (
           onEraseStrokes={handleEraseStrokes}
         />
       )} */}
-      <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused} onOpen={() => { setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
+      <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused&&!audioMode} onOpen={() => { setAudioMode(null);setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
+      {audioMode&&<ScoreAudioPanel key={musicId} musicId={musicId} mode={audioMode} focused={isFocused} onClose={()=>setAudioMode(null)}/>}
       <PitchKeyboardPanel visible={pitchOpen||keyboardOpen} mode={keyboardOpen?"keyboard":"pitch"} focused={isFocused} onDockHeight={setKeyboardHeight} onClose={()=>{setPitchOpen(false);setKeyboardOpen(false);}} />
     </View>
   );

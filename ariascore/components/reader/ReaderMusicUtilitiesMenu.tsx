@@ -234,6 +234,7 @@ const ReaderMusicUtilitiesMenu = ({
             label="Audio Playback"
             description="Play associated audio tracks"
             action="audio-playback"
+            available={!!onSelectAction}
           />
 
           <UtilityItem
@@ -241,6 +242,7 @@ const ReaderMusicUtilitiesMenu = ({
             label="Audio Recording"
             description="Record rehearsals and performances"
             action="audio-recording"
+            available={!!onSelectAction}
           />
         </View>
       </MenuOptions>
