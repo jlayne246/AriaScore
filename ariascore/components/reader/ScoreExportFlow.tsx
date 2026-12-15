@@ -120,6 +120,11 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
           onPress={() => { if (format.kind !== "package") { onFormatChange(format.kind); setError(null); onStageChange("options"); } }} style={[styles.tile, { opacity: format.available ? 1 : 0.75 }]}>
           <View style={styles.preview}>
             {thumbnailUri && format.kind !== "package" ? <ScoreThumbnail uri={thumbnailUri} annotated={format.kind === "annotated"} annotations={annotations.filter(item => item.pageIndex === currentPage - 1)} /> : <FormatPreview kind={format.kind} />}
+            {format.kind === "annotated" && (
+              <View pointerEvents="none" style={[styles.annotationBadge, { backgroundColor: colors.accent, borderColor: colors.elevated }]}>
+                <Ionicons name="create-outline" size={13} color={colors.onAccent} />
+              </View>
+            )}
           </View>
           <Text style={[styles.tileName, { color: colors.text }]}>{format.name}</Text>
           {!format.available && <Text style={[styles.note, { color: colors.secondaryText }]}>Coming soon</Text>}
@@ -181,6 +186,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 14, fontWeight: "600" },
   formats: { flexDirection: "row", gap: 4, paddingVertical: 8 },
   tile: { flex: 1, minWidth: 0, alignItems: "center", gap: 5, paddingVertical: 6 },
+  annotationBadge: { position: "absolute", right: -3, bottom: -3, width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: "center", justifyContent: "center", zIndex: 2 },
   preview: { borderRadius: 5, elevation: 2, shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 3, shadowOffset: { width: 0, height: 2 } },
   tileName: { textAlign: "center", fontSize: 12, fontWeight: "600" },
   note: { fontSize: 11 },
