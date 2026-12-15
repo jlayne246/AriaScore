@@ -1,6 +1,6 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from "react";
 import {AppState,Pressable,Text,View,StyleSheet,useWindowDimensions,ScrollView,PanResponder,Animated,type GestureResponderEvent} from "react-native";
-import {Ionicons,MaterialCommunityIcons} from "@expo/vector-icons";
+import {Ionicons} from "@expo/vector-icons";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import Slider from "@react-native-community/slider";
 import {useAppTheme} from "../../utils/theme/useAppTheme";
@@ -176,8 +176,8 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   const iconButton=(name:keyof typeof Ionicons.glyphMap,label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={action} style={[styles.navButton,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border,opacity:disabled?0.4:1}]}><Ionicons name={name} size={19} color={colors.accent}/></Pressable>;
   return <Animated.View pointerEvents={docked&&!dockInteractive?"none":"auto"} accessibilityElementsHidden={docked&&!dockInteractive} importantForAccessibility={docked&&!dockInteractive?"no-hide-descendants":"auto"} onLayout={docked?e=>{const h=e.nativeEvent.layout.height;setMeasuredDock(h);onDockHeight(h);}:undefined} style={[styles.panel,docked?[styles.dock,{position:"absolute",bottom:0,left:0,right:0}]:{position:"absolute",right:12,top:80,width:Math.min(380,width-24),borderRadius:14},{backgroundColor:colors.elevated,borderColor:colors.border},docked&&{paddingBottom:Math.max(8,insets.bottom),opacity:measuredDock>0?1:0,transform:[{translateY:dockTranslation}]}]}>
     {docked&&<View style={styles.resizeHandle} accessibilityRole="adjustable" accessibilityLabel="Keyboard panel height" accessibilityValue={{min:72,max:Math.round(maxKeyHeight),now:Math.round(keyHeight)}} accessibilityActions={[{name:"increment"},{name:"decrement"}]} onAccessibilityAction={e=>setKeyHeightPreference(clampHeight(keyHeight+(e.nativeEvent.actionName==="increment"?20:-20)))} {...resizeResponder.panHandlers}><View pointerEvents="none" style={{width:44,height:5,borderRadius:3,backgroundColor:colors.secondaryText}}/></View>}
-    <View style={docked?styles.dockToolbar:styles.row}>{docked?<MaterialCommunityIcons name="piano" size={23} color={colors.accent} accessibilityLabel="Keyboard"/>:<Text style={{flex:1,color:colors.text,fontSize:18,fontWeight:"700"}}>Pitch & Tuner</Text>}
-      {docked&&<><Pressable accessibilityRole="button" accessibilityLabel="Sustain (extend notes after release)" accessibilityState={{selected:sustain}} onPress={()=>{stop();setSustain(v=>!v);}} style={[styles.navButton,{backgroundColor:sustain?colors.selectedBackground:colors.surfaceSecondary,borderColor:colors.border}]}><Text style={{color:sustain?colors.accent:colors.secondaryText,fontSize:10,fontWeight:"700"}}>SUS</Text></Pressable><Text numberOfLines={1} accessibilityLabel="Currently playing notes" style={{flex:1,color:colors.text,fontSize:13,fontWeight:"600",textAlign:"center",fontVariant:["tabular-nums"]}}>{held.length?[...held].sort((a,b)=>a-b).map(noteName).join(" · "):playing!==null?noteName(playing):""}</Text><Ionicons name="volume-medium-outline" size={18} color={colors.secondaryText}/><Slider style={{width:Math.min(160,width*0.26),height:32}} minimumValue={0} maximumValue={1} value={volume} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.separator} thumbTintColor={colors.accent} onSlidingComplete={v=>{stop();setVolume(v);}}/></>}
+    <View style={docked?styles.dockToolbar:styles.row}><Text style={{flex:docked?0:1,color:colors.text,fontSize:docked?14:18,fontWeight:"700"}}>{docked?"Keyboard":"Pitch & Tuner"}</Text>
+      {docked&&<><Text numberOfLines={1} style={{flex:1,color:colors.secondaryText,fontSize:11}}>{playing===null?"":noteName(playing)}</Text><Pressable accessibilityRole="button" accessibilityLabel="Sustain (extend notes after release)" accessibilityState={{selected:sustain}} onPress={()=>{stop();setSustain(v=>!v);}} style={[styles.navButton,{backgroundColor:sustain?colors.selectedBackground:colors.surfaceSecondary,borderColor:colors.border}]}><Text style={{color:sustain?colors.accent:colors.secondaryText,fontSize:10,fontWeight:"700"}}>SUS</Text></Pressable><Ionicons name="volume-medium-outline" size={18} color={colors.secondaryText}/><Slider style={{width:Math.min(160,width*0.26),height:32}} minimumValue={0} maximumValue={1} value={volume} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.separator} thumbTintColor={colors.accent} onSlidingComplete={v=>{stop();setVolume(v);}}/></>}
       <Pressable accessibilityRole="button" accessibilityLabel="Close pitch and keyboard" onPress={()=>{stop();onClose();}} style={docked?styles.navButton:styles.close}>
         <Ionicons name="close" size={24} color={colors.accent}/>
       </Pressable>
@@ -300,7 +300,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
 }
 const styles=StyleSheet.create({
   panel:{borderWidth:1,padding:12,gap:8,zIndex:2100,elevation:24},
-  dock:{flexShrink:0,borderTopLeftRadius:14,borderTopRightRadius:14,paddingHorizontal:12,paddingTop:3,gap:3},
+  dock:{flexShrink:0,borderTopLeftRadius:14,borderTopRightRadius:14,paddingHorizontal:12,paddingTop:4,gap:5},
   row:{flexDirection:"row",alignItems:"center",gap:6,flexWrap:"wrap"},
   button:{minHeight:42,borderWidth:1,borderRadius:8,paddingHorizontal:10,alignItems:"center",justifyContent:"center"},
   close:{width:44,height:44,alignItems:"center",justifyContent:"center"},
@@ -313,9 +313,9 @@ const styles=StyleSheet.create({
   tuningValue:{width:94,height:42,alignItems:"center",justifyContent:"center",borderLeftWidth:StyleSheet.hairlineWidth,borderRightWidth:StyleSheet.hairlineWidth},
   tuningReset:{height:44,borderWidth:1,borderRadius:9,paddingHorizontal:10,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:5},
   navButton:{width:38,height:38,borderWidth:1,borderRadius:8,alignItems:"center",justifyContent:"center"},
-  resizeHandle:{height:15,alignItems:"center",justifyContent:"center",marginTop:-3},
-  dockToolbar:{height:38,flexDirection:"row",alignItems:"center",gap:8},
-  navigatorRow:{flexDirection:"row",alignItems:"center",gap:6,height:38,flexShrink:0},
+  resizeHandle:{height:18,alignItems:"center",justifyContent:"center",marginTop:-4},
+  dockToolbar:{height:34,flexDirection:"row",alignItems:"center",gap:6},
+  navigatorRow:{flexDirection:"row",alignItems:"center",gap:6,height:40,flexShrink:0},
   overview:{flexBasis:0,flexGrow:1,flexShrink:1,minWidth:40,height:38,alignSelf:"center",borderWidth:1,borderRadius:4,overflow:"hidden",backgroundColor:"#ECECEC"},
   keyboard:{height:140,position:"relative",borderRadius:6,overflow:"hidden",borderWidth:1,borderColor:"#6B7280"},
   white:{borderRightWidth:1,borderColor:"#9CA3AF",justifyContent:"flex-end",alignItems:"center",paddingBottom:9},
