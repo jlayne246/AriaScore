@@ -1,0 +1,16 @@
+{
+  "platforms": [
+    "apple",
+    "android"
+  ],
+  "apple": {
+    "modules": [
+      "AriaScoreAudioModule"
+    ]
+  },
+  "android": {
+    "modules": [
+      "expo.modules.ariascoreaudio.AriaScoreAudioModule"
+    ]
+  }
+}

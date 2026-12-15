@@ -1,0 +1,84 @@
+import ExpoModulesCore
+import AVFoundation
+import Foundation
+
+public class AriaScoreAudioModule: Module {
+  private let lock = NSLock()
+  private let engine = AVAudioEngine()
+  private let player = AVAudioPlayerNode()
+  private let rate: Double = 48000
+  private var attached = false
+
+  public func definition() -> ModuleDefinition {
+    Name("AriaScoreAudio")
+    AsyncFunction("startMetronome") { (bpm: Int, beats: Int, subdivision: Int, accent: Bool, volume: Double) in
+      self.lock.lock()
+      defer { self.lock.unlock() }
+      guard (20...300).contains(bpm), (1...12).contains(beats), (1...4).contains(subdivision), (0...1).contains(volume) else {
+        throw NSError(domain: "AriaScoreAudio", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid metronome settings."])
+      }
+      self.stopLocked()
+      let length = Int((self.rate * 60 * Double(beats) / Double(bpm)).rounded())
+      guard let format = AVAudioFormat(standardFormatWithSampleRate: self.rate, channels: 1),
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(length)),
+            let samples = buffer.floatChannelData?[0] else {
+        throw NSError(domain: "AriaScoreAudio", code: 2, userInfo: [NSLocalizedDescriptionKey: "Unable to allocate audio buffer."])
+      }
+      buffer.frameLength = AVAudioFrameCount(length)
+      for i in 0..<length { samples[i] = 0 }
+      for step in 0..<(beats * subdivision) {
+        let start = Int((Double(step) * Double(length) / Double(beats * subdivision)).rounded())
+        let downbeat = accent && step == 0
+        let main = step % subdivision == 0
+        let frequency: Double = downbeat ? 1800 : main ? 1200 : 800
+        let gain: Double = downbeat ? 0.8 : main ? 0.55 : 0.28
+        for i in 0..<min(Int(self.rate * 0.025), length - start) {
+          let t = Double(i) / self.rate
+          let envelope = min(1, Double(i) / 48) * exp(-t * 180)
+          samples[start+i] = Float(sin(2 * Double.pi * frequency * t) * envelope * gain)
+        }
+      }
+      let session = AVAudioSession.sharedInstance()
+      try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+      try session.setActive(true)
+      do {
+        if !self.attached {
+          self.engine.attach(self.player)
+          self.engine.connect(self.player, to: self.engine.mainMixerNode, format: format)
+          self.attached = true
+        }
+        self.player.volume = Float(volume)
+        self.engine.prepare()
+        try self.engine.start()
+        self.player.scheduleBuffer(buffer, at: nil, options: [.loops], completionHandler: nil)
+        self.player.play()
+      } catch {
+        self.stopLocked()
+        throw error
+      }
+    }
+    AsyncFunction("stopMetronome") {
+      self.lock.lock(); defer { self.lock.unlock() }
+      self.stopLocked()
+    }
+    AsyncFunction("setMetronomeVolume") { (volume: Double) in
+      self.lock.lock(); defer { self.lock.unlock() }
+      self.player.volume = Float(max(0, min(1, volume)))
+    }
+    AsyncFunction("metronomeFrame") { () -> Double in
+      self.lock.lock(); defer { self.lock.unlock() }
+      guard self.player.isPlaying, let nodeTime = self.player.lastRenderTime,
+            let time = self.player.playerTime(forNodeTime: nodeTime) else { return -1 }
+      return Double(time.sampleTime)
+    }
+    OnDestroy {
+      self.lock.lock(); defer { self.lock.unlock() }
+      self.stopLocked()
+    }
+  }
+  private func stopLocked() {
+    if player.isPlaying { player.stop() }
+    if engine.isRunning { engine.stop() }
+    engine.reset()
+  }
+}

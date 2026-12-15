@@ -1,3 +1,4 @@
+import MetronomePanel from "./reader/MetronomePanel";
 import type { ViewInstance } from "react-native";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -946,6 +947,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
 
   const thumbnailViewportRequestRef = useRef(0);
 
+  const [metronomeOpen, setMetronomeOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
@@ -4463,6 +4465,7 @@ const handleDeleteBookmark = async (
           
             toolsMenu={
               <ReaderToolsMenu
+                onOpenMetronome={() => setMetronomeOpen(true)}
 
                 currentPage={currentPage}
                 totalPages={totalPages}
@@ -5046,6 +5049,7 @@ const handleDeleteBookmark = async (
       />
 
 
+      <MetronomePanel visible={metronomeOpen} focused={isFocused} onClose={() => setMetronomeOpen(false)} />
       <ManageSetlistsModal
         visible={manageSetlistsVisible}
         musicId={musicId}

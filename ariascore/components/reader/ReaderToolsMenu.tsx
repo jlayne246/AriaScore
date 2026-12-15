@@ -1,5 +1,5 @@
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   View,
@@ -73,6 +73,7 @@ interface ReaderToolsMenuProps
 
   isFavourite?: boolean;
   favouriteBusy?: boolean;
+  onOpenMetronome?: () => void;
 }
 
 interface ToolItemProps {
@@ -201,6 +202,7 @@ const ReaderToolsMenu = ({
     onJumpToPage,
     isFavourite = false,
     favouriteBusy = false,
+    onOpenMetronome,
 }: ReaderToolsMenuProps) => {
   const { width, height } =
     useWindowDimensions();
@@ -220,6 +222,9 @@ const ReaderToolsMenu = ({
   const [exportFormat, setExportFormat] = useState<"pdf" | "annotated">("pdf");
   const [exportBusy, setExportBusy] = useState(false);
   const exportLock = useRef(false);
+  const pendingMetronome = useRef(false);
+  const openFrame = useRef<number | null>(null);
+  useEffect(() => () => { if (openFrame.current !== null) cancelAnimationFrame(openFrame.current); }, []);
   const menuWidth = Math.min(
     activeView === "export" ? 400 : 330,
     width - 24
@@ -244,13 +249,19 @@ const ReaderToolsMenu = ({
       onClose={() => {
         setActiveView("tools");
         onClose?.();
+        if (pendingMetronome.current) {
+          pendingMetronome.current = false;
+          openFrame.current = requestAnimationFrame(() => { openFrame.current = null; onOpenMetronome?.(); });
+        }
       }}
 
       onSelect={(
         selection:
             | ReaderToolAction
+            | "metronome"
             | JumpToPageSelection
       ) => {
+        if (selection === "metronome") { pendingMetronome.current = true; return; }
         if (typeof selection === "string") {
             onSelectAction(selection);
             return;
@@ -506,6 +517,16 @@ const ReaderToolsMenu = ({
 
                     <View style={styles.divider} />
 
+                    <ToolSection title="Musical Utilities">
+                      <MenuOption value="metronome" disabled={!onOpenMetronome} customStyles={{optionWrapper:{padding:0}}}>
+                        <View style={styles.item}>
+                          <View style={styles.itemIcon}><Ionicons name="speedometer-outline" size={22} color={colors.accent}/></View>
+                          <View style={styles.itemDetails}><Text style={styles.itemLabel}>Metronome</Text><Text style={styles.itemSublabel}>Tempo and rhythm</Text></View>
+                          <Ionicons name="chevron-forward" size={16} color={colors.tertiaryText}/>
+                        </View>
+                      </MenuOption>
+                    </ToolSection>
+                    <View style={styles.divider} />
                     {/* SETTINGS */}
 
                     <ToolSection title="Settings">
