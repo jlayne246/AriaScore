@@ -15,6 +15,7 @@ type Props = {
   uri: string; title: string; totalPages: number;
   musicId: number; format: "pdf" | "annotated"; onFormatChange: (format: "pdf" | "annotated") => void;
   thumbnailUri?: string; annotations: Annotation[]; currentPage: number; minimumPage: number; maximumPage: number;
+  allowCurrentPage?: boolean;
   stage: ExportStage; onStageChange: (stage: ExportStage) => void;
   lockRef: React.RefObject<boolean>;
   onBusyChange: (busy: boolean) => void;
@@ -70,7 +71,7 @@ function ScoreThumbnail({ uri, annotated, annotations }: { uri: string; annotate
   </View>;
 }
 
-export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, annotations, musicId, format, onFormatChange, currentPage, minimumPage, maximumPage, stage, onStageChange, lockRef, onBusyChange, onExit }: Props) {
+export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, annotations, musicId, format, onFormatChange, currentPage, minimumPage, maximumPage, allowCurrentPage = true, stage, onStageChange, lockRef, onBusyChange, onExit }: Props) {
   const { colors } = useAppTheme();
   const [busy, setBusy] = useState(false);
   const [rangeMode, setRangeMode] = useState<"all" | "excerpt" | "current" | "custom">("all");
@@ -137,7 +138,7 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
     {stage === "options" && <>
       {section("PAGE RANGE")}
       <View style={{ gap: 0 }}>
-      {([["all", "Entire score"], ...(hasExcerpt ? [["excerpt", "Setlist excerpt"]] : []), ["current", "Current page"], ["custom", "Custom range"]] as const).map(([mode, label]) =>
+      {([["all", "Entire score"], ...(hasExcerpt ? [["excerpt", "Setlist excerpt"]] : []), ...(allowCurrentPage ? [["current", "Current page"]] : []), ["custom", "Custom range"]] as const).map(([mode, label]) =>
         <Pressable key={mode} accessibilityRole="radio" accessibilityState={{ checked: rangeMode === mode }} onPress={() => setRangeMode(mode as typeof rangeMode)} style={[styles.row, styles.rangeRow, { borderBottomColor: colors.separator }]}>
           <Ionicons name={rangeMode === mode ? "radio-button-on" : "radio-button-off"} size={21} color={rangeMode === mode ? colors.accent : colors.secondaryText} />
           <Text style={[styles.label, { color: colors.text }]}>{label}</Text>

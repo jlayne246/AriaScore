@@ -393,7 +393,8 @@ const MusicItemCard: React.FC<Props> = ({
 
           <MusicMenuItem
             icon="share-outline"
-            label="Share"
+            label="Export Score"
+            disabled={!onShare || item.id == null || !item.uri}
             onPress={() => onShare?.(item.id)}
           />
 

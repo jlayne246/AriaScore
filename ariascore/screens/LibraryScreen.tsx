@@ -57,6 +57,7 @@ import {
 } from "../utils/database";
 
 import MusicItemCard from "../components/MusicItemCard";
+import LibraryScoreExportModal from "../components/library/LibraryScoreExportModal";
 import DeleteModal from "../components/DeleteModal";
 
 import LibraryHeader from "../components/library/LibraryHeader";
@@ -124,6 +125,7 @@ type LibraryRoute =
 const SIDEBAR_BREAKPOINT = 700;
 
 const LibraryScreen = () => {
+  const [exportItem, setExportItem] = useState<MusicItemWithAllData | null>(null);
   const navigation =
     useNavigation<LibraryNavigation>();
 
@@ -741,11 +743,7 @@ const LibraryScreen = () => {
         }
       }}
 
-      onShare={() =>
-        console.log(
-          `Share ${item.id}`
-        )
-      }
+      onShare={() => setExportItem(item)}
 
       onToggleFavourite={
         item.id != null
@@ -1249,6 +1247,7 @@ const LibraryScreen = () => {
             }
           />
         )}
+      {exportItem && <LibraryScoreExportModal key={`${exportItem.id}:${exportItem.uri}`} item={exportItem} onClose={() => setExportItem(null)} />}
     </View>
   );
 };
