@@ -1,22 +1,25 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AppState, Pressable, Text, View, StyleSheet, ScrollView, TextInput, Animated } from "react-native";
 import Slider from "@react-native-community/slider";
-import Svg, { Ellipse, Line, Path, Circle } from "react-native-svg";
+import Svg, { Ellipse, Line, Path, Circle, Text as SvgText } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { audioAvailable, customAccentsAvailable, startMetronome, stopMetronome, setMetronomeVolume, metronomeFrame, type MetronomeConfig } from "../../native/AriaScoreAudio";
-import { clampTempo, tapTempo, beatUnits, trimAccentMask, toggleAccent, isAccented, pulseAtFrame } from "../../src/services/audio/metronome";
+import { clampTempo, tapTempo, beatUnits, trimAccentMask, toggleAccent, isAccented, pulseAtFrame, subdivisionNotation } from "../../src/services/audio/metronome";
 
 // Draw notation rather than relying on inconsistent system music fonts.
-function BeatNote({unit,color,size=26}: {unit:number;color:string;size?:number}) {
-  const hollow=unit===2||unit===2.5;
-  const dotted=unit===2.5||unit===4.5;
+function BeatNote({unit,color,size=26,notation}: {unit:number;color:string;size?:number;notation?:ReturnType<typeof subdivisionNotation>}) {
+  const denominator=notation?.denominator??Math.floor(unit);
+  const hollow=denominator===2;
+  const dotted=notation?.dotted??(unit===2.5||unit===4.5);
+  const flags=Math.max(0,Math.log2(denominator)-2);
   return <Svg width={size} height={size} viewBox="0 0 32 36">
     <Ellipse cx={12} cy={27} rx={6.4} ry={4.2} rotation={-20} originX={12} originY={27}
       fill={hollow?"none":color} stroke={color} strokeWidth={hollow?2:1}/>
     <Line x1={17.8} y1={26} x2={17.8} y2={5} stroke={color} strokeWidth={2}/>
-    {unit===8&&<Path d="M18 5 C19 11 28 12 25 22" stroke={color} strokeWidth={2.2} fill="none" strokeLinecap="round"/>}
-    {dotted&&<Circle cx={25} cy={25} r={1.9} fill={color}/>}
+    {Array.from({length:flags},(_,i)=><Path key={i} d={`M18 ${5+i*5} C19 ${9+i*5} 27 ${10+i*5} 25 ${16+i*5}`} stroke={color} strokeWidth={1.9} fill="none" strokeLinecap="round"/>)}
+    {dotted&&<Circle cx={25} cy={27} r={1.8} fill={color}/>}
+    {notation?.tuplet&&<SvgText x={8} y={9} fill={color} fontSize={10} fontWeight="bold" textAnchor="middle">{notation.tuplet}</SvgText>}
   </Svg>;
 }
 
@@ -171,7 +174,20 @@ export default function MetronomePanel({visible,focused,onClose,onOpen,pulseOpac
       <Text style={{color:colors.secondaryText,fontSize:12,fontWeight:"600"}}>BEATS PER MEASURE</Text>
       <View style={[styles.row,{justifyContent:"space-between"}]}>{button("−",()=>{const beats=Math.max(1,current.current.beats-1);void apply({...current.current,beats,accentMask:trimAccentMask(current.current.accentMask,beats)});})}<Text style={{color:colors.text,fontSize:19,fontWeight:"600"}}>{config.beats}</Text>{button("+",()=>void apply({...config,beats:Math.min(12,config.beats+1)}))}</View>
       <Text style={{color:colors.secondaryText,fontSize:12,fontWeight:"600"}}>SUBDIVISION</Text>
-      <View style={[styles.row,{flexWrap:"wrap"}]}>{[["None",1],["2",2],["3",3],["4",4]].map(([label,n])=><View key={n} style={{flex:1}}>{button(String(label),()=>void apply({...config,subdivision:Number(n)}),config.subdivision===n)}</View>)}</View>
+      <View style={styles.unitRow}>
+        {[1,2,3,4].map(n=>{
+          const notation=subdivisionNotation(unit,n);
+          const selected=config.subdivision===n;
+          const color=selected?colors.onAccent:colors.text;
+          return <Pressable key={n} accessibilityRole="button" accessibilityLabel={notation.label}
+            accessibilityState={{selected}} onPress={()=>void apply({...current.current,subdivision:n})}
+            style={[styles.unitTile,{backgroundColor:selected?colors.accent:colors.surfaceSecondary,borderColor:selected?colors.accent:colors.border}]}>
+            <BeatNote unit={unit} notation={notation} color={color} size={29}/>
+            <Text style={[styles.unitLabel,{color}]}>{n===1?"None":n+" per beat"}</Text>
+          </Pressable>;
+        })}
+      </View>
+      <Text style={{color:colors.secondaryText,fontSize:11,textAlign:"center"}}>{subdivisionNotation(unit,config.subdivision).label}</Text>
       {button(flash?"Screen pulse: On":"Screen pulse: Off",()=>setFlash(v=>!v),flash)}
       {flash&&config.bpm>180&&<Text style={{color:colors.secondaryText,fontSize:11}}>Screen pulse disabled above 180 BPM.</Text>}
       <View style={styles.row}><Ionicons name="volume-medium-outline" size={22} color={colors.secondaryText}/><Slider style={{flex:1,height:36}} minimumValue={0} maximumValue={1} value={config.volume} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.trackInactive} thumbTintColor={colors.accent} onValueChange={volume=>{setConfig(prev=>({...prev,volume}));current.current={...current.current,volume};}} onSlidingComplete={volume=>void setMetronomeVolume(volume).catch(()=>{})}/><Text style={{color:colors.secondaryText}}>{Math.round(config.volume*100)}%</Text></View>
