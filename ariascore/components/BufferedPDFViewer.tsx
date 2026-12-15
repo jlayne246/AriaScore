@@ -966,6 +966,13 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [keyboardMounted,setKeyboardMounted] = useState(false);
   const showKeyboardDock=keyboardOpen||keyboardMounted;
   const dockHeight = useRef(new Animated.Value(0)).current;
+  const dockSettledRef=useRef(false);
+  const [dockSettled,setDockSettled]=useState(false);
+  const handleDockHeight=useCallback((height:number)=>{
+    setKeyboardHeight(height);
+    // Once open, resizing is direct manipulation, not another reveal animation.
+    if(keyboardOpen&&dockSettledRef.current)dockHeight.setValue(height);
+  },[keyboardOpen,dockHeight]);
   const [readerSize,setReaderSize]=useState({width:0,height:0});
   const [reservedDockHeight,setReservedDockHeight]=useState(0);
   useEffect(()=>{
@@ -980,16 +987,17 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   useEffect(()=>{
     if(keyboardOpen)setKeyboardMounted(true);
     if(keyboardOpen&&keyboardHeight<=0)return;
+    if(keyboardOpen&&dockSettledRef.current){dockHeight.setValue(keyboardHeight);return;}
+    if(!keyboardOpen){dockSettledRef.current=false;setDockSettled(false);}
     let cancelled=false;
     const animation=Animated.timing(dockHeight,{
       toValue:keyboardOpen?keyboardHeight:0,
       duration:240,easing:Easing.inOut(Easing.cubic),useNativeDriver:false,
     });
     animation.start(({finished})=>{
-      if(finished&&!cancelled&&!keyboardOpen){
-        setKeyboardMounted(false);
-        setKeyboardHeight(0);
-      }
+      if(!finished||cancelled)return;
+      if(keyboardOpen){dockSettledRef.current=true;setDockSettled(true);}
+      else{setKeyboardMounted(false);setKeyboardHeight(0);}
     });
     return()=>{cancelled=true;animation.stop();};
   },[dockHeight,keyboardOpen,keyboardHeight]);
@@ -5192,7 +5200,7 @@ const handleDeleteBookmark = async (
       )} */}
       <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused&&!audioMode} onOpen={() => { setAudioMode(null);setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
       {audioMode&&<ScoreAudioPanel key={musicId} musicId={musicId} mode={audioMode} focused={isFocused} onClose={()=>setAudioMode(null)}/>}
-      <PitchKeyboardPanel visible={pitchOpen||showKeyboardDock} mode={showKeyboardDock?"keyboard":"pitch"} focused={isFocused&&(showKeyboardDock?keyboardOpen:pitchOpen)} dockHeight={dockHeight} dockInteractive={keyboardOpen} onDockHeight={setKeyboardHeight} onClose={()=>{setPitchOpen(false);setKeyboardOpen(false);}} />
+      <PitchKeyboardPanel visible={pitchOpen||showKeyboardDock} mode={showKeyboardDock?"keyboard":"pitch"} focused={isFocused&&(showKeyboardDock?keyboardOpen:pitchOpen)} dockHeight={dockHeight} dockInteractive={keyboardOpen} dockAnchored={keyboardOpen&&dockSettled} onDockHeight={handleDockHeight} onClose={()=>{setPitchOpen(false);setKeyboardOpen(false);}} />
     </View>
   );
 };
