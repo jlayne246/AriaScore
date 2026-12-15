@@ -300,7 +300,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
 }
 const styles=StyleSheet.create({
   panel:{borderWidth:1,padding:12,gap:8,zIndex:2100,elevation:24},
-  dock:{flexShrink:0,borderTopLeftRadius:14,borderTopRightRadius:14,paddingHorizontal:12,paddingTop:4,gap:5},
+  dock:{flexShrink:0,borderTopLeftRadius:14,borderTopRightRadius:14,paddingHorizontal:12,paddingTop:6,gap:9},
   row:{flexDirection:"row",alignItems:"center",gap:6,flexWrap:"wrap"},
   button:{minHeight:42,borderWidth:1,borderRadius:8,paddingHorizontal:10,alignItems:"center",justifyContent:"center"},
   close:{width:44,height:44,alignItems:"center",justifyContent:"center"},
@@ -314,8 +314,8 @@ const styles=StyleSheet.create({
   tuningReset:{height:44,borderWidth:1,borderRadius:9,paddingHorizontal:10,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:5},
   navButton:{width:38,height:38,borderWidth:1,borderRadius:8,alignItems:"center",justifyContent:"center"},
   resizeHandle:{height:18,alignItems:"center",justifyContent:"center",marginTop:-4},
-  dockToolbar:{height:34,flexDirection:"row",alignItems:"center",gap:6},
-  navigatorRow:{flexDirection:"row",alignItems:"center",gap:6,height:40,flexShrink:0},
+  dockToolbar:{height:42,flexDirection:"row",alignItems:"center",gap:6},
+  navigatorRow:{flexDirection:"row",alignItems:"center",gap:6,height:44,flexShrink:0},
   overview:{flexBasis:0,flexGrow:1,flexShrink:1,minWidth:40,height:38,alignSelf:"center",borderWidth:1,borderRadius:4,overflow:"hidden",backgroundColor:"#ECECEC"},
   keyboard:{height:140,position:"relative",borderRadius:6,overflow:"hidden",borderWidth:1,borderColor:"#6B7280"},
   white:{borderRightWidth:1,borderColor:"#9CA3AF",justifyContent:"flex-end",alignItems:"center",paddingBottom:9},
