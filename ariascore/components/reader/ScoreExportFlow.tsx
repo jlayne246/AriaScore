@@ -109,7 +109,6 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
   }
 
   const section = (label: string) => <Text style={[styles.section, { color: colors.secondaryText }]}>{label}</Text>;
-  const action = (label: string, icon: keyof typeof Ionicons.glyphMap, press: () => void) => <Pressable accessibilityRole="button" disabled={busy} onPress={press} style={[styles.row, { borderBottomColor: colors.separator, opacity: busy ? 0.5 : 1 }]}><Ionicons name={icon} size={21} color={colors.accent} /><Text style={[styles.label, { color: colors.text }]}>{label}</Text><Ionicons name="chevron-forward" size={16} color={colors.tertiaryText} /></Pressable>;
 
   return <View style={styles.content}>
     {stage === "format" && <>
@@ -172,9 +171,38 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
       <Pressable accessibilityRole="button" disabled={!valid} onPress={() => { setError(null); onStageChange("destination"); }} style={[styles.primary, { backgroundColor: colors.accent, opacity: valid ? 1 : 0.45 }]}><Text style={{ color: colors.onAccent, fontWeight: "600" }}>Continue</Text><Ionicons name="chevron-forward" size={17} color={colors.onAccent} /></Pressable>
     </>}
     {stage === "destination" && <>
-      <View style={styles.file}><Ionicons name="document-text-outline" size={28} color={colors.accent} /><View style={{ flex: 1 }}><Text numberOfLines={2} style={[styles.title, { color: colors.text }]}>{scoreExportFilename(exportTitle)}</Text><Text style={[styles.note, { color: colors.secondaryText }]}>{format === "annotated" ? "Annotated PDF" : "PDF"} · {rangeLabel}</Text></View></View>
-      {Platform.OS === "android" && action("Save to folder", "folder-open-outline", () => void runExport("save"))}
-      {action("Share PDF", "share-outline", () => void runExport("share"))}
+      <View style={[styles.savedFile, styles.destinationFile, { backgroundColor: colors.surfaceSecondary }]}>
+        <View style={[styles.destinationIcon, { backgroundColor: colors.elevated }]}>
+          <Ionicons name="document-text-outline" size={26} color={colors.accent} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <Text numberOfLines={2} style={[styles.title, { color: colors.text }]}>{scoreExportFilename(exportTitle)}</Text>
+          <Text style={[styles.hint, { color: colors.secondaryText }]}>{format === "annotated" ? "Annotated PDF" : "PDF"} · {rangeLabel}</Text>
+        </View>
+      </View>
+      {section("EXPORT OPTIONS")}
+      <View style={{ gap: 8 }}>
+        {Platform.OS === "android" && (
+          <Pressable accessibilityRole="button" accessibilityLabel="Save to folder" disabled={busy} onPress={() => void runExport("save")}
+            style={[styles.destinationAction, { backgroundColor: colors.accent, opacity: busy ? 0.5 : 1 }]}>
+            <Ionicons name="folder-open-outline" size={23} color={colors.onAccent} />
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text style={[styles.destinationTitle, { color: colors.onAccent }]}>Save to folder</Text>
+              <Text style={[styles.note, { color: colors.onAccent, opacity: 0.8 }]}>Choose a location on your device</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={17} color={colors.onAccent} />
+          </Pressable>
+        )}
+        <Pressable accessibilityRole="button" accessibilityLabel="Share PDF" disabled={busy} onPress={() => void runExport("share")}
+          style={[styles.destinationAction, { backgroundColor: Platform.OS === "android" ? colors.surfaceSecondary : colors.accent, opacity: busy ? 0.5 : 1 }]}>
+          <Ionicons name="share-outline" size={23} color={Platform.OS === "android" ? colors.accent : colors.onAccent} />
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            <Text style={[styles.destinationTitle, { color: Platform.OS === "android" ? colors.text : colors.onAccent }]}>Share PDF</Text>
+            <Text style={[styles.note, { color: Platform.OS === "android" ? colors.secondaryText : colors.onAccent }]}>Send or open in another app</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={17} color={Platform.OS === "android" ? colors.tertiaryText : colors.onAccent} />
+        </Pressable>
+      </View>
       {busy && <View style={styles.file}><ActivityIndicator color={colors.accent}/><Text style={{ color: colors.secondaryText }}>Exporting…</Text></View>}
       {error && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>{error}</Text>}
     </>}
@@ -206,6 +234,10 @@ const styles = StyleSheet.create({
   completion: { alignItems: "center", gap: 9, paddingVertical: 12 },
   completionTitle: { fontSize: 18, fontWeight: "700", textAlign: "center" },
   savedFile: { alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 9, padding: 12, marginTop: 5 },
+  destinationFile: { marginTop: 0, marginBottom: 4 },
+  destinationIcon: { width: 42, height: 46, borderRadius: 7, alignItems: "center", justifyContent: "center" },
+  destinationAction: { minHeight: 60, borderRadius: 9, flexDirection: "row", alignItems: "center", padding: 12, gap: 12 },
+  destinationTitle: { fontSize: 14, fontWeight: "600" },
   preview: { borderRadius: 5, elevation: 2, shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 3, shadowOffset: { width: 0, height: 2 } },
   tileName: { textAlign: "center", fontSize: 12, fontWeight: "600" },
   note: { fontSize: 11 },
