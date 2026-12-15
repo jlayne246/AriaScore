@@ -15,12 +15,24 @@ on:
         description: 'Also compile an ARM64 Android preview APK'
         type: boolean
         default: false
+      eas_action:
+        description: 'Optional EAS preview deployment (after CI passes)'
+        type: choice
+        default: none
+        options:
+          - none
+          - preview-build
+          - preview-update
+      native_build_sha:
+        description: 'For OTA only: full commit SHA used for the tested SDK 58 Android preview build'
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ariascore-ci-${{ github.event.pull_request.number || github.ref }}
+  group: ariascore-ci-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -117,3 +129,66 @@ jobs:
           path: ariascore/android/app/build/outputs/apk/preview/release/*.apk
           if-no-files-found: error
           retention-days: 7
+
+
+  eas-preview:
+    name: EAS Android preview deployment
+    needs: validate
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.eas_action != 'none' && (github.ref == 'refs/heads/feature/ota-updates' || github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: eas-preview
+    concurrency:
+      group: ariascore-eas-preview
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ariascore/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Verify SDK 58 baseline
+        run: |
+          node -e 'const p = require("./package.json"); if (!/^\^?~?58\./.test(p.dependencies.expo)) throw new Error("EAS preview deployment requires SDK 58");'
+
+      - name: Verify OTA native compatibility against tested build
+        if: ${{ inputs.eas_action == 'preview-update' }}
+        env:
+          NATIVE_BUILD_SHA: ${{ inputs.native_build_sha }}
+        run: |
+          if [[ ! "$NATIVE_BUILD_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "::error::Enter the full SHA of the tested native preview build."
+            exit 1
+          fi
+          git cat-file -e "$NATIVE_BUILD_SHA^{commit}"
+          git merge-base --is-ancestor "$NATIVE_BUILD_SHA" HEAD
+          git diff --exit-code "$NATIVE_BUILD_SHA" HEAD -- \
+            android ios modules native plugins \
+            package.json package-lock.json app.json app.config.js eas.json \
+            metro.config.js babel.config.js react-native.config.js \
+            ':(glob)**/*.kt' ':(glob)**/*.java' ':(glob)**/*.swift' \
+            ':(glob)**/*.mm' ':(glob)**/*.m' ':(glob)**/*.podspec'
+          echo "No changes to the checked native compatibility inputs."
+
+      - name: Set up Expo and EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Build signed Android preview APK
+        if: ${{ inputs.eas_action == 'preview-build' }}
+        run: eas build --platform android --profile preview --non-interactive --wait
+
+      - name: Publish Android preview OTA
+        if: ${{ inputs.eas_action == 'preview-update' }}
+        run: eas update --channel preview --environment preview --platform android --non-interactive --message "CI preview ${GITHUB_SHA}"
