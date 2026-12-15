@@ -12,7 +12,7 @@ import { scoreExportFilename } from "../../src/services/export/scoreExportFilena
 
 export type ExportStage = "format" | "options" | "destination" | "complete";
 type Props = {
-  uri: string; title: string; totalPages: number;
+  uri: string; title: string; attribution?: string; totalPages: number;
   musicId: number; format: "pdf" | "annotated"; onFormatChange: (format: "pdf" | "annotated") => void;
   thumbnailUri?: string; annotations: Annotation[]; currentPage: number; minimumPage: number; maximumPage: number;
   allowCurrentPage?: boolean;
@@ -71,7 +71,7 @@ function ScoreThumbnail({ uri, annotated, annotations }: { uri: string; annotate
   </View>;
 }
 
-export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, annotations, musicId, format, onFormatChange, currentPage, minimumPage, maximumPage, allowCurrentPage = true, stage, onStageChange, lockRef, onBusyChange, onExit }: Props) {
+export default function ScoreExportFlow({ uri, title, attribution, totalPages, thumbnailUri, annotations, musicId, format, onFormatChange, currentPage, minimumPage, maximumPage, allowCurrentPage = true, stage, onStageChange, lockRef, onBusyChange, onExit }: Props) {
   const { colors } = useAppTheme();
   const [busy, setBusy] = useState(false);
   const [rangeMode, setRangeMode] = useState<"all" | "excerpt" | "current" | "custom">("all");
@@ -112,12 +112,16 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
 
   return <View style={styles.content}>
     {stage === "format" && <>
-      <Text numberOfLines={2} style={[styles.title, { color: colors.text, textAlign: "center" }]}>{title}</Text>
+      <View style={styles.formatIdentity}>
+        <Text numberOfLines={2} style={[styles.formatTitle, { color: colors.text }]}>{title}</Text>
+        {!!attribution?.trim() && <Text numberOfLines={2} style={[styles.formatAttribution, { color: colors.secondaryText }]}>{attribution.trim()}</Text>}
+      </View>
+      {section("EXPORT FORMAT")}
       <View style={styles.formats}>
         {formats.map(format => <Pressable key={format.kind} disabled={!format.available || lockRef.current}
           accessibilityRole="button" accessibilityState={{ disabled: !format.available || lockRef.current }}
           accessibilityLabel={format.name + (format.available ? "" : ", coming soon")}
-          onPress={() => { if (format.kind !== "package") { onFormatChange(format.kind); setError(null); onStageChange("options"); } }} style={[styles.tile, { opacity: format.available ? 1 : 0.75 }]}>
+          onPress={() => { if (format.kind !== "package") { onFormatChange(format.kind); setError(null); onStageChange("options"); } }} style={[styles.tile, { backgroundColor: colors.surfaceSecondary, opacity: format.available ? 1 : 0.65 }]}>
           <View style={styles.preview}>
             {thumbnailUri && format.kind !== "package" ? <ScoreThumbnail uri={thumbnailUri} annotated={format.kind === "annotated"} annotations={annotations.filter(item => item.pageIndex === currentPage - 1)} /> : <FormatPreview kind={format.kind} />}
             {format.kind === "annotated" && (
@@ -228,8 +232,11 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
 const styles = StyleSheet.create({
   content: { paddingVertical: 12, gap: 10 },
   title: { fontSize: 14, fontWeight: "600" },
-  formats: { flexDirection: "row", gap: 4, paddingVertical: 8 },
-  tile: { flex: 1, minWidth: 0, alignItems: "center", gap: 5, paddingVertical: 6 },
+  formatIdentity: { alignItems: "center", gap: 4, paddingTop: 2, paddingBottom: 5 },
+  formatTitle: { fontSize: 16, fontWeight: "700", textAlign: "center" },
+  formatAttribution: { fontSize: 12, textAlign: "center", lineHeight: 17 },
+  formats: { flexDirection: "row", gap: 6, paddingVertical: 2 },
+  tile: { flex: 1, minWidth: 0, alignItems: "center", gap: 6, paddingVertical: 10, borderRadius: 9 },
   annotationBadge: { position: "absolute", right: -3, bottom: -3, width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: "center", justifyContent: "center", zIndex: 2 },
   completion: { alignItems: "center", gap: 9, paddingVertical: 12 },
   completionTitle: { fontSize: 18, fontWeight: "700", textAlign: "center" },

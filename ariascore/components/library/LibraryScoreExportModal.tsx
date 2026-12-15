@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { MusicItemWithAllData } from "../../types";
-import { getScoreTitle } from "../../utils/library/attribution";
+import { getScoreTitle, getScoreAttribution } from "../../utils/library/attribution";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import AriaScorePdfRenderer from "../../native/AriaScorePdfRenderer";
 import { loadAnnotations } from "../../src/services/annotations/annotationRepository";
@@ -20,6 +20,7 @@ export default function LibraryScoreExportModal({ item, onClose }: { item: Music
   const [thumbnail, setThumbnail] = useState<string>();
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [error, setError] = useState<string>();
+  const creator = getScoreAttribution(item);
   const uri = item.uri;
   const id = item.id;
   useEffect(() => {
@@ -57,7 +58,7 @@ export default function LibraryScoreExportModal({ item, onClose }: { item: Music
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 12 }}>
           {error ? <Text style={{ padding: 16, color: colors.danger }}>{error}</Text> :
-            pages > 0 && uri && id != null ? <ScoreExportFlow uri={uri} title={getScoreTitle(item)} totalPages={pages} musicId={id}
+            pages > 0 && uri && id != null ? <ScoreExportFlow uri={uri} title={getScoreTitle(item)} attribution={creator.isUnknown ? undefined : creator.displayName} totalPages={pages} musicId={id}
               format={format} onFormatChange={setFormat} thumbnailUri={thumbnail} annotations={annotations}
               currentPage={1} minimumPage={1} maximumPage={pages} allowCurrentPage={false}
               stage={stage} onStageChange={setStage} lockRef={lock} onBusyChange={setBusy} onExit={close} /> :

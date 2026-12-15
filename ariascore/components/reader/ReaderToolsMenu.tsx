@@ -49,6 +49,7 @@ interface ReaderToolsMenuProps
 
   scoreUri: string;
   scoreTitle: string;
+  scoreAttribution?: string;
   scoreThumbnail?: string;
   scoreAnnotations: Annotation[];
   scoreMusicId: number;
@@ -173,6 +174,7 @@ const ToolSection = ({
 const ReaderToolsMenu = ({
   scoreUri,
   scoreTitle,
+  scoreAttribution,
   scoreThumbnail,
   scoreAnnotations,
   scoreMusicId,
@@ -375,7 +377,7 @@ const ReaderToolsMenu = ({
                 maximumPage={maximumPage}
                 />
             ) : activeView === "export" ? (
-                <ScoreExportFlow uri={scoreUri} title={scoreTitle} totalPages={totalPages}
+                <ScoreExportFlow uri={scoreUri} title={scoreTitle} attribution={scoreAttribution} totalPages={totalPages}
                   thumbnailUri={scoreThumbnail} annotations={scoreAnnotations} musicId={scoreMusicId}
                   format={exportFormat} onFormatChange={setExportFormat} currentPage={currentPage} minimumPage={minimumPage} maximumPage={maximumPage}
                   stage={exportStage} onStageChange={setExportStage}

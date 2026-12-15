@@ -4481,6 +4481,7 @@ const handleDeleteBookmark = async (
 
                 scoreUri={uri}
                 scoreTitle={score.title}
+                scoreAttribution={attribution ?? undefined}
                 scoreThumbnail={thumbnailImages[currentPage] ?? pageImages[currentPage]?.uri}
                 requestScoreThumbnail={() => void renderThumbnail(currentPage)}
                 scoreAnnotations={annotations}
