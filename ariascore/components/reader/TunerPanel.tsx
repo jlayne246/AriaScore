@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from "react";
 import {AppState,PermissionsAndroid,Platform,Pressable,Text,View} from "react-native";
 import {useAppTheme} from "../../utils/theme/useAppTheme";
-import {tunerAvailable,requestTunerPermission,startTuner,stopTuner,tunerFrequency} from "../../native/AriaScoreAudio";
+import {tunerAvailable,requestTunerPermission,startTuner,stopTuner,tunerFrequency,subscribeAudioInterruption} from "../../native/AriaScoreAudio";
 import {pitchReading} from "../../src/services/audio/tuner";
 import Svg,{Line,Circle,Path,Text as SvgText} from "react-native-svg";
 
@@ -13,6 +13,7 @@ export default function TunerPanel({active,a4}:{active:boolean;a4:number}) {
   const [busy,setBusy]=useState(false);
   const generation=useRef(0);
   const stop=()=>{generation.current++;setListening(false);setBusy(false);setFrequency(0);void stopTuner().catch(()=>{});};
+  useEffect(()=>subscribeAudioInterruption(stop),[]);
   useEffect(()=>{if(!active)stop();},[active]);
   useEffect(()=>{
     const sub=AppState.addEventListener("change",state=>{if(state!=="active")stop();});

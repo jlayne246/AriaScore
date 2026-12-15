@@ -86,12 +86,36 @@ export function stopRecording(){return serial(async()=>{await native?.stopRecord
 export const strikeAvailable=typeof native?.strikeNote==="function";
 export function strikeNote(note:number,frequency:number,volume:number){return serial(async()=>{if(!native?.strikeNote)throw new Error("New native build required.");await native.strikeNote(note,frequency,volume);});}
 
-// A native interruption stops all voices and capture. The epoch lets UI state
-// reconcile even when the application remains in the foreground.
+// One shared native poll, regardless of how many Reader panels are mounted.
+const interruptionListeners=new Set<()=>void>();
+let lastEpoch:number|null=null;
+let epochTimer:ReturnType<typeof setInterval>|null=null;
+let epochPending=false;
+let epochGeneration=0;
+let appSubscription:ReturnType<typeof AppState.addEventListener>|null=null;
+async function pollEpoch(){
+ if(epochPending||!native?.audioEpoch||!interruptionListeners.size)return;
+ const generation=epochGeneration;epochPending=true;
+ try {
+   const next=await native.audioEpoch();
+   if(generation!==epochGeneration)return;
+   const changed=lastEpoch!==null&&next!==lastEpoch;
+   lastEpoch=next;
+   if(changed)for(const listener of [...interruptionListeners]){try{listener();}catch(e){console.warn("Audio interruption listener failed",e);}}
+ }catch{}finally{epochPending=false;}
+}
 export function subscribeAudioInterruption(callback:()=>void){
- let live=true,pending=false,last:number|null=null;
- const poll=async()=>{if(!live||pending||!native?.audioEpoch)return;pending=true;try{const next=await native.audioEpoch();if(!live)return;if(last!==null&&next!==last)callback();last=next;}catch{}finally{pending=false;}};
- void poll();const timer=setInterval(()=>void poll(),250);
- const sub=AppState.addEventListener("change",state=>{if(state==="active")void poll();});
- return()=>{live=false;clearInterval(timer);sub.remove();};
+ if(!native?.audioEpoch)return ()=>{};
+ interruptionListeners.add(callback);
+ if(!epochTimer){
+   void pollEpoch();epochTimer=setInterval(()=>void pollEpoch(),250);
+   appSubscription=AppState.addEventListener("change",state=>{if(state==="active")void pollEpoch();});
+ }
+ return ()=>{
+   interruptionListeners.delete(callback);
+   if(!interruptionListeners.size){
+     if(epochTimer)clearInterval(epochTimer);epochTimer=null;
+     appSubscription?.remove();appSubscription=null;lastEpoch=null;epochGeneration++;
+   }
+ };
 }

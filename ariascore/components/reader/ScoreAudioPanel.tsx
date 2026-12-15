@@ -6,7 +6,7 @@ import * as DocumentPicker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
 import {useAppTheme} from "../../utils/theme/useAppTheme";
 import {allocateAudio,audioUri,importScoreAudio,readScoreAudio,removeScoreAudio,renameScoreAudio,saveRecording,type ScoreAudio} from "../../src/services/audio/scoreAudio";
-import {mediaAvailable,loadMedia,playMedia,pauseMedia,seekMedia,mediaSpeed,mediaStatus,closeMedia,startRecording,stopRecording,requestTunerPermission} from "../../native/AriaScoreAudio";
+import {mediaAvailable,loadMedia,playMedia,pauseMedia,seekMedia,mediaSpeed,mediaStatus,closeMedia,startRecording,stopRecording,requestTunerPermission,subscribeAudioInterruption} from "../../native/AriaScoreAudio";
 const time=(seconds:number)=>{const s=Math.max(0,Math.floor(seconds));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");};
 const empty={position:0,duration:0,playing:false};
 export default function ScoreAudioPanel({musicId,mode,focused,onClose}:{musicId:number;mode:"playback"|"recording";focused:boolean;onClose:()=>void}){
@@ -15,9 +15,11 @@ export default function ScoreAudioPanel({musicId,mode,focused,onClose}:{musicId:
  const current=useRef<ScoreAudio|null>(null),started=useRef(0),alive=useRef(true),epoch=useRef(0),working=useRef(false);
  const report=(e:unknown)=>{if(alive.current)setError(e instanceof Error?e.message:String(e));};
  const finish=async()=>{const item=current.current;if(!item)return;current.current=null;try{await stopRecording();const list=await saveRecording(musicId,item);if(alive.current)setItems(list);}catch(e){report(e);}finally{if(alive.current)setRecording(false);}};
- const cleanup=()=>{epoch.current++;void finish();void closeMedia().catch(()=>{});if(alive.current){setSelected(null);setStatus(empty);}};
+ const cleanup=()=>{epoch.current++;void finish();void closeMedia().catch(()=>{});if(alive.current){setSelected(null);setStatus(empty);setLoop(false);setA(null);setB(null);}};
  useEffect(()=>{alive.current=true;void readScoreAudio(musicId).then(x=>{if(alive.current)setItems(x);}).catch(report);const sub=AppState.addEventListener("change",s=>{if(s!=="active")cleanup();});return()=>{alive.current=false;sub.remove();cleanup();};},[musicId]);
+ useEffect(()=>subscribeAudioInterruption(cleanup),[musicId]);
  useEffect(()=>{if(!focused)cleanup();},[focused]);
+ useEffect(()=>{if(mode==="playback")void finish();},[mode]);
  useEffect(()=>{if(!recording)return;const t=setInterval(()=>setElapsed((Date.now()-started.current)/1000),250);return()=>clearInterval(t);},[recording]);
  useEffect(()=>{if(!selected)return;let cancelled=false,pending=false;const tick=async()=>{if(pending)return;pending=true;try{const next=await mediaStatus();if(cancelled)return;if(loop&&a!==null&&b!==null&&b>a&&next.playing&&next.position>=b){await seekMedia(a);if(!cancelled)setStatus({...next,position:a});}else setStatus(next);}catch(e){if(!cancelled)report(e);}finally{pending=false;}};void tick();const t=setInterval(()=>void tick(),100);return()=>{cancelled=true;clearInterval(t);};},[selected,loop,a,b]);
  const run=async(fn:()=>Promise<void>)=>{if(working.current)return;working.current=true;setBusy(true);setError("");try{await fn();}catch(e){report(e);}finally{working.current=false;if(alive.current)setBusy(false);}};

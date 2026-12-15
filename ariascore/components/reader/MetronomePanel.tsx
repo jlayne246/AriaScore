@@ -4,7 +4,7 @@ import Slider from "@react-native-community/slider";
 import Svg, { Ellipse, Line, Path, Circle, Text as SvgText } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
-import { audioAvailable, customAccentsAvailable, startMetronome, stopMetronome, setMetronomeVolume, metronomeFrame, type MetronomeConfig } from "../../native/AriaScoreAudio";
+import { audioAvailable, customAccentsAvailable, startMetronome, stopMetronome, setMetronomeVolume, metronomeFrame, subscribeAudioInterruption, type MetronomeConfig } from "../../native/AriaScoreAudio";
 import { clampTempo, tapTempo, beatUnits, trimAccentMask, toggleAccent, isAccented, pulseAtFrame, subdivisionNotation } from "../../src/services/audio/metronome";
 
 import {readMusicPreferences,saveMusicPreferences} from "../../src/services/audio/preferences";
@@ -53,6 +53,7 @@ export default function MetronomePanel({visible,focused,onClose,onOpen,pulseOpac
     generation.current++;active.current=false;setRunning(false);setBusy(false);setBeat(-1);clearPulse();
     void stopMetronome().catch(()=>{});
   };
+  useEffect(()=>subscribeAudioInterruption(()=>{if(active.current)halt();}),[]);
   useEffect(()=>{
     if(!focused)halt();
   },[focused]);
@@ -69,6 +70,7 @@ export default function MetronomePanel({visible,focused,onClose,onOpen,pulseOpac
       pending=true;
       const sampledGeneration=generation.current;
       void metronomeFrame().then(frame=>{
+        if(!cancelled&&active.current&&sampledGeneration===generation.current&&frame<0){halt();return;}
         if(!cancelled&&active.current&&sampledGeneration===generation.current&&frame>=0){
           const c=current.current;
           const position=pulseAtFrame(frame,c.bpm,c.beats);
