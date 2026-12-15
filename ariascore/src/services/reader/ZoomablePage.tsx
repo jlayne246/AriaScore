@@ -27,6 +27,7 @@ import {
 
 interface ZoomablePageProps {
   children: React.ReactNode;
+  viewportOverlay?: React.ReactNode;
 
   viewportWidth: number;
   viewportHeight: number;
@@ -84,6 +85,7 @@ const clamp = (
 
 export function ZoomablePage({
   children,
+  viewportOverlay,
   viewportWidth,
   viewportHeight,
   pageWidth,
@@ -451,6 +453,7 @@ const pinch = Gesture.Pinch()
             >
               {children}
             </Animated.View>
+            {viewportOverlay}
           </View>
         </GestureDetector>
       </ZoomSinglePanContext.Provider>

@@ -786,6 +786,8 @@ const RenderedScoreViewport = React.memo(
                 viewportHeight
               }
 
+              viewportOverlay={pulseOpacity ? <ScorePulseOverlay opacity={pulseOpacity} width={viewportWidth} height={viewportHeight} /> : undefined}
+
               maxScale={3}
 
               resetKey={resetKey}
@@ -837,7 +839,6 @@ const RenderedScoreViewport = React.memo(
               </View>
             </ZoomablePage>
           )}
-        {pulseOpacity && <ScorePulseOverlay opacity={pulseOpacity} />}
       </View>
     );
   }
