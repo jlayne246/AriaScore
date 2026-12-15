@@ -9,6 +9,9 @@ public class AriaScoreAudioModule: Module {
   private let toneEngine = AVAudioEngine()
   private let tonePlayer = AVAudioPlayerNode()
   private var toneAttached = false
+  private let keyboardEngine = AVAudioEngine()
+  private var voices: [Int: AVAudioPlayerNode] = [:]
+  private var voiceOrder: [Int] = []
   private let rate: Double = 48000
   private var attached = false
 
@@ -42,10 +45,23 @@ public class AriaScoreAudioModule: Module {
       self.lock.lock(); defer { self.lock.unlock() }
       self.stopToneLocked()
     }
+    AsyncFunction("noteOn") { (note: Int, frequency: Double, volume: Double) in
+      self.lock.lock(); defer { self.lock.unlock() }
+      try self.noteOnLocked(note: note, frequency: frequency, volume: volume)
+    }
+    AsyncFunction("noteOff") { (note: Int) in
+      self.lock.lock(); defer { self.lock.unlock() }
+      self.noteOffLocked(note)
+    }
+    AsyncFunction("allNotesOff") {
+      self.lock.lock(); defer { self.lock.unlock() }
+      self.allNotesOffLocked()
+    }
     OnDestroy {
       self.lock.lock(); defer { self.lock.unlock() }
       self.stopLocked()
       self.stopToneLocked()
+      self.allNotesOffLocked()
     }
   }
   private func startPattern(bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double) throws {
@@ -131,6 +147,53 @@ public class AriaScoreAudioModule: Module {
       stopToneLocked()
       throw error
     }
+  }
+  private func noteOnLocked(note: Int, frequency: Double, volume: Double) throws {
+    guard (0...127).contains(note), (16...5000).contains(frequency), (0...1).contains(volume) else {
+      throw NSError(domain:"AriaScoreAudio",code:5,userInfo:[NSLocalizedDescriptionKey:"Invalid keyboard note."])
+    }
+    noteOffLocked(note)
+    if voiceOrder.count >= 8, let first=voiceOrder.first { noteOffLocked(first) }
+    let cycles=max(1,Int((frequency*0.12).rounded()))
+    let length=Int((rate*Double(cycles)/frequency).rounded())
+    guard let format=AVAudioFormat(standardFormatWithSampleRate:rate,channels:1),
+          let buffer=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(length)),
+          let samples=buffer.floatChannelData?[0] else {
+      throw NSError(domain:"AriaScoreAudio",code:6,userInfo:[NSLocalizedDescriptionKey:"Unable to allocate voice."])
+    }
+    buffer.frameLength=AVAudioFrameCount(length)
+    for i in 0..<length {
+      let phase=2*Double.pi*Double(cycles)*Double(i)/Double(length)
+      samples[i]=Float((0.72*sin(phase)+0.20*sin(2*phase)+0.08*sin(3*phase))*0.09)
+    }
+    let session=AVAudioSession.sharedInstance()
+    try session.setCategory(.playback,mode:.default,options:[.mixWithOthers])
+    try session.setActive(true)
+    let voice=AVAudioPlayerNode()
+    keyboardEngine.attach(voice)
+    keyboardEngine.connect(voice,to:keyboardEngine.mainMixerNode,format:format)
+    do {
+      if !keyboardEngine.isRunning { try keyboardEngine.start() }
+      voice.volume=Float(volume)
+      voice.scheduleBuffer(buffer,at:nil,options:[.loops],completionHandler:nil)
+      voice.play()
+      voices[note]=voice
+      voiceOrder.append(note)
+    } catch {
+      keyboardEngine.detach(voice)
+      throw error
+    }
+  }
+  private func noteOffLocked(_ note:Int) {
+    guard let voice=voices.removeValue(forKey:note) else {return}
+    voiceOrder.removeAll{$0==note}
+    voice.stop()
+    keyboardEngine.detach(voice)
+    if voices.isEmpty {keyboardEngine.stop()}
+  }
+  private func allNotesOffLocked() {
+    for note in Array(voices.keys) {noteOffLocked(note)}
+    keyboardEngine.stop()
   }
   private func stopToneLocked() {
     tonePlayer.stop()

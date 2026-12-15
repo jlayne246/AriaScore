@@ -12,6 +12,7 @@ class AriaScoreAudioModule : Module() {
     private var track: AudioTrack? = null
     private var toneTrack: AudioTrack? = null
     private val rate = 48000
+    private val voices = LinkedHashMap<Int, AudioTrack>()
 
     override fun definition() = ModuleDefinition {
         Name("AriaScoreAudio")
@@ -32,8 +33,11 @@ class AriaScoreAudioModule : Module() {
             synchronized(guard) { playToneLocked(frequency, duration, volume, piano) }
         }
         AsyncFunction("stopTone") { synchronized(guard) { stopToneLocked() } }
-        OnDestroy { synchronized(guard) { stopLocked(); stopToneLocked() } }
-        OnActivityEntersBackground { synchronized(guard) { stopLocked(); stopToneLocked() } }
+        AsyncFunction("noteOn") { note: Int, frequency: Double, volume: Double -> synchronized(guard) { noteOnLocked(note, frequency, volume) } }
+        AsyncFunction("noteOff") { note: Int -> synchronized(guard) { noteOffLocked(note) } }
+        AsyncFunction("allNotesOff") { synchronized(guard) { allNotesOffLocked() } }
+        OnDestroy { synchronized(guard) { stopLocked(); stopToneLocked(); allNotesOffLocked() } }
+        OnActivityEntersBackground { synchronized(guard) { stopLocked(); stopToneLocked(); allNotesOffLocked() } }
     }
 
     private fun startPattern(bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double) {
@@ -100,6 +104,37 @@ class AriaScoreAudioModule : Module() {
             toneTrack = player
         } catch (e: Exception) { player.release(); throw e }
     }
+
+    private fun noteOnLocked(note: Int, frequency: Double, volume: Double) {
+        require(note in 0..127 && frequency in 16.0..5000.0 && volume in 0.0..1.0)
+        noteOffLocked(note)
+        if (voices.size >= 8) noteOffLocked(voices.keys.first())
+        // An integer number of cycles keeps the sustain loop phase-continuous.
+        val cycles = max(1, (frequency * 0.12).roundToInt())
+        val length = (rate * cycles / frequency).roundToInt()
+        val samples = ShortArray(length)
+        for (i in samples.indices) {
+            val phase = 2 * PI * cycles * i / length
+            samples[i] = ((0.72*sin(phase)+0.20*sin(2*phase)+0.08*sin(3*phase))*0.09*Short.MAX_VALUE).roundToInt().toShort()
+        }
+        val voice = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+            .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(length*2).build()
+        try {
+            check(voice.write(samples,0,length)==length)
+            check(voice.setLoopPoints(0,length,-1)==AudioTrack.SUCCESS)
+            voice.setVolume(volume.toFloat())
+            voice.play()
+            voices[note]=voice
+        } catch (e: Exception) { voice.release(); throw e }
+    }
+    private fun noteOffLocked(note: Int) {
+        val voice=voices.remove(note) ?: return
+        try { voice.stop() } catch (_: IllegalStateException) {}
+        voice.release()
+    }
+    private fun allNotesOffLocked() { voices.keys.toList().forEach { noteOffLocked(it) } }
 
     private fun stopToneLocked() {
         val old = toneTrack ?: return

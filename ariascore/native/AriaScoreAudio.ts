@@ -8,6 +8,9 @@ interface AudioModule {
   metronomeFrame(): Promise<number>;
   playTone?(frequency: number, duration: number, volume: number, piano: boolean): Promise<void>;
   stopTone?(): Promise<void>;
+  noteOn?(note:number,frequency:number,volume:number): Promise<void>;
+  noteOff?(note:number): Promise<void>;
+  allNotesOff?(): Promise<void>;
 }
 const native = requireOptionalNativeModule<AudioModule>("AriaScoreAudio");
 export const audioAvailable = native != null;
@@ -41,3 +44,8 @@ export function playTone(frequency:number,duration:number,volume:number,piano=fa
   });
 }
 export function stopTone() { return serial(async()=>{await native?.stopTone?.();}); }
+
+export const polyphonyAvailable=typeof native?.noteOn==="function"&&typeof native?.noteOff==="function"&&typeof native?.allNotesOff==="function";
+export function noteOn(note:number,frequency:number,volume:number){return serial(async()=>{if(!native?.noteOn)throw new Error("New native build required.");await native.noteOn(note,frequency,volume);});}
+export function noteOff(note:number){return serial(async()=>{await native?.noteOff?.(note);});}
+export function allNotesOff(){return serial(async()=>{await native?.allNotesOff?.();});}
