@@ -29,6 +29,9 @@ import {
   CreatedBackup,
   PortableBackupScore,
 } from "./backup.types";
+import { migrateLegacyScoreAudio,AUDIO_SETTING_KEY } from "../audio/scoreAudio";
+import { migrateLegacyMusicPreferences } from "../audio/preferences";
+import { exportScoreAudio } from "./backup.audio";
 import { mapScoreToPortable } from "./backups.helpers";
 
 interface CopyScoresResult {
@@ -81,6 +84,8 @@ export class BackupExportService {
       await ensureEmptyDirectory(workDirectoryUri);
       await ensureDirectory(scoresDirectoryUri);
 
+      await migrateLegacyScoreAudio();
+      await migrateLegacyMusicPreferences();
       console.log("[Backup] Reading database snapshot");
 
       const { library: snapshot, annotations: annotationSnapshot } =
@@ -119,7 +124,8 @@ export class BackupExportService {
         musicLabels: snapshot.musicLabels,
 
         readerSettings: snapshot.readerSettings,
-        musicSettings: snapshot.musicSettings,
+        musicSettings: snapshot.musicSettings.filter(s=>s.key!==AUDIO_SETTING_KEY),
+        scoreAudio: await exportScoreAudio(snapshot.musicSettings,libraryMusicIds,workDirectoryUri),
         setlistSettings: snapshot.setlistSettings,
       };
 

@@ -2,6 +2,9 @@ import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import { unzip } from "react-native-zip-archive";
 
+import { migrateLegacyScoreAudio } from "../audio/scoreAudio";
+import { migrateLegacyMusicPreferences } from "../audio/preferences";
+import { stageScoreAudio } from "./backup.audio";
 import { validateAnnotationRecords } from "../annotations/annotationBackup";
 import { validateSetlistOrganisation } from "./backup.validation";
 import { BackupError } from "./backup.errors";
@@ -93,6 +96,7 @@ export class BackupImportService {
     );
 
     const stagedFiles: RestoredScoreFile[] = [];
+    const stagedAudio:string[]=[];
     let libraryRestoreStarted = false;
 
     try {
@@ -184,6 +188,9 @@ export class BackupImportService {
         );
       }
 
+      await migrateLegacyScoreAudio();
+      await migrateLegacyMusicPreferences();
+      await stageScoreAudio(library,extractionDirectoryUri,stagedAudio);
       libraryRestoreStarted = true;
       const result = await this.repository.restoreLibrary({
         library,
@@ -202,6 +209,7 @@ export class BackupImportService {
       // the current library references. Preserve staged files if that check fails.
       if (!libraryRestoreStarted) {
         await this.deleteRestoredFiles(stagedFiles);
+        await Promise.all(stagedAudio.map(uri=>FileSystem.deleteAsync(uri,{idempotent:true}).catch(()=>{})));
       } else {
         await this.repository.getCurrentMusicUris().then(
           (uris) => {
