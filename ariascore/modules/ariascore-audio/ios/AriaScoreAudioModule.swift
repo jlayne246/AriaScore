@@ -293,16 +293,16 @@ public class AriaScoreAudioModule: Module {
     tunerLock.lock();tunerActive=true;tunerSamples=[];tunerReading=0;tunerLock.unlock()
     input.installTap(onBus:0,bufferSize:2048,format:format){[weak self] buffer,_ in
       guard let self=self,let channel=buffer.floatChannelData?[0] else{return}
-      // Downsample to around 22-24 kHz and retain a sliding analysis window.
-      let stride=max(1,Int(format.sampleRate/22050))
-      let analysisRate=format.sampleRate/Double(stride)
+      // Preserve full-rate microphone samples for high musical pitches.
+      let analysisRate=format.sampleRate
+      let capacity=max(8192,Int(analysisRate*0.17))
       self.tunerLock.lock()
       guard self.tunerActive else {self.tunerLock.unlock();return}
-      for i in Swift.stride(from:0,to:Int(buffer.frameLength),by:stride){self.tunerSamples.append(Double(channel[i]))}
-      if self.tunerSamples.count>4096 {self.tunerSamples.removeFirst(self.tunerSamples.count-4096)}
+      for i in 0..<Int(buffer.frameLength){self.tunerSamples.append(Double(channel[i]))}
+      if self.tunerSamples.count>capacity {self.tunerSamples.removeFirst(self.tunerSamples.count-capacity)}
       let samples=self.tunerSamples
       self.tunerLock.unlock()
-      if samples.count==4096 {
+      if samples.count>=2048 {
         let reading=self.estimatePitch(samples,analysisRate)
         self.tunerLock.lock()
         if self.tunerActive {self.tunerReading=reading}
@@ -328,8 +328,24 @@ public class AriaScoreAudioModule: Module {
     let gate:Double=sensitivity==0 ? 0.000005 : sensitivity==1 ? 0.00000016 : 0.000000025
     let threshold:Double=sensitivity==0 ? 0.15 : sensitivity==1 ? 0.22 : 0.28
     if energy<gate{return 0}
-    let maxLag=min(x.count/2-1,Int(sampleRate/30))
-    let minLag=max(2,Int(sampleRate/2000))
+    let upper=yin(Array(x.suffix(min(2048,x.count))),sampleRate,180,8000,threshold)
+    var low=[Double]();low.reserveCapacity(x.count/8)
+    for i in 0..<(x.count/8) {
+      var sum=0.0
+      for j in 0..<8 {sum+=x[i*8+j]}
+      low.append(sum/8)
+    }
+    let lower=yin(low,sampleRate/8,16,600,threshold)
+    if lower>0 && upper>0 {
+      let ratio=upper/lower
+      if ratio>=1.8 && abs(ratio-ratio.rounded())<0.06*ratio.rounded(){return lower}
+      return lower<180 ? lower:upper
+    }
+    return upper>0 ? upper:lower
+  }
+  private func yin(_ x:[Double],_ sampleRate:Double,_ minHz:Double,_ maxHz:Double,_ threshold:Double)->Double {
+    let maxLag=min(x.count/3,Int(sampleRate/minHz)+2)
+    let minLag=max(2,Int(sampleRate/maxHz))
     guard maxLag>minLag+1 else{return 0}
     var d=[Double](repeating:0,count:maxLag+1)
     var cumulative=0.0
@@ -338,16 +354,18 @@ public class AriaScoreAudioModule: Module {
       var sum=0.0
       for i in 0..<window {let diff=x[i]-x[i+lag];sum+=diff*diff}
       cumulative+=sum
-      d[lag]=cumulative>0 ? sum*Double(lag)/cumulative:1
+      d[lag]=cumulative>1e-20 ? sum*Double(lag)/cumulative:1
     }
     var lag=minLag
-    while lag<maxLag-1 {
+    while lag<maxLag {
       if d[lag]<threshold {
-        while lag<maxLag-1 && d[lag+1]<d[lag] {lag+=1}
+        while lag<maxLag && d[lag+1]<d[lag] {lag+=1}
+        if lag>=maxLag{return 0}
         let a=d[lag-1],b=d[lag],c=d[lag+1]
         let denominator=a-2*b+c
         let correction=abs(denominator)>1e-10 ? max(-0.5,min(0.5,0.5*(a-c)/denominator)):0
-        return sampleRate/(Double(lag)+correction)
+        let hz=sampleRate/(Double(lag)+correction)
+        return hz>=minHz && hz<=maxHz ? hz:0
       }
       lag+=1
     }

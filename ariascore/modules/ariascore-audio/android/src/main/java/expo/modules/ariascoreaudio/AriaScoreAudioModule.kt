@@ -35,7 +35,7 @@ class AriaScoreAudioModule : Module() {
     private var toneTrack: AudioTrack? = null
     private val rate = 48000
     private val voices = LinkedHashMap<Int, AudioTrack>()
-    private var recorder: AudioRecord? = null
+    @Volatile private var recorder: AudioRecord? = null
     private var media: MediaPlayer? = null
     private var rehearsal: MediaRecorder? = null
     private var rehearsalPath: String? = null
@@ -226,8 +226,8 @@ class AriaScoreAudioModule : Module() {
         stopTunerLocked()
         val context = appContext.reactContext ?: error("No application context.")
         check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED) { "Microphone permission is required." }
-        val inputRate=22050
-        val size=4096
+        val inputRate=48000
+        val size=8192
         val minimum=AudioRecord.getMinBufferSize(inputRate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
         check(minimum>0) {"Microphone format unavailable."}
         val input=AudioRecord(MediaRecorder.AudioSource.MIC,inputRate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,max(minimum,size*4))
@@ -238,7 +238,7 @@ class AriaScoreAudioModule : Module() {
             recorder=input;capturing=true;detectedFrequency=0.0
             captureThread=Thread {
                 val samples=ShortArray(size)
-                val block=ShortArray(1024)
+                val block=ShortArray(2048)
                 var filled=0
                 while(capturing && recorder===input) {
                     val n=try {input.read(block,0,block.size)} catch (_:Exception){-1}
@@ -249,8 +249,8 @@ class AriaScoreAudioModule : Module() {
                         System.arraycopy(block,0,samples,size-n,n)
                         filled=min(size,filled+n)
                     }
-                    if(filled==size) {
-                        val data=DoubleArray(size){samples[it]/32768.0}
+                    if(filled>=2048) {
+                        val data=DoubleArray(filled){samples[size-filled+it]/32768.0}
                         detectedFrequency=estimatePitch(data,inputRate.toDouble())
                     }
                 }
@@ -274,8 +274,26 @@ class AriaScoreAudioModule : Module() {
         val gate=when(sensitivity){0->0.000005;1->0.00000016;else->0.000000025}
         val threshold=when(sensitivity){0->0.15;1->0.22;else->0.28}
         if(energy<gate)return 0.0
-        val maxLag=min(x.size/2-1,(sampleRate/30).toInt())
-        val minLag=max(2,(sampleRate/2000).toInt())
+        // Full-rate short window for upper notes, decimated long window for bass.
+        // Try the short estimator only when several periods fit inside its window.
+        val fast=x.takeLast(min(2048,x.size)).toDoubleArray()
+        val upper=yin(fast,sampleRate,180.0,8000.0,threshold)
+        // A full-window bass candidate prevents a strong harmonic from winning
+        // simply because the fundamental is too slow for the short estimator.
+        val low=DoubleArray(x.size/8){i->var sum=0.0;for(j in 0..7)sum+=x[i*8+j];sum/8}
+        val lower=yin(low,sampleRate/8,16.0,600.0,threshold)
+        if(lower>0 && upper>0){
+            val ratio=upper/lower
+            if(ratio>=1.8 && abs(ratio-round(ratio))<0.06*round(ratio))return lower
+            if(lower<180)return lower
+            return upper
+        }
+        return if(upper>0)upper else lower
+    }
+    private fun yin(x:DoubleArray,sampleRate:Double,minHz:Double,maxHz:Double,threshold:Double):Double {
+        val maxLag=min(x.size/3,(sampleRate/minHz).toInt()+2)
+        val minLag=max(2,(sampleRate/maxHz).toInt())
+        if(maxLag<=minLag+1)return 0.0
         val d=DoubleArray(maxLag+1)
         var cumulative=0.0
         val window=x.size-maxLag
@@ -283,22 +301,24 @@ class AriaScoreAudioModule : Module() {
             var sum=0.0
             for(i in 0 until window){val diff=x[i]-x[i+lag];sum+=diff*diff}
             cumulative+=sum
-            d[lag]=if(cumulative>0)sum*lag/cumulative else 1.0
+            d[lag]=if(cumulative>1e-20)sum*lag/cumulative else 1.0
         }
         var lag=minLag
-        while(lag<maxLag-1){
+        while(lag<maxLag){
             if(d[lag]<threshold){
-                while(lag<maxLag-1&&d[lag+1]<d[lag])lag++
+                while(lag<maxLag&&d[lag+1]<d[lag])lag++
+                if(lag>=maxLag)return 0.0
                 val a=d[lag-1];val b=d[lag];val c=d[lag+1]
                 val denominator=a-2*b+c
                 val correction=if(abs(denominator)>1e-10)(0.5*(a-c)/denominator).coerceIn(-0.5,0.5) else 0.0
-                return sampleRate/(lag+correction)
+                val hz=sampleRate/(lag+correction)
+                return if(hz in minHz..maxHz)hz else 0.0
             }
             lag++
         }
         return 0.0
     }
-    private fun closeMediaLocked() { media?.release();media=null;releaseFocusIfIdleLocked() }
+        private fun closeMediaLocked() { media?.release();media=null;releaseFocusIfIdleLocked() }
     private fun loadMediaLocked(uri:String) {
         closeMediaLocked()
         val context=appContext.reactContext ?: error("No application context.")

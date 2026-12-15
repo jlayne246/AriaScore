@@ -26,17 +26,19 @@ export default function TunerPanel({active,a4}:{active:boolean;a4:number}) {
     if(!listening)return;
     let cancelled=false,pending=false;
     const samples:number[]=[];
+    let lastValid=0;
     const timer=setInterval(()=>{
       if(pending)return;pending=true;
       void Promise.all([tunerFrequency(),tunerLevel()]).then(([value,db])=>{
         if(cancelled)return;
         setLevel(db);
-        if(!Number.isFinite(value)||value<=0){samples.length=0;setFrequency(0);return;}
+        if(!Number.isFinite(value)||value<=0){if(Date.now()-lastValid>180){samples.length=0;setFrequency(0);}return;}
+        lastValid=Date.now();
         if(samples.length&&Math.abs(1200*Math.log2(value/samples[samples.length-1]))>70)samples.length=0;
         samples.push(value);if(samples.length>3)samples.shift();
         setFrequency([...samples].sort((a,b)=>a-b)[Math.floor(samples.length/2)]);
       }).catch(()=>{if(!cancelled)setFrequency(0);}).finally(()=>{pending=false;});
-    },100);
+    },65);
     return()=>{cancelled=true;clearInterval(timer);};
   },[listening]);
   const begin=async()=>{
