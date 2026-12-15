@@ -20,6 +20,7 @@ import {
   renderers,
 } from "react-native-popup-menu";
 
+import type { Annotation } from "../../src/services/annotations/types";
 import ScoreExportFlow, { type ExportStage } from "./ScoreExportFlow";
 import ReaderDisplayOptions, {
   type ReaderDisplayOptionsProps,
@@ -49,6 +50,7 @@ interface ReaderToolsMenuProps
   scoreUri: string;
   scoreTitle: string;
   scoreThumbnail?: string;
+  scoreAnnotations: Annotation[];
   requestScoreThumbnail: () => void;
   currentPage: number;
   totalPages: number;
@@ -171,6 +173,7 @@ const ReaderToolsMenu = ({
   scoreUri,
   scoreTitle,
   scoreThumbnail,
+  scoreAnnotations,
   requestScoreThumbnail,
   hasSetlist = false,
   disabled = false,
@@ -370,7 +373,7 @@ const ReaderToolsMenu = ({
                 />
             ) : activeView === "export" ? (
                 <ScoreExportFlow uri={scoreUri} title={scoreTitle} totalPages={totalPages}
-                  thumbnailUri={scoreThumbnail} currentPage={currentPage} minimumPage={minimumPage} maximumPage={maximumPage}
+                  thumbnailUri={scoreThumbnail} annotations={scoreAnnotations} currentPage={currentPage} minimumPage={minimumPage} maximumPage={maximumPage}
                   stage={exportStage} onStageChange={setExportStage}
                   lockRef={exportLock} onBusyChange={setExportBusy}
                   onExit={() => setActiveView("tools")} />

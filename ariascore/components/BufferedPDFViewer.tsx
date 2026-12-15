@@ -4483,6 +4483,7 @@ const handleDeleteBookmark = async (
                 scoreTitle={score.title}
                 scoreThumbnail={thumbnailImages[currentPage] ?? pageImages[currentPage]?.uri}
                 requestScoreThumbnail={() => void renderThumbnail(currentPage)}
+                scoreAnnotations={annotations.filter(item => item.pageIndex === currentPage - 1)}
                 onSelectAction={handleReaderToolAction}
 
                 onJumpToPage={(page) => {

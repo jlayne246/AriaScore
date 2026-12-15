@@ -1,7 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import Svg, { Rect, Line, Ellipse, Path } from "react-native-svg";
+import { AnnotationObjectLayer } from "../../src/services/annotations/AnnotationObjectLayer";
+import { isAnnotationObject, type Annotation } from "../../src/services/annotations/types";
+import { getContainedPageRect } from "../../src/services/annotations/pageGeometry";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { exportScore, type PageRange } from "../../src/services/export/scoreExport";
 import { scoreExportFilename } from "../../src/services/export/scoreExportFilename";
@@ -9,7 +12,7 @@ import { scoreExportFilename } from "../../src/services/export/scoreExportFilena
 export type ExportStage = "format" | "options" | "destination" | "complete";
 type Props = {
   uri: string; title: string; totalPages: number;
-  thumbnailUri?: string; currentPage: number; minimumPage: number; maximumPage: number;
+  thumbnailUri?: string; annotations: Annotation[]; currentPage: number; minimumPage: number; maximumPage: number;
   stage: ExportStage; onStageChange: (stage: ExportStage) => void;
   lockRef: React.RefObject<boolean>;
   onBusyChange: (busy: boolean) => void;
@@ -22,7 +25,7 @@ const formats = [
 ] as const;
 
 function FormatPreview({ kind }: { kind: typeof formats[number]["kind"] }) {
-  return <Svg width={64} height={88} viewBox="0 0 64 88">
+  return <Svg width={80} height={110} viewBox="0 0 64 88">
     <Rect x={1} y={1} width={62} height={86} rx={4} fill="#FAFAF7" stroke="#C9CDD3" />
     {kind === "package" ? <Path d="M32 23 L48 32 L48 51 L32 61 L16 51 L16 32 Z M16 32 L32 42 L48 32 M32 42 V61" stroke="#508BB8" strokeWidth={2} fill="none" strokeLinejoin="round" /> : <>
       <Rect x={19} y={9} width={26} height={2} fill="#50545A" />
@@ -35,7 +38,37 @@ function FormatPreview({ kind }: { kind: typeof formats[number]["kind"] }) {
   </Svg>;
 }
 
-export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, currentPage, minimumPage, maximumPage, stage, onStageChange, lockRef, onBusyChange, onExit }: Props) {
+function ScoreThumbnail({ uri, annotated, annotations }: { uri: string; annotated: boolean; annotations: Annotation[] }) {
+  const [dimensions, setDimensions] = useState<{ uri: string; width: number; height: number }>();
+  useEffect(() => {
+    let active = true;
+    Image.getSize(uri, (width, height) => { if (active) setDimensions({ uri, width, height }); }, () => {});
+    return () => { active = false; };
+  }, [uri]);
+  const rect = dimensions?.uri === uri ? getContainedPageRect(80, 110, dimensions.width, dimensions.height) : null;
+  // Render object bounds in a larger logical page and scale down, so minimum
+  // touch-target dimensions do not distort tiny preview markings.
+  const scale = 0.125;
+  const visibleObjects = annotations.filter(isAnnotationObject).filter(item => item.type !== "link" || item.appearance !== "hotspot");
+  return <View pointerEvents="none" style={{ width: 80, height: 110, backgroundColor: "#FAFAF7", borderRadius: 4, overflow: "hidden" }}>
+    <Image source={{ uri }} resizeMode="contain" style={{ width: "100%", height: "100%" }} />
+    {annotated && rect && rect.width > 0 && rect.height > 0 && <View style={{ position: "absolute", left: rect.x, top: rect.y, width: rect.width, height: rect.height, overflow: "hidden" }}>
+      <Svg width={rect.width} height={rect.height} style={StyleSheet.absoluteFill}>
+        {annotations.filter(item => !isAnnotationObject(item)).map(stroke => {
+          if (isAnnotationObject(stroke) || !stroke.points.length) return null;
+          const points = stroke.points.map((point, i) => (i ? "L" : "M") + point.x * rect.width + " " + point.y * rect.height).join(" ");
+          const d = stroke.points.length === 1 ? points + " l0.01 0" : points;
+          return <Path key={stroke.id} d={d} stroke={stroke.color} strokeWidth={stroke.strokeWidth * rect.width} opacity={stroke.opacity} strokeLinecap="round" strokeLinejoin="round" fill="none" />;
+        })}
+      </Svg>
+      <View style={{ position: "absolute", left: 0, top: 0, width: rect.width / scale, height: rect.height / scale, transform: [{ scale }], transformOrigin: "top left" }}>
+        <AnnotationObjectLayer objects={visibleObjects} width={rect.width / scale} height={rect.height / scale} editing={false} />
+      </View>
+    </View>}
+  </View>;
+}
+
+export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, annotations, currentPage, minimumPage, maximumPage, stage, onStageChange, lockRef, onBusyChange, onExit }: Props) {
   const { colors } = useAppTheme();
   const [busy, setBusy] = useState(false);
   const [rangeMode, setRangeMode] = useState<"all" | "excerpt" | "current" | "custom">("all");
@@ -76,37 +109,52 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
 
   return <View style={styles.content}>
     {stage === "format" && <>
-      <Text numberOfLines={2} style={[styles.title, { color: colors.text }]}>{title}</Text>
+      <Text numberOfLines={2} style={[styles.title, { color: colors.text, textAlign: "center" }]}>{title}</Text>
       <View style={styles.formats}>
         {formats.map(format => <Pressable key={format.kind} disabled={!format.available || lockRef.current}
           accessibilityRole="button" accessibilityState={{ disabled: !format.available || lockRef.current }}
           accessibilityLabel={format.name + (format.available ? "" : ", coming soon")}
-          onPress={() => { setError(null); onStageChange("options"); }} style={[styles.tile, { opacity: format.available ? 1 : 0.48 }]}>
+          onPress={() => { setError(null); onStageChange("options"); }} style={[styles.tile, { opacity: format.available ? 1 : 0.75 }]}>
           <View style={styles.preview}>
-            {thumbnailUri && format.kind !== "package" ? <View style={{ width: 64, height: 88, backgroundColor: "#FAFAF7", borderRadius: 4, overflow: "hidden" }}>
-              <Image source={{ uri: thumbnailUri }} resizeMode="contain" style={{ width: "100%", height: "100%" }} />
-              {format.kind === "annotated" && <View style={{ position: "absolute", right: 2, bottom: 2, backgroundColor: colors.elevated, borderRadius: 10, padding: 3 }}><Ionicons name="create-outline" size={15} color={colors.accent} /></View>}
-            </View> : <FormatPreview kind={format.kind} />}
+            {thumbnailUri && format.kind !== "package" ? <ScoreThumbnail uri={thumbnailUri} annotated={format.kind === "annotated"} annotations={annotations} /> : <FormatPreview kind={format.kind} />}
           </View>
           <Text style={[styles.tileName, { color: colors.text }]}>{format.name}</Text>
           {!format.available && <Text style={[styles.note, { color: colors.secondaryText }]}>Coming soon</Text>}
         </Pressable>)}
       </View>
-      <Text style={[styles.hint, { color: colors.secondaryText }]}>Choose a format to continue.</Text>
+      <Text style={[styles.hint, { color: colors.secondaryText, textAlign: "center" }]}>Choose a format to continue.</Text>
     </>}
     {stage === "options" && <>
       {section("PAGE RANGE")}
+      <View style={{ gap: 0 }}>
       {([["all", "Entire score"], ...(hasExcerpt ? [["excerpt", "Setlist excerpt"]] : []), ["current", "Current page"], ["custom", "Custom range"]] as const).map(([mode, label]) =>
-        <Pressable key={mode} accessibilityRole="radio" accessibilityState={{ checked: rangeMode === mode }} onPress={() => setRangeMode(mode as typeof rangeMode)} style={[styles.row, { borderBottomColor: colors.separator }]}>
+        <Pressable key={mode} accessibilityRole="radio" accessibilityState={{ checked: rangeMode === mode }} onPress={() => setRangeMode(mode as typeof rangeMode)} style={[styles.row, styles.rangeRow, { borderBottomColor: colors.separator }]}>
           <Ionicons name={rangeMode === mode ? "radio-button-on" : "radio-button-off"} size={21} color={rangeMode === mode ? colors.accent : colors.secondaryText} />
           <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
           <Text style={{ color: colors.secondaryText, fontSize: 12 }}>{mode === "all" ? "1–" + totalPages : mode === "excerpt" ? minimumPage + "–" + maximumPage : mode === "current" ? String(currentPage) : ""}</Text>
         </Pressable>)}
-      {rangeMode === "custom" && <View style={{ flexDirection: "row", gap: 12 }}>
-        {[{ label: "Start page", value: start, change: setStart }, { label: "End page", value: end, change: setEnd }].map(field => <View key={field.label} style={{ flex: 1, gap: 4 }}>
-          <Text style={{ color: colors.secondaryText, fontSize: 12 }}>{field.label}</Text>
-          <TextInput accessibilityLabel={field.label} keyboardType="number-pad" value={field.value} onChangeText={field.change} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 6, padding: 8, color: colors.text }} />
-        </View>)}
+      </View>
+      {rangeMode === "custom" && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+        {[{ label: "Start page", value: start, change: setStart }, { label: "End page", value: end, change: setEnd }].map(field => {
+          const value = Number(field.value);
+          const step = (delta: number) => {
+            const fallback = delta > 0 ? 0 : totalPages + 1;
+            const current = field.value.trim() && Number.isInteger(value) ? value : fallback;
+            field.change(String(Math.max(1, Math.min(totalPages, current + delta))));
+          };
+          return <View key={field.label} style={{ flex: 1, minWidth: 125, gap: 5 }}>
+            <Text style={{ color: colors.secondaryText, fontSize: 12 }}>{field.label}</Text>
+            <View style={[styles.stepper, { borderColor: colors.secondaryText, backgroundColor: colors.surface }]}>
+              {[-1, 1].map(delta => {
+                const disabled = totalPages < 1 || (Number.isInteger(value) && field.value.trim() !== "" && (delta < 0 ? value <= 1 : value >= totalPages));
+                const control = <Pressable key={delta} accessibilityRole="button" accessibilityLabel={(delta < 0 ? "Decrease " : "Increase ") + field.label.toLowerCase()} disabled={disabled} onPress={() => step(delta)} style={[styles.stepButton, { opacity: disabled ? 0.35 : 1 }]}>
+                  <Ionicons name={delta < 0 ? "remove" : "add"} size={20} color={colors.accent} />
+                </Pressable>;
+                return delta < 0 ? <React.Fragment key={delta}>{control}<TextInput accessibilityLabel={field.label} keyboardType="number-pad" value={field.value} onChangeText={text => field.change(text.replace(/[^0-9]/g, ""))} style={[styles.stepInput, { color: colors.text, borderColor: colors.separator }]} /></React.Fragment> : control;
+              })}
+            </View>
+          </View>;
+        })}
       </View>}
       {!valid && <Text style={{ color: colors.danger }}>Enter a valid page range between 1 and {totalPages}.</Text>}
       <Text style={[styles.hint, { color: colors.secondaryText }]}>Original page dimensions and notation are preserved.</Text>
@@ -136,6 +184,10 @@ const styles = StyleSheet.create({
   hint: { fontSize: 12, lineHeight: 17 },
   section: { fontSize: 10, fontWeight: "700", letterSpacing: 0.7, marginTop: 4 },
   row: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 4, borderBottomWidth: StyleSheet.hairlineWidth },
+  rangeRow: { minHeight: 42 },
+  stepper: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderRadius: 8, overflow: "hidden" },
+  stepButton: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },
+  stepInput: { flex: 1, minWidth: 0, height: 44, padding: 0, textAlign: "center", fontSize: 15, borderLeftWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth },
   label: { flex: 1, fontSize: 14 },
   primary: { minHeight: 44, borderRadius: 8, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 7 },
   file: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
