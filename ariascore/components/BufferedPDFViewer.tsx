@@ -5143,7 +5143,7 @@ const handleDeleteBookmark = async (
           onEraseStrokes={handleEraseStrokes}
         />
       )} */}
-      <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused} onClose={() => setMetronomeOpen(false)} />
+      <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused} onOpen={() => setMetronomeOpen(true)} onClose={() => setMetronomeOpen(false)} />
     </View>
   );
 };

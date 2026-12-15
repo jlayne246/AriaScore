@@ -1,12 +1,26 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AppState, Pressable, Text, View, StyleSheet, ScrollView, TextInput, Animated } from "react-native";
 import Slider from "@react-native-community/slider";
+import Svg, { Ellipse, Line, Path, Circle } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { audioAvailable, customAccentsAvailable, startMetronome, stopMetronome, setMetronomeVolume, metronomeFrame, type MetronomeConfig } from "../../native/AriaScoreAudio";
 import { clampTempo, tapTempo, beatUnits, trimAccentMask, toggleAccent, isAccented, pulseAtFrame } from "../../src/services/audio/metronome";
 
-export default function MetronomePanel({visible,focused,onClose,pulseOpacity}: {visible:boolean;focused:boolean;onClose:()=>void;pulseOpacity:Animated.Value}) {
+// Draw notation rather than relying on inconsistent system music fonts.
+function BeatNote({unit,color,size=26}: {unit:number;color:string;size?:number}) {
+  const hollow=unit===2||unit===2.5;
+  const dotted=unit===2.5||unit===4.5;
+  return <Svg width={size} height={size} viewBox="0 0 32 36">
+    <Ellipse cx={12} cy={27} rx={6.4} ry={4.2} rotation={-20} originX={12} originY={27}
+      fill={hollow?"none":color} stroke={color} strokeWidth={hollow?2:1}/>
+    <Line x1={17.8} y1={26} x2={17.8} y2={5} stroke={color} strokeWidth={2}/>
+    {unit===8&&<Path d="M18 5 C19 11 28 12 25 22" stroke={color} strokeWidth={2.2} fill="none" strokeLinecap="round"/>}
+    {dotted&&<Circle cx={25} cy={25} r={1.9} fill={color}/>}
+  </Svg>;
+}
+
+export default function MetronomePanel({visible,focused,onClose,onOpen,pulseOpacity}: {visible:boolean;focused:boolean;onClose:()=>void;onOpen:()=>void;pulseOpacity:Animated.Value}) {
   const {colors}=useAppTheme();
   const [config,setConfig]=useState<MetronomeConfig>({bpm:96,beats:4,subdivision:1,accentMask:1,volume:0.7});
   const [running,setRunning]=useState(false);
@@ -104,7 +118,21 @@ export default function MetronomePanel({visible,focused,onClose,pulseOpacity}: {
     const bpm=tapTempo(taps.current);if(bpm!==null)tempo(bpm);
   };
   const button=(label:string,action:()=>void,selected=false)=><Pressable accessibilityRole="button" accessibilityState={{selected}} onPress={action} style={[styles.button,{backgroundColor:selected?colors.accent:colors.surfaceSecondary,borderWidth:1,borderColor:selected?colors.accent:colors.border}]}><Text style={{color:selected?colors.onAccent:colors.text,fontWeight:"600"}}>{label}</Text></Pressable>;
-  if(!visible)return <>{running||busy?<Pressable accessibilityRole="button" accessibilityLabel="Stop metronome" onPress={halt} style={[styles.mini,{backgroundColor:colors.elevated,borderWidth:1,borderColor:colors.border}]}><Ionicons name="stop" size={18} color={colors.accent}/><Text style={{color:colors.text,fontWeight:"600"}}>{beatUnits.find(u=>u.value===unit)?.symbol} = {config.bpm}</Text></Pressable>:null}</>;
+  if(!visible)return running||busy?(
+    <View style={[styles.mini,{backgroundColor:colors.elevated,borderColor:colors.border}]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open metronome controls"
+        onPress={onOpen} style={styles.miniOpen}>
+        <BeatNote unit={unit} color={colors.accent} size={23}/>
+        <Text style={{color:colors.text,fontSize:14,fontWeight:"700"}}>{config.bpm} BPM</Text>
+        <Ionicons name="chevron-down" size={16} color={colors.secondaryText}/>
+      </Pressable>
+      <View style={{width:StyleSheet.hairlineWidth,height:26,backgroundColor:colors.separator}}/>
+      <Pressable accessibilityRole="button" accessibilityLabel="Stop metronome"
+        onPress={halt} style={styles.miniStop}>
+        <Ionicons name="stop" size={19} color={colors.danger}/>
+      </Pressable>
+    </View>
+  ):null;
   return <><View style={[styles.panel,{backgroundColor:colors.elevated,borderColor:colors.border}]}>
     <View style={styles.row}><Text style={{flex:1,fontSize:18,fontWeight:"700",color:colors.text}}>Metronome</Text><Pressable accessibilityRole="button" accessibilityLabel="Hide metronome" onPress={onClose} style={styles.button}><Ionicons name="close" size={23} color={colors.accent}/></Pressable></View>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:10}}>
@@ -112,7 +140,10 @@ export default function MetronomePanel({visible,focused,onClose,pulseOpacity}: {
         {button("−5",()=>tempo(config.bpm-5))}{button("−",()=>tempo(config.bpm-1))}
         <View style={{alignItems:"center",flex:1}}>
           <TextInput accessibilityLabel="Tempo in BPM" keyboardType="number-pad" value={tempoText} onChangeText={setTempoText} onEndEditing={()=>{const n=Number(tempoText);tempo(tempoText.trim().length>0&&Number.isFinite(n)?n:config.bpm);}} selectTextOnFocus style={{color:colors.text,fontSize:34,fontWeight:"700",textAlign:"center",minWidth:70}}/>
-          <Text style={{color:colors.secondaryText,fontSize:11}}>{beatUnits.find(u=>u.value===unit)?.symbol} = BPM</Text>
+          <View style={{flexDirection:"row",alignItems:"center",gap:3}}>
+            <BeatNote unit={unit} color={colors.secondaryText} size={19}/>
+            <Text style={{color:colors.secondaryText,fontSize:12,fontWeight:"500"}}>= BPM</Text>
+          </View>
         </View>
         {button("+",()=>tempo(config.bpm+1))}{button("+5",()=>tempo(config.bpm+5))}
       </View>
@@ -122,14 +153,28 @@ export default function MetronomePanel({visible,focused,onClose,pulseOpacity}: {
       <Text style={{color:colors.secondaryText,fontSize:11,textAlign:"center"}}>{customAccentsAvailable?"Tap beats to toggle accents":"Tap beat 1 to toggle accent; other accents need a new build."}</Text>
       {button("Tap tempo",tap)}
       <Text style={{color:colors.secondaryText,fontSize:12,fontWeight:"600"}}>BEAT UNIT</Text>
-      <View style={[styles.row,{flexWrap:"wrap"}]}>{beatUnits.map(u=><View key={u.value}>{button(u.symbol+" "+u.label,()=>setUnit(u.value),unit===u.value)}</View>)}</View>
+      <View style={styles.unitGrid}>
+        {[[2,4,8],[2.5,4.5]].map((row,index)=><View key={index} style={styles.unitRow}>
+          {row.map(value=>{
+            const u=beatUnits.find(item=>item.value===value)!;
+            const selected=unit===value;
+            const color=selected?colors.onAccent:colors.text;
+            return <Pressable key={value} accessibilityRole="button" accessibilityLabel={u.label}
+              accessibilityState={{selected}} onPress={()=>setUnit(value)}
+              style={[styles.unitTile,{backgroundColor:selected?colors.accent:colors.surfaceSecondary,borderColor:selected?colors.accent:colors.border}]}>
+              <BeatNote unit={value} color={color} size={27}/>
+              <Text style={[styles.unitLabel,{color}]}>{u.label}</Text>
+            </Pressable>;
+          })}
+        </View>)}
+      </View>
       <Text style={{color:colors.secondaryText,fontSize:12,fontWeight:"600"}}>BEATS PER MEASURE</Text>
       <View style={[styles.row,{justifyContent:"space-between"}]}>{button("−",()=>{const beats=Math.max(1,current.current.beats-1);void apply({...current.current,beats,accentMask:trimAccentMask(current.current.accentMask,beats)});})}<Text style={{color:colors.text,fontSize:19,fontWeight:"600"}}>{config.beats}</Text>{button("+",()=>void apply({...config,beats:Math.min(12,config.beats+1)}))}</View>
       <Text style={{color:colors.secondaryText,fontSize:12,fontWeight:"600"}}>SUBDIVISION</Text>
       <View style={[styles.row,{flexWrap:"wrap"}]}>{[["None",1],["2",2],["3",3],["4",4]].map(([label,n])=><View key={n} style={{flex:1}}>{button(String(label),()=>void apply({...config,subdivision:Number(n)}),config.subdivision===n)}</View>)}</View>
       {button(flash?"Screen pulse: On":"Screen pulse: Off",()=>setFlash(v=>!v),flash)}
       {flash&&config.bpm>180&&<Text style={{color:colors.secondaryText,fontSize:11}}>Screen pulse disabled above 180 BPM.</Text>}
-      <View style={styles.row}><Ionicons name="volume-medium-outline" size={22} color={colors.secondaryText}/><Slider style={{flex:1,height:36}} minimumValue={0} maximumValue={1} value={config.volume} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.separator} onValueChange={volume=>{setConfig(prev=>({...prev,volume}));current.current={...current.current,volume};}} onSlidingComplete={volume=>void setMetronomeVolume(volume).catch(()=>{})}/><Text style={{color:colors.secondaryText}}>{Math.round(config.volume*100)}%</Text></View>
+      <View style={styles.row}><Ionicons name="volume-medium-outline" size={22} color={colors.secondaryText}/><Slider style={{flex:1,height:36}} minimumValue={0} maximumValue={1} value={config.volume} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.trackInactive} thumbTintColor={colors.accent} onValueChange={volume=>{setConfig(prev=>({...prev,volume}));current.current={...current.current,volume};}} onSlidingComplete={volume=>void setMetronomeVolume(volume).catch(()=>{})}/><Text style={{color:colors.secondaryText}}>{Math.round(config.volume*100)}%</Text></View>
       {!audioAvailable&&<Text style={{color:colors.danger}}>A new native developer build is required.</Text>}
       {!!error&&<Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{error}</Text>}
       <Pressable accessibilityRole="button" disabled={!audioAvailable||busy} onPress={()=>void toggle()} style={[styles.button,{backgroundColor:colors.accent,opacity:!audioAvailable||busy?0.5:1}]}><Text style={{color:colors.onAccent,fontWeight:"700"}}>{busy?"Starting…":running?"Stop":"Start"}</Text></Pressable>
@@ -138,7 +183,13 @@ export default function MetronomePanel({visible,focused,onClose,pulseOpacity}: {
 }
 const styles=StyleSheet.create({
   panel:{position:"absolute",right:12,top:80,width:340,maxWidth:"94%",maxHeight:"75%",borderWidth:1,borderRadius:14,padding:12,gap:10,zIndex:2000,elevation:16},
+  unitGrid:{gap:6},
+  unitRow:{flexDirection:"row",gap:6},
+  unitTile:{flex:1,minWidth:0,minHeight:62,borderWidth:1,borderRadius:9,paddingVertical:5,paddingHorizontal:3,alignItems:"center",justifyContent:"center",gap:2},
+  unitLabel:{fontSize:12,fontWeight:"600",textAlign:"center"},
   row:{flexDirection:"row",alignItems:"center",gap:6},
   button:{minHeight:40,borderRadius:8,paddingHorizontal:9,alignItems:"center",justifyContent:"center"},
-  mini:{position:"absolute",right:12,top:80,flexDirection:"row",alignItems:"center",gap:8,padding:10,borderRadius:9,zIndex:2000,elevation:8},
+  mini:{position:"absolute",right:12,top:80,flexDirection:"row",alignItems:"center",borderWidth:1,borderRadius:12,zIndex:2000,elevation:8},
+  miniOpen:{minHeight:44,flexDirection:"row",alignItems:"center",gap:6,paddingHorizontal:10},
+  miniStop:{width:44,height:44,alignItems:"center",justifyContent:"center"},
 });
