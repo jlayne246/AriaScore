@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import Svg, { Rect, Line, Ellipse, Path } from "react-native-svg";
 import { AnnotationObjectLayer } from "../../src/services/annotations/AnnotationObjectLayer";
 import { isAnnotationObject, type Annotation } from "../../src/services/annotations/types";
+import { loadAnnotations } from "../../src/services/annotations/annotationRepository";
 import { getContainedPageRect } from "../../src/services/annotations/pageGeometry";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { exportScore, type PageRange } from "../../src/services/export/scoreExport";
@@ -12,6 +13,7 @@ import { scoreExportFilename } from "../../src/services/export/scoreExportFilena
 export type ExportStage = "format" | "options" | "destination" | "complete";
 type Props = {
   uri: string; title: string; totalPages: number;
+  musicId: number; format: "pdf" | "annotated"; onFormatChange: (format: "pdf" | "annotated") => void;
   thumbnailUri?: string; annotations: Annotation[]; currentPage: number; minimumPage: number; maximumPage: number;
   stage: ExportStage; onStageChange: (stage: ExportStage) => void;
   lockRef: React.RefObject<boolean>;
@@ -20,7 +22,7 @@ type Props = {
 };
 const formats = [
   { name: "PDF", kind: "pdf", available: true },
-  { name: "Annotated PDF", kind: "annotated", available: false },
+  { name: "Annotated PDF", kind: "annotated", available: true },
   { name: "AriaScore", kind: "package", available: false },
 ] as const;
 
@@ -68,7 +70,7 @@ function ScoreThumbnail({ uri, annotated, annotations }: { uri: string; annotate
   </View>;
 }
 
-export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, annotations, currentPage, minimumPage, maximumPage, stage, onStageChange, lockRef, onBusyChange, onExit }: Props) {
+export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, annotations, musicId, format, onFormatChange, currentPage, minimumPage, maximumPage, stage, onStageChange, lockRef, onBusyChange, onExit }: Props) {
   const { colors } = useAppTheme();
   const [busy, setBusy] = useState(false);
   const [rangeMode, setRangeMode] = useState<"all" | "excerpt" | "current" | "custom">("all");
@@ -81,7 +83,7 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
     { start: Number(start), end: Number(end) };
   const valid = !range || (Number.isInteger(range.start) && Number.isInteger(range.end) && range.start >= 1 && range.end >= range.start && range.end <= totalPages);
   const rangeLabel = range ? (range.start === range.end ? "Page " + range.start : "Pages " + range.start + "–" + range.end) : "Entire score";
-  const exportTitle = range ? title + " (" + rangeLabel + ")" : title;
+  const exportTitle = (range ? title + " (" + rangeLabel + ")" : title) + (format === "annotated" ? " - Annotated" : "");
   const [error, setError] = useState<string | null>(null);
 
   async function runExport(destination: "save" | "share") {
@@ -91,12 +93,13 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
     onBusyChange(true);
     setError(null);
     try {
-      const result = await exportScore(uri, exportTitle, destination, range);
+      const savedAnnotations = format === "annotated" ? await loadAnnotations(musicId) : undefined;
+      const result = await exportScore(uri, exportTitle, destination, range, savedAnnotations);
       if (result === "saved") onStageChange("complete");
       else if (result === "shared") onExit();
     } catch (e) {
       console.warn("[ScoreExport]", e);
-      setError("Unable to export the PDF. Check the score and destination, then try again.");
+      setError(e instanceof Error ? e.message : "Unable to export the PDF. Please try again.");
     } finally {
       lockRef.current = false;
       setBusy(false);
@@ -114,9 +117,9 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
         {formats.map(format => <Pressable key={format.kind} disabled={!format.available || lockRef.current}
           accessibilityRole="button" accessibilityState={{ disabled: !format.available || lockRef.current }}
           accessibilityLabel={format.name + (format.available ? "" : ", coming soon")}
-          onPress={() => { setError(null); onStageChange("options"); }} style={[styles.tile, { opacity: format.available ? 1 : 0.75 }]}>
+          onPress={() => { if (format.kind !== "package") { onFormatChange(format.kind); setError(null); onStageChange("options"); } }} style={[styles.tile, { opacity: format.available ? 1 : 0.75 }]}>
           <View style={styles.preview}>
-            {thumbnailUri && format.kind !== "package" ? <ScoreThumbnail uri={thumbnailUri} annotated={format.kind === "annotated"} annotations={annotations} /> : <FormatPreview kind={format.kind} />}
+            {thumbnailUri && format.kind !== "package" ? <ScoreThumbnail uri={thumbnailUri} annotated={format.kind === "annotated"} annotations={annotations.filter(item => item.pageIndex === currentPage - 1)} /> : <FormatPreview kind={format.kind} />}
           </View>
           <Text style={[styles.tileName, { color: colors.text }]}>{format.name}</Text>
           {!format.available && <Text style={[styles.note, { color: colors.secondaryText }]}>Coming soon</Text>}
@@ -157,11 +160,11 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
         })}
       </View>}
       {!valid && <Text style={{ color: colors.danger }}>Enter a valid page range between 1 and {totalPages}.</Text>}
-      <Text style={[styles.hint, { color: colors.secondaryText }]}>Original page dimensions and notation are preserved.</Text>
+      <Text style={[styles.hint, { color: colors.secondaryText }]}>{format === "annotated" ? "Includes saved markings. Links within the exported pages remain interactive." : "Original page dimensions and notation are preserved."}</Text>
       <Pressable accessibilityRole="button" disabled={!valid} onPress={() => { setError(null); onStageChange("destination"); }} style={[styles.primary, { backgroundColor: colors.accent, opacity: valid ? 1 : 0.45 }]}><Text style={{ color: colors.onAccent, fontWeight: "600" }}>Continue</Text><Ionicons name="chevron-forward" size={17} color={colors.onAccent} /></Pressable>
     </>}
     {stage === "destination" && <>
-      <View style={styles.file}><Ionicons name="document-text-outline" size={28} color={colors.accent} /><View style={{ flex: 1 }}><Text numberOfLines={2} style={[styles.title, { color: colors.text }]}>{scoreExportFilename(exportTitle)}</Text><Text style={[styles.note, { color: colors.secondaryText }]}>PDF · {rangeLabel}</Text></View></View>
+      <View style={styles.file}><Ionicons name="document-text-outline" size={28} color={colors.accent} /><View style={{ flex: 1 }}><Text numberOfLines={2} style={[styles.title, { color: colors.text }]}>{scoreExportFilename(exportTitle)}</Text><Text style={[styles.note, { color: colors.secondaryText }]}>{format === "annotated" ? "Annotated PDF" : "PDF"} · {rangeLabel}</Text></View></View>
       {Platform.OS === "android" && action("Save to folder", "folder-open-outline", () => void runExport("save"))}
       {action("Share PDF", "share-outline", () => void runExport("share"))}
       {busy && <View style={styles.file}><ActivityIndicator color={colors.accent}/><Text style={{ color: colors.secondaryText }}>Exporting…</Text></View>}

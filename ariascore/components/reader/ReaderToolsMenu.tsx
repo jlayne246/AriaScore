@@ -51,6 +51,7 @@ interface ReaderToolsMenuProps
   scoreTitle: string;
   scoreThumbnail?: string;
   scoreAnnotations: Annotation[];
+  scoreMusicId: number;
   requestScoreThumbnail: () => void;
   currentPage: number;
   totalPages: number;
@@ -174,6 +175,7 @@ const ReaderToolsMenu = ({
   scoreTitle,
   scoreThumbnail,
   scoreAnnotations,
+  scoreMusicId,
   requestScoreThumbnail,
   hasSetlist = false,
   disabled = false,
@@ -213,6 +215,7 @@ const ReaderToolsMenu = ({
     );
 
   const [exportStage, setExportStage] = useState<ExportStage>("format");
+  const [exportFormat, setExportFormat] = useState<"pdf" | "annotated">("pdf");
   const [exportBusy, setExportBusy] = useState(false);
   const exportLock = useRef(false);
   const menuWidth = Math.min(
@@ -317,7 +320,7 @@ const ReaderToolsMenu = ({
                 <Text style={styles.heading}>
                     {activeView === "display"
                     ? "Display Options"
-                    : activeView === "export" ? ({ format: "Export Score", options: "PDF", destination: "Export PDF", complete: "Export Complete" }[exportStage]) : "Jump to Page"}
+                    : activeView === "export" ? ({ format: "Export Score", options: exportFormat === "annotated" ? "Annotated PDF" : "PDF", destination: exportFormat === "annotated" ? "Export Annotated PDF" : "Export PDF", complete: "Export Complete" }[exportStage]) : "Jump to Page"}
                 </Text>
                 </View>
             ) : (
@@ -373,7 +376,8 @@ const ReaderToolsMenu = ({
                 />
             ) : activeView === "export" ? (
                 <ScoreExportFlow uri={scoreUri} title={scoreTitle} totalPages={totalPages}
-                  thumbnailUri={scoreThumbnail} annotations={scoreAnnotations} currentPage={currentPage} minimumPage={minimumPage} maximumPage={maximumPage}
+                  thumbnailUri={scoreThumbnail} annotations={scoreAnnotations} musicId={scoreMusicId}
+                  format={exportFormat} onFormatChange={setExportFormat} currentPage={currentPage} minimumPage={minimumPage} maximumPage={maximumPage}
                   stage={exportStage} onStageChange={setExportStage}
                   lockRef={exportLock} onBusyChange={setExportBusy}
                   onExit={() => setActiveView("tools")} />

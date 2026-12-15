@@ -7,6 +7,8 @@ import { scoreExportFilename } from "./scoreExportFilename";
 
 export type ScoreExportResult = "saved" | "shared" | "cancelled";
 
+import type { Annotation } from "../annotations/types";
+import { createAnnotatedPdf } from "./annotatedPdf";
 import { createExcerpt, type PageRange } from "./pdfExcerpt";
 export type { PageRange } from "./pdfExcerpt";
 
@@ -15,15 +17,16 @@ export async function exportScore(
   title: string,
   destination: "save" | "share",
   range?: PageRange,
+  annotations?: Annotation[],
 ): Promise<ScoreExportResult> {
-  if (!range) return exportOriginalScore(sourceUri, title, destination);
+  if (!range && annotations === undefined) return exportOriginalScore(sourceUri, title, destination);
   if (!FileSystem.cacheDirectory) throw new Error("Export cache unavailable.");
   const directory = FileSystem.cacheDirectory + "excerpt-" + Crypto.randomUUID() + "/";
   await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
   const uri = directory + "excerpt.pdf";
   try {
     const source = await FileSystem.readAsStringAsync(sourceUri, { encoding: FileSystem.EncodingType.Base64 });
-    const excerpt = await createExcerpt(source, range);
+    const excerpt = annotations !== undefined ? await createAnnotatedPdf(source, annotations, range) : await createExcerpt(source, range!);
     await FileSystem.writeAsStringAsync(uri, excerpt, { encoding: FileSystem.EncodingType.Base64 });
     return await exportOriginalScore(uri, title, destination);
   } finally {
