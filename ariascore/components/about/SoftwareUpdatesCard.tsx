@@ -184,29 +184,26 @@ export default function SoftwareUpdatesCard() {
       </Text>
 
       {enabled && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy, busy }}
-          disabled={busy}
-          onPress={pending ? confirmRestart : checkAndDownload}
-          style={({ pressed }) => ({
-            flexDirection: "row",
-            alignItems: "center",
-            alignSelf: "center",
-            gap: 8,
-            opacity: busy ? 0.65 : pressed ? 0.7 : 1,
-            paddingVertical: 4,
-          })}
-        >
-          {busy ? (
-            <ActivityIndicator size="small" color={colors.accent} />
-          ) : (
-            <Ionicons name={pending ? "refresh-outline" : "cloud-download-outline"} size={20} color={colors.accent} />
-          )}
-          <Text style={{ fontSize: 16, fontWeight: "700", color: colors.accent }}>
-            {actionTitle}
-          </Text>
-        </Pressable>
+        <View style={{ alignItems: "center", justifyContent: "center", width: "100%" }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy, busy }}
+            disabled={busy}
+            onPress={pending ? confirmRestart : checkAndDownload}
+            style={{ paddingVertical: 10, paddingHorizontal: 12, opacity: busy ? 0.65 : 1 }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
+              {busy ? (
+                <ActivityIndicator size="small" color={colors.accent} />
+              ) : (
+                <Ionicons name={pending ? "refresh-outline" : "cloud-download-outline"} size={20} color={colors.accent} />
+              )}
+              <Text style={{ fontSize: 16, fontWeight: "700", color: colors.accent, textAlign: "center" }}>
+                {actionTitle}
+              </Text>
+            </View>
+          </Pressable>
+        </View>
       )}
     </View>
   );
