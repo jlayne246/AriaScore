@@ -515,6 +515,7 @@ type ScoreViewportPage = Omit<
 >;
 
 interface RenderedScoreViewportProps {
+  dockViewport?: {width:number;height:number};
   pulseOpacity?: Animated.Value;
   left?: ScoreViewportPage;
 
@@ -533,6 +534,7 @@ interface RenderedScoreViewportProps {
 
 const RenderedScoreViewport = React.memo(
   function RenderedScoreViewport({
+    dockViewport,
     pulseOpacity,
     left,
     centre,
@@ -558,10 +560,10 @@ const RenderedScoreViewport = React.memo(
     });
 
     const viewportWidth =
-      containerSize.width;
+      dockViewport?.width ?? containerSize.width;
 
     const viewportHeight =
-      containerSize.height;
+      dockViewport?.height ?? containerSize.height;
 
     const singlePage =
       centre !== undefined;
@@ -756,6 +758,7 @@ const RenderedScoreViewport = React.memo(
         }}
 
         onLayout={event => {
+          if(dockViewport)return;
           const {
             width,
             height,
@@ -963,7 +966,17 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [keyboardMounted,setKeyboardMounted] = useState(false);
   const showKeyboardDock=keyboardOpen||keyboardMounted;
   const dockHeight = useRef(new Animated.Value(0)).current;
-  useEffect(()=>()=>dockHeight.stopAnimation(),[dockHeight]);
+  const [readerSize,setReaderSize]=useState({width:0,height:0});
+  const [reservedDockHeight,setReservedDockHeight]=useState(0);
+  useEffect(()=>{
+    const listener=dockHeight.addListener(({value})=>setReservedDockHeight(Math.max(0,value)));
+    return()=>{dockHeight.removeListener(listener);dockHeight.stopAnimation();};
+  },[dockHeight]);
+  // Compute the PDF geometry and its container from the same frame, rather
+  // than waiting for a second native onLayout event from each pager child.
+  const dockViewport=useMemo(()=>readerSize.width>0&&readerSize.height>0
+    ? {width:readerSize.width,height:Math.max(1,readerSize.height-reservedDockHeight)}
+    : undefined,[readerSize,reservedDockHeight]);
   useEffect(()=>{
     if(keyboardOpen)setKeyboardMounted(true);
     if(keyboardOpen&&keyboardHeight<=0)return;
@@ -4301,7 +4314,7 @@ const handleDeleteBookmark = async (
   // console.log("thumbnailPages:", thumbnailPages.length, "totalPages:", totalPages);
 
   return (
-    <View style={{ flex: 1, backgroundColor: "white", overflow:"hidden" }}>
+    <View onLayout={event=>{const {width,height}=event.nativeEvent.layout;setReaderSize(old=>old.width===width&&old.height===height?old:{width,height});}} style={{ flex: 1, backgroundColor: "white", overflow:"hidden" }}>
       
       {(
         annotationMode
@@ -4635,7 +4648,7 @@ const handleDeleteBookmark = async (
 
       {/* <GestureDetector gesture={gesture}> */}
         {isCurrentDocumentReady ? (
-          <Animated.View style={{flex:1,backgroundColor:"white",marginBottom:dockHeight}}>
+          <View style={{flex: dockViewport?0:1,height:dockViewport?.height,backgroundColor:"white",overflow:"hidden"}}>
           <GestureDetector gesture={readerGesture}>
             <PagerView
               // key={`${effectiveDisplayMode}-${coverOffset ? "cover" : "no-cover"}`}
@@ -4860,6 +4873,7 @@ const handleDeleteBookmark = async (
                       }}
                     >
                       <RenderedScoreViewport
+                        dockViewport={dockViewport}
                         pulseOpacity={spread.pages.includes(currentPage) ? pulseOpacity : undefined}
                         left={
                           buildPageProps(
@@ -4901,7 +4915,7 @@ const handleDeleteBookmark = async (
               )}
             </PagerView>
           </GestureDetector>
-          </Animated.View>
+          </View>
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
             <ActivityIndicator color={colors.accent} />

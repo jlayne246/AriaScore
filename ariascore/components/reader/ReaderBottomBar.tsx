@@ -28,8 +28,8 @@ const ReaderBottomBar = ({bottomOffset=0,...sliderProps}: ReaderPageSliderProps 
   );
 
   const animatedBottom = typeof bottomOffset === "number"
-    ? Math.max(bottom, bottomOffset - 4)
-    : bottomOffset.interpolate({inputRange:[0, 4, 1000],outputRange:[bottom, 0, 996],extrapolate:"extend"});
+    ? Math.max(bottom, bottomOffset - 12)
+    : bottomOffset.interpolate({inputRange:[0, 12, 1000],outputRange:[bottom, 0, 988],extrapolate:"extend"});
 
   return (
     <Animated.View
