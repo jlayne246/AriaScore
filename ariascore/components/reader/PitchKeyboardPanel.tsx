@@ -137,11 +137,34 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
       </Pressable>
     </View>
     {!docked&&<View style={styles.row}>{button("Pitch reference",()=>setPitchTab("reference"),pitchTab==="reference")}{button("Tuner",()=>setPitchTab("tuner"),pitchTab==="tuner")}</View>}
-    {!docked&&<View style={[styles.row,{justifyContent:"space-between"}]}>
-      {button("−",()=>{stop();setA4(v=>Math.max(415,v-1));})}
-      <Text style={{color:colors.text,fontWeight:"600"}}>A4 = {a4} Hz</Text>
-      {button("+",()=>{stop();setA4(v=>Math.min(466,v+1));})}
-      {button("440",()=>{stop();setA4(440);})}
+    {!docked&&<View style={styles.tuningSection}>
+      <Text style={{color:colors.secondaryText,fontSize:12,fontWeight:"600"}}>Concert pitch (A4)</Text>
+      <View style={styles.tuningRow}>
+        <View style={[styles.tuningStepper,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border}]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Decrease concert pitch by 1 Hz"
+            accessibilityState={{disabled:a4<=415}} disabled={a4<=415}
+            onPress={()=>{stop();setA4(v=>Math.max(415,v-1));}}
+            style={[styles.tuningStep,{opacity:a4<=415?0.4:1}]}>
+            <Ionicons name="remove" size={20} color={colors.accent}/>
+          </Pressable>
+          <View style={[styles.tuningValue,{borderColor:colors.border}]}>
+            <Text style={{color:colors.text,fontSize:18,fontWeight:"700",fontVariant:["tabular-nums"]}}>{a4} Hz</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Increase concert pitch by 1 Hz"
+            accessibilityState={{disabled:a4>=466}} disabled={a4>=466}
+            onPress={()=>{stop();setA4(v=>Math.min(466,v+1));}}
+            style={[styles.tuningStep,{opacity:a4>=466?0.4:1}]}>
+            <Ionicons name="add" size={20} color={colors.accent}/>
+          </Pressable>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Reset concert pitch to 440 Hz"
+          accessibilityState={{disabled:a4===440}} disabled={a4===440}
+          onPress={()=>{stop();setA4(440);}}
+          style={[styles.tuningReset,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border,opacity:a4===440?0.5:1}]}>
+          <Ionicons name="refresh-outline" size={15} color={colors.accent}/>
+          <Text style={{color:colors.text,fontSize:13,fontWeight:"600"}}>440</Text>
+        </Pressable>
+      </View>
     </View>}
     {mode==="pitch"?(pitchTab==="tuner"?<TunerPanel active={visible&&focused} a4={a4}/>:<>
       <Text style={{fontSize:38,color:colors.text,fontWeight:"700",textAlign:"center"}}>{noteName(midi)}</Text>
@@ -228,6 +251,12 @@ const styles=StyleSheet.create({
   row:{flexDirection:"row",alignItems:"center",gap:6,flexWrap:"wrap"},
   button:{minHeight:42,borderWidth:1,borderRadius:8,paddingHorizontal:10,alignItems:"center",justifyContent:"center"},
   close:{width:44,height:44,alignItems:"center",justifyContent:"center"},
+  tuningSection:{alignItems:"center",gap:6,paddingVertical:4},
+  tuningRow:{flexDirection:"row",alignItems:"center",justifyContent:"center",gap:8},
+  tuningStepper:{flexDirection:"row",alignItems:"center",borderWidth:1,borderRadius:9,overflow:"hidden"},
+  tuningStep:{width:44,height:42,alignItems:"center",justifyContent:"center"},
+  tuningValue:{width:94,height:42,alignItems:"center",justifyContent:"center",borderLeftWidth:StyleSheet.hairlineWidth,borderRightWidth:StyleSheet.hairlineWidth},
+  tuningReset:{height:44,borderWidth:1,borderRadius:9,paddingHorizontal:10,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:5},
   navButton:{width:38,height:38,borderWidth:1,borderRadius:8,alignItems:"center",justifyContent:"center"},
   resizeHandle:{height:18,alignItems:"center",justifyContent:"center",marginTop:-4},
   dockToolbar:{height:34,flexDirection:"row",alignItems:"center",gap:6},
