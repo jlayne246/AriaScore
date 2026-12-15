@@ -5051,7 +5051,6 @@ const handleDeleteBookmark = async (
       />
 
 
-      <MetronomePanel visible={metronomeOpen} focused={isFocused} onClose={() => setMetronomeOpen(false)} />
       <ManageSetlistsModal
         visible={manageSetlistsVisible}
         musicId={musicId}
@@ -5136,6 +5135,7 @@ const handleDeleteBookmark = async (
           onEraseStrokes={handleEraseStrokes}
         />
       )} */}
+      <MetronomePanel visible={metronomeOpen} focused={isFocused} onClose={() => setMetronomeOpen(false)} />
     </View>
   );
 };
