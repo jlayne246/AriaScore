@@ -1,3 +1,4 @@
+import { PDFDocument } from "pdf-lib";
 import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
@@ -6,6 +7,41 @@ import { exportFile } from "../../../native/AriaScoreFileExporter";
 import { scoreExportFilename } from "./scoreExportFilename";
 
 export type ScoreExportResult = "saved" | "shared" | "cancelled";
+
+export type PageRange = { start: number; end: number };
+
+export async function createExcerpt(source: string, range: PageRange): Promise<string> {
+  const pdf = await PDFDocument.load(source);
+  if (!Number.isInteger(range.start) || !Number.isInteger(range.end) || range.start < 1 || range.end < range.start || range.end > pdf.getPageCount()) {
+    throw new Error("Invalid PDF page range.");
+  }
+  const result = await PDFDocument.create();
+  const indices = Array.from({ length: range.end - range.start + 1 }, (_, i) => range.start - 1 + i);
+  const pages = await result.copyPages(pdf, indices);
+  pages.forEach(page => result.addPage(page));
+  return result.saveAsBase64();
+}
+
+export async function exportScore(
+  sourceUri: string,
+  title: string,
+  destination: "save" | "share",
+  range?: PageRange,
+): Promise<ScoreExportResult> {
+  if (!range) return exportOriginalScore(sourceUri, title, destination);
+  if (!FileSystem.cacheDirectory) throw new Error("Export cache unavailable.");
+  const directory = FileSystem.cacheDirectory + "excerpt-" + Crypto.randomUUID() + "/";
+  await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+  const uri = directory + "excerpt.pdf";
+  try {
+    const source = await FileSystem.readAsStringAsync(sourceUri, { encoding: FileSystem.EncodingType.Base64 });
+    const excerpt = await createExcerpt(source, range);
+    await FileSystem.writeAsStringAsync(uri, excerpt, { encoding: FileSystem.EncodingType.Base64 });
+    return await exportOriginalScore(uri, title, destination);
+  } finally {
+    await FileSystem.deleteAsync(directory, { idempotent: true }).catch(() => {});
+  }
+}
 
 export async function exportOriginalScore(
   sourceUri: string,

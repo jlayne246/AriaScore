@@ -1,14 +1,15 @@
 import React, { useState } from "react";
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import Svg, { Rect, Line, Ellipse, Path } from "react-native-svg";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
-import { exportOriginalScore } from "../../src/services/export/scoreExport";
+import { exportScore, type PageRange } from "../../src/services/export/scoreExport";
 import { scoreExportFilename } from "../../src/services/export/scoreExportFilename";
 
 export type ExportStage = "format" | "options" | "destination" | "complete";
 type Props = {
   uri: string; title: string; totalPages: number;
+  thumbnailUri?: string; currentPage: number; minimumPage: number; maximumPage: number;
   stage: ExportStage; onStageChange: (stage: ExportStage) => void;
   lockRef: React.RefObject<boolean>;
   onBusyChange: (busy: boolean) => void;
@@ -34,19 +35,30 @@ function FormatPreview({ kind }: { kind: typeof formats[number]["kind"] }) {
   </Svg>;
 }
 
-export default function ScoreExportFlow({ uri, title, totalPages, stage, onStageChange, lockRef, onBusyChange, onExit }: Props) {
+export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, currentPage, minimumPage, maximumPage, stage, onStageChange, lockRef, onBusyChange, onExit }: Props) {
   const { colors } = useAppTheme();
   const [busy, setBusy] = useState(false);
+  const [rangeMode, setRangeMode] = useState<"all" | "excerpt" | "current" | "custom">("all");
+  const [start, setStart] = useState(String(minimumPage));
+  const [end, setEnd] = useState(String(maximumPage));
+  const hasExcerpt = minimumPage > 1 || maximumPage < totalPages;
+  const range: PageRange | undefined = rangeMode === "all" ? undefined :
+    rangeMode === "excerpt" ? { start: minimumPage, end: maximumPage } :
+    rangeMode === "current" ? { start: currentPage, end: currentPage } :
+    { start: Number(start), end: Number(end) };
+  const valid = !range || (Number.isInteger(range.start) && Number.isInteger(range.end) && range.start >= 1 && range.end >= range.start && range.end <= totalPages);
+  const rangeLabel = range ? (range.start === range.end ? "Page " + range.start : "Pages " + range.start + "–" + range.end) : "Entire score";
+  const exportTitle = range ? title + " (" + rangeLabel + ")" : title;
   const [error, setError] = useState<string | null>(null);
 
   async function runExport(destination: "save" | "share") {
-    if (lockRef.current) return;
+    if (lockRef.current || !valid) return;
     lockRef.current = true;
     setBusy(true);
     onBusyChange(true);
     setError(null);
     try {
-      const result = await exportOriginalScore(uri, title, destination);
+      const result = await exportScore(uri, exportTitle, destination, range);
       if (result === "saved") onStageChange("complete");
       else if (result === "shared") onExit();
     } catch (e) {
@@ -71,7 +83,12 @@ export default function ScoreExportFlow({ uri, title, totalPages, stage, onStage
           accessibilityRole="button" accessibilityState={{ disabled: !format.available || lockRef.current }}
           accessibilityLabel={format.name + (format.available ? "" : ", coming soon")}
           onPress={() => { setError(null); onStageChange("options"); }} style={[styles.tile, { opacity: format.available ? 1 : 0.48 }]}>
-          <View style={styles.preview}><FormatPreview kind={format.kind} /></View>
+          <View style={styles.preview}>
+            {thumbnailUri && format.kind !== "package" ? <View style={{ width: 64, height: 88, backgroundColor: "#FAFAF7", borderRadius: 4, overflow: "hidden" }}>
+              <Image source={{ uri: thumbnailUri }} resizeMode="contain" style={{ width: "100%", height: "100%" }} />
+              {format.kind === "annotated" && <View style={{ position: "absolute", right: 2, bottom: 2, backgroundColor: colors.elevated, borderRadius: 10, padding: 3 }}><Ionicons name="create-outline" size={15} color={colors.accent} /></View>}
+            </View> : <FormatPreview kind={format.kind} />}
+          </View>
           <Text style={[styles.tileName, { color: colors.text }]}>{format.name}</Text>
           {!format.available && <Text style={[styles.note, { color: colors.secondaryText }]}>Coming soon</Text>}
         </Pressable>)}
@@ -80,14 +97,24 @@ export default function ScoreExportFlow({ uri, title, totalPages, stage, onStage
     </>}
     {stage === "options" && <>
       {section("PAGE RANGE")}
-      {row("Entire score", totalPages > 0 ? "1–" + totalPages : "All pages")}
-      {section("PAGE DIMENSIONS")}
-      {row("Original", "✓")}
-      <Text style={[styles.hint, { color: colors.secondaryText }]}>Exports the complete source PDF without annotations.</Text>
-      <Pressable accessibilityRole="button" onPress={() => { setError(null); onStageChange("destination"); }} style={[styles.primary, { backgroundColor: colors.accent }]}><Text style={{ color: colors.onAccent, fontWeight: "600" }}>Continue</Text><Ionicons name="chevron-forward" size={17} color={colors.onAccent} /></Pressable>
+      {([["all", "Entire score"], ...(hasExcerpt ? [["excerpt", "Setlist excerpt"]] : []), ["current", "Current page"], ["custom", "Custom range"]] as const).map(([mode, label]) =>
+        <Pressable key={mode} accessibilityRole="radio" accessibilityState={{ checked: rangeMode === mode }} onPress={() => setRangeMode(mode as typeof rangeMode)} style={[styles.row, { borderBottomColor: colors.separator }]}>
+          <Ionicons name={rangeMode === mode ? "radio-button-on" : "radio-button-off"} size={21} color={rangeMode === mode ? colors.accent : colors.secondaryText} />
+          <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
+          <Text style={{ color: colors.secondaryText, fontSize: 12 }}>{mode === "all" ? "1–" + totalPages : mode === "excerpt" ? minimumPage + "–" + maximumPage : mode === "current" ? String(currentPage) : ""}</Text>
+        </Pressable>)}
+      {rangeMode === "custom" && <View style={{ flexDirection: "row", gap: 12 }}>
+        {[{ label: "Start page", value: start, change: setStart }, { label: "End page", value: end, change: setEnd }].map(field => <View key={field.label} style={{ flex: 1, gap: 4 }}>
+          <Text style={{ color: colors.secondaryText, fontSize: 12 }}>{field.label}</Text>
+          <TextInput accessibilityLabel={field.label} keyboardType="number-pad" value={field.value} onChangeText={field.change} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 6, padding: 8, color: colors.text }} />
+        </View>)}
+      </View>}
+      {!valid && <Text style={{ color: colors.danger }}>Enter a valid page range between 1 and {totalPages}.</Text>}
+      <Text style={[styles.hint, { color: colors.secondaryText }]}>Original page dimensions and notation are preserved.</Text>
+      <Pressable accessibilityRole="button" disabled={!valid} onPress={() => { setError(null); onStageChange("destination"); }} style={[styles.primary, { backgroundColor: colors.accent, opacity: valid ? 1 : 0.45 }]}><Text style={{ color: colors.onAccent, fontWeight: "600" }}>Continue</Text><Ionicons name="chevron-forward" size={17} color={colors.onAccent} /></Pressable>
     </>}
     {stage === "destination" && <>
-      <View style={styles.file}><Ionicons name="document-text-outline" size={28} color={colors.accent} /><View style={{ flex: 1 }}><Text numberOfLines={2} style={[styles.title, { color: colors.text }]}>{scoreExportFilename(title)}</Text><Text style={[styles.note, { color: colors.secondaryText }]}>PDF · Entire score</Text></View></View>
+      <View style={styles.file}><Ionicons name="document-text-outline" size={28} color={colors.accent} /><View style={{ flex: 1 }}><Text numberOfLines={2} style={[styles.title, { color: colors.text }]}>{scoreExportFilename(exportTitle)}</Text><Text style={[styles.note, { color: colors.secondaryText }]}>PDF · {rangeLabel}</Text></View></View>
       {Platform.OS === "android" && action("Save to folder", "folder-open-outline", () => void runExport("save"))}
       {action("Share PDF", "share-outline", () => void runExport("share"))}
       {busy && <View style={styles.file}><ActivityIndicator color={colors.accent}/><Text style={{ color: colors.secondaryText }}>Exporting…</Text></View>}

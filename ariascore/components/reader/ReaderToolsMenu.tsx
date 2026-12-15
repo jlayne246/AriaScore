@@ -48,6 +48,8 @@ interface ReaderToolsMenuProps
 
   scoreUri: string;
   scoreTitle: string;
+  scoreThumbnail?: string;
+  requestScoreThumbnail: () => void;
   currentPage: number;
   totalPages: number;
   minimumPage: number;
@@ -168,6 +170,8 @@ const ToolSection = ({
 const ReaderToolsMenu = ({
   scoreUri,
   scoreTitle,
+  scoreThumbnail,
+  requestScoreThumbnail,
   hasSetlist = false,
   disabled = false,
 
@@ -366,6 +370,7 @@ const ReaderToolsMenu = ({
                 />
             ) : activeView === "export" ? (
                 <ScoreExportFlow uri={scoreUri} title={scoreTitle} totalPages={totalPages}
+                  thumbnailUri={scoreThumbnail} currentPage={currentPage} minimumPage={minimumPage} maximumPage={maximumPage}
                   stage={exportStage} onStageChange={setExportStage}
                   lockRef={exportLock} onBusyChange={setExportBusy}
                   onExit={() => setActiveView("tools")} />
@@ -433,7 +438,7 @@ const ReaderToolsMenu = ({
                     />
 
                     <TouchableOpacity style={styles.item} disabled={exportBusy}
-                      onPress={() => { if (!exportLock.current) { setExportStage("format"); setActiveView("export"); } }}
+                      onPress={() => { if (!exportLock.current) { requestScoreThumbnail(); setExportStage("format"); setActiveView("export"); } }}
                       accessibilityRole="button" accessibilityLabel="Export Score">
                       <View style={styles.itemIcon}><Ionicons name="share-outline" size={22} color={colors.accent} /></View>
                       <View style={styles.itemDetails}><Text style={styles.itemLabel}>Export Score</Text></View>

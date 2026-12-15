@@ -4415,6 +4415,8 @@ const handleDeleteBookmark = async (
                 context={context}
 
                 scoreTitle={score.title}
+                scoreThumbnail={thumbnailImages[currentPage] ?? pageImages[currentPage]?.uri}
+                requestScoreThumbnail={() => void renderThumbnail(currentPage)}
 
                 performanceMode={
                   effectivePerformanceMode
