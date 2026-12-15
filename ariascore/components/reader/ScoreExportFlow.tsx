@@ -122,7 +122,9 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
             {thumbnailUri && format.kind !== "package" ? <ScoreThumbnail uri={thumbnailUri} annotated={format.kind === "annotated"} annotations={annotations.filter(item => item.pageIndex === currentPage - 1)} /> : <FormatPreview kind={format.kind} />}
             {format.kind === "annotated" && (
               <View pointerEvents="none" style={[styles.annotationBadge, { backgroundColor: colors.accent, borderColor: colors.elevated }]}>
-                <Ionicons name="create-outline" size={13} color={colors.onAccent} />
+                <Svg width={14} height={14} viewBox="0 0 24 24" pointerEvents="none">
+                  <Path d="M5 15.5 L15.5 5 L19 8.5 L8.5 19 L5 19 Z M13.5 7 L17 10.5" fill="none" stroke={colors.onAccent} strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" />
+                </Svg>
               </View>
             )}
           </View>
@@ -176,8 +178,21 @@ export default function ScoreExportFlow({ uri, title, totalPages, thumbnailUri, 
       {error && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>{error}</Text>}
     </>}
     {stage === "complete" && <>
-      <View style={styles.file}><Ionicons name="checkmark-circle" size={27} color={colors.success}/><Text style={[styles.label, { color: colors.text }]}>PDF saved to the selected folder.</Text></View>
-      {action("Done", "checkmark-outline", onExit)}
+      <View style={styles.completion}>
+        <Ionicons name="checkmark-circle" size={48} color={colors.success} />
+        <Text accessibilityRole="header" style={[styles.completionTitle, { color: colors.text }]}>Export successful</Text>
+        <Text style={[styles.hint, { color: colors.secondaryText, textAlign: "center" }]}>Your PDF has been saved to the selected folder.</Text>
+        <View style={[styles.savedFile, { backgroundColor: colors.surfaceSecondary }]}>
+          <Ionicons name="document-text-outline" size={26} color={colors.accent} />
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            <Text numberOfLines={2} style={[styles.title, { color: colors.text }]}>{scoreExportFilename(exportTitle)}</Text>
+            <Text style={[styles.note, { color: colors.secondaryText }]}>{format === "annotated" ? "Annotated PDF" : "PDF"} · {rangeLabel}</Text>
+          </View>
+        </View>
+      </View>
+      <Pressable accessibilityRole="button" onPress={onExit} style={[styles.primary, { backgroundColor: colors.accent }]}>
+        <Text style={{ color: colors.onAccent, fontWeight: "600" }}>Done</Text>
+      </Pressable>
     </>}
   </View>;
 }
@@ -187,6 +202,9 @@ const styles = StyleSheet.create({
   formats: { flexDirection: "row", gap: 4, paddingVertical: 8 },
   tile: { flex: 1, minWidth: 0, alignItems: "center", gap: 5, paddingVertical: 6 },
   annotationBadge: { position: "absolute", right: -3, bottom: -3, width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: "center", justifyContent: "center", zIndex: 2 },
+  completion: { alignItems: "center", gap: 9, paddingVertical: 12 },
+  completionTitle: { fontSize: 18, fontWeight: "700", textAlign: "center" },
+  savedFile: { alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 9, padding: 12, marginTop: 5 },
   preview: { borderRadius: 5, elevation: 2, shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 3, shadowOffset: { width: 0, height: 2 } },
   tileName: { textAlign: "center", fontSize: 12, fontWeight: "600" },
   note: { fontSize: 11 },
