@@ -952,6 +952,11 @@ export default function SetlistDetailScreen({
         </View>
       ) : (
         <DraggableFlatList
+          containerStyle={[
+            styles.listViewport,
+            { marginBottom: insets.bottom },
+          ]}
+          style={styles.listViewport}
           data={entries}
 
           keyExtractor={item =>
@@ -968,13 +973,11 @@ export default function SetlistDetailScreen({
             false
           }
 
-          contentContainerStyle={[
-            styles.listContent,
-            {
-              paddingBottom:
-                insets.bottom + 24,
-            },
-          ]}
+          contentContainerStyle={styles.listContent}
+
+          ListFooterComponent={
+            <View style={styles.listFooter} />
+          }
 
           ListHeaderComponent={
             <SetlistDetailOverview
@@ -1113,8 +1116,17 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
+  listViewport: {
+    flex: 1,
+    minHeight: 0,
+  },
+
   listContent: {
     flexGrow: 1,
+  },
+
+  listFooter: {
+    height: 24,
   },
 
   fallbackHeader: {
