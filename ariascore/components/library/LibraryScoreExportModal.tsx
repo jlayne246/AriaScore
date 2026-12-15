@@ -44,6 +44,7 @@ export default function LibraryScoreExportModal({ item, onClose }: { item: Music
   const heading = stage === "format" ? "Export Score" : stage === "complete" ? "Export Complete" : (stage === "destination" ? "Export " : "") + (format === "annotated" ? "Annotated PDF" : "PDF");
   return <Modal visible transparent animationType="fade" onRequestClose={back} supportedOrientations={["portrait","portrait-upside-down","landscape-left","landscape-right"]}>
     <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={close} disabled={busy} accessible={false} importantForAccessibility="no" />
       <View accessibilityViewIsModal style={[styles.panel, { width: Math.min(width - 32, 420), maxHeight: height - 64, backgroundColor: colors.elevated }]}>
         <View style={[styles.header, { borderBottomColor: colors.separator }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back" disabled={busy} onPress={back} style={styles.headerButton}>
