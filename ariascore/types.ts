@@ -193,7 +193,22 @@ export interface SetlistFolderMembership {
   setlist_id: number;
 }
 
+export interface KeyboardSessionPreferences {
+  a4: number;
+  volume: number;
+  keyWidth: number;
+  keyHeight: number;
+  center: number;
+  locked: boolean;
+  sustain: boolean;
+}
+
 export interface ReaderSessionOverrides {
+  keyboardDock?: {
+    setlistId: number;
+    height: number;
+    preferences?: KeyboardSessionPreferences;
+  };
   performanceMode?: boolean;
   facialGestures?: boolean;
   keepScreenAwake?: boolean;

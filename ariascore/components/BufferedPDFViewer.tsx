@@ -5,7 +5,7 @@ import ScorePulseOverlay from "./reader/ScorePulseOverlay";
 import { Animated, Easing } from "react-native";
 import type { ViewInstance } from "react-native";
 import { useAppTheme } from "../utils/theme/useAppTheme";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
@@ -133,6 +133,7 @@ import ReaderPerformanceMenu from "./reader/ReaderPerformanceMenu";
 
 import type {
   ReaderSessionOverrides,
+  KeyboardSessionPreferences,
 } from "../types";
 
 import {
@@ -960,21 +961,41 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
 
   const [metronomeOpen, setMetronomeOpen] = useState(false);
   const [pitchOpen,setPitchOpen] = useState(false);
-  const [keyboardOpen,setKeyboardOpen] = useState(false);
+  // Route replacement deliberately remounts score-specific state. Carry only
+  // the dock from the same setlist, not from another setlist or the library.
+  const initialKeyboardDock = useRef(
+    context?.setlistId && sessionOverrides.keyboardDock?.setlistId === context.setlistId
+      ? sessionOverrides.keyboardDock : undefined
+  ).current;
+  const initialDockHeight = initialKeyboardDock?.height ?? 0;
+  const keyboardSessionPreferences = useRef(initialKeyboardDock?.preferences);
+  const [keyboardOpen,setKeyboardOpen] = useState(!!initialKeyboardDock);
   const [audioMode,setAudioMode]=useState<"playback"|"recording"|null>(null);
-  const [keyboardHeight,setKeyboardHeight] = useState(0);
-  const [keyboardMounted,setKeyboardMounted] = useState(false);
+  const [keyboardHeight,setKeyboardHeight] = useState(initialDockHeight);
+  const [keyboardMounted,setKeyboardMounted] = useState(!!initialKeyboardDock);
   const showKeyboardDock=keyboardOpen||keyboardMounted;
-  const dockHeight = useRef(new Animated.Value(0)).current;
-  const dockSettledRef=useRef(false);
-  const [dockSettled,setDockSettled]=useState(false);
+  const dockHeight = useRef(new Animated.Value(initialDockHeight)).current;
+  const dockSettledRef=useRef(initialDockHeight>0);
+  const [dockSettled,setDockSettled]=useState(initialDockHeight>0);
   const handleDockHeight=useCallback((height:number)=>{
     setKeyboardHeight(height);
     // Once open, resizing is direct manipulation, not another reveal animation.
     if(keyboardOpen&&dockSettledRef.current)dockHeight.setValue(height);
   },[keyboardOpen,dockHeight]);
   const [readerSize,setReaderSize]=useState({width:0,height:0});
-  const [reservedDockHeight,setReservedDockHeight]=useState(0);
+  const [reservedDockHeight,setReservedDockHeight]=useState(initialDockHeight);
+  const setlistIdForDock = context?.setlistId;
+  useLayoutEffect(()=>{
+    onSessionOverridesChange({keyboardDock: keyboardOpen && setlistIdForDock
+      ? {setlistId:setlistIdForDock,height:keyboardHeight,preferences:keyboardSessionPreferences.current}
+      : undefined});
+  },[keyboardOpen,keyboardHeight,setlistIdForDock,onSessionOverridesChange]);
+  const captureKeyboardPreferences=useCallback((preferences:KeyboardSessionPreferences)=>{
+    keyboardSessionPreferences.current=preferences;
+    if(keyboardOpen&&setlistIdForDock){
+      onSessionOverridesChange({keyboardDock:{setlistId:setlistIdForDock,height:keyboardHeight,preferences}});
+    }
+  },[keyboardOpen,keyboardHeight,setlistIdForDock,onSessionOverridesChange]);
   useEffect(()=>{
     const listener=dockHeight.addListener(({value})=>setReservedDockHeight(Math.max(0,value)));
     return()=>{dockHeight.removeListener(listener);dockHeight.stopAnimation();};
@@ -5200,7 +5221,7 @@ const handleDeleteBookmark = async (
       )} */}
       <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused&&!audioMode} onOpen={() => { setAudioMode(null);setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
       {audioMode&&<ScoreAudioPanel key={musicId} musicId={musicId} mode={audioMode} focused={isFocused} onClose={()=>setAudioMode(null)}/>}
-      <PitchKeyboardPanel visible={pitchOpen||showKeyboardDock} mode={showKeyboardDock?"keyboard":"pitch"} focused={isFocused&&(showKeyboardDock?keyboardOpen:pitchOpen)} dockHeight={dockHeight} dockInteractive={keyboardOpen} dockAnchored={keyboardOpen&&dockSettled} onDockHeight={handleDockHeight} onClose={()=>{setPitchOpen(false);setKeyboardOpen(false);}} />
+      <PitchKeyboardPanel visible={pitchOpen||showKeyboardDock} mode={showKeyboardDock?"keyboard":"pitch"} focused={isFocused&&(showKeyboardDock?keyboardOpen:pitchOpen)} dockHeight={dockHeight} dockInteractive={keyboardOpen} dockAnchored={keyboardOpen&&dockSettled} initialKeyboardPreferences={initialKeyboardDock?.preferences} onKeyboardPreferences={captureKeyboardPreferences} onDockHeight={handleDockHeight} onClose={()=>{setPitchOpen(false);setKeyboardOpen(false);}} />
     </View>
   );
 };

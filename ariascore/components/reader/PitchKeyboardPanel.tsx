@@ -9,8 +9,9 @@ import {noteFrequency,noteName,octaveKeys,keyboardNoteAt,keyboardNoteChanges} fr
 import TunerPanel from "./TunerPanel";
 import Svg,{Rect} from "react-native-svg";
 import {readMusicPreferences,saveMusicPreferences} from "../../src/services/audio/preferences";
+import type {KeyboardSessionPreferences} from "../../types";
 
-export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockHeight,dockHeight,dockInteractive,dockAnchored}:{visible:boolean;focused:boolean;onClose:()=>void;mode:"pitch"|"keyboard";onDockHeight:(height:number)=>void;dockHeight:Animated.Value;dockInteractive:boolean;dockAnchored:boolean}) {
+export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockHeight,dockHeight,dockInteractive,dockAnchored,initialKeyboardPreferences,onKeyboardPreferences}:{visible:boolean;focused:boolean;onClose:()=>void;mode:"pitch"|"keyboard";onDockHeight:(height:number)=>void;dockHeight:Animated.Value;dockInteractive:boolean;dockAnchored:boolean;initialKeyboardPreferences?:KeyboardSessionPreferences;onKeyboardPreferences?:(preferences:KeyboardSessionPreferences)=>void}) {
   const {colors}=useAppTheme();
   const {width,height}=useWindowDimensions();
   const insets=useSafeAreaInsets();
@@ -50,9 +51,19 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   const [sustain,setSustain]=useState(true);
   const [prefsReady,setPrefsReady]=useState(false);
   const savedCenter=useRef(28.5);
-  useEffect(()=>{let live=true;void readMusicPreferences().then(({keyboard:k})=>{if(!live)return;setA4(k.a4);setVolume(k.volume);setKeyWidth(k.keyWidth);setKeyHeightPreference(k.keyHeight);setLocked(k.locked);setSustain(k.sustain);savedCenter.current=k.center;setPrefsReady(true);});return()=>{live=false;};},[]);
+  const initialPreferences=useRef(initialKeyboardPreferences);
+  useEffect(()=>{let live=true;void readMusicPreferences().then(({keyboard})=>{if(!live)return;const k=initialPreferences.current??keyboard;setA4(k.a4);setVolume(k.volume);setKeyWidth(k.keyWidth);setKeyHeightPreference(k.keyHeight);setLocked(k.locked);setSustain(k.sustain);savedCenter.current=k.center;setPrefsReady(true);});return()=>{live=false;};},[]);
   useEffect(()=>{if(prefsReady)void saveMusicPreferences("keyboard",{a4,volume,keyWidth,keyHeight:keyHeightPreference,locked,sustain}).catch(()=>{});},[prefsReady,a4,volume,keyWidth,keyHeightPreference,locked,sustain]);
   useEffect(()=>{if(!prefsReady||!visible||mode!=="keyboard"||!viewportWidth||!initialized.current)return;const center=(offset+viewportWidth/2)/keyWidth;savedCenter.current=center;const timer=setTimeout(()=>{void saveMusicPreferences("keyboard",{center}).catch(()=>{});},250);return()=>clearTimeout(timer);},[prefsReady,offset,viewportWidth,keyWidth,visible,mode]);
+  // Capture the current center immediately for route replacement, even if the
+  // debounced durable preference write has not happened yet.
+  useLayoutEffect(()=>{
+    if(!prefsReady||!visible||mode!=="keyboard")return;
+    const center=initialized.current&&viewportWidth>0
+      ? Math.max(0,Math.min(49,((pendingOffset.current??scrollX.current)+viewportWidth/2)/keyWidth))
+      : savedCenter.current;
+    onKeyboardPreferences?.({a4,volume,keyWidth,keyHeight:keyHeightPreference,center,locked,sustain});
+  },[prefsReady,visible,mode,a4,volume,keyWidth,keyHeightPreference,offset,viewportWidth,locked,sustain,onKeyboardPreferences]);
   const heldRef=useRef(new Set<number>());
   const fingers=useRef(new Map<number,number>());
   const sustainReleases=useRef(new Map<number,ReturnType<typeof setTimeout>>());
