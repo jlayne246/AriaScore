@@ -4415,8 +4415,6 @@ const handleDeleteBookmark = async (
                 context={context}
 
                 scoreTitle={score.title}
-                scoreThumbnail={thumbnailImages[currentPage] ?? pageImages[currentPage]?.uri}
-                requestScoreThumbnail={() => void renderThumbnail(currentPage)}
 
                 performanceMode={
                   effectivePerformanceMode
@@ -4483,6 +4481,8 @@ const handleDeleteBookmark = async (
 
                 scoreUri={uri}
                 scoreTitle={score.title}
+                scoreThumbnail={thumbnailImages[currentPage] ?? pageImages[currentPage]?.uri}
+                requestScoreThumbnail={() => void renderThumbnail(currentPage)}
                 onSelectAction={handleReaderToolAction}
 
                 onJumpToPage={(page) => {

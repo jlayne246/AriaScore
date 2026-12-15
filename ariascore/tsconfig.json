@@ -3,7 +3,8 @@
   "compilerOptions": {
     "jsx": "react",
     "strict": true,
-     "types": ["jest", "node"]
+    "jsx": "react-jsx",
+    "types": ["jest", "node"]
   },
   "include": [
     "**/*.ts",
