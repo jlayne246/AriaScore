@@ -7,6 +7,8 @@ import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { audioAvailable, customAccentsAvailable, startMetronome, stopMetronome, setMetronomeVolume, metronomeFrame, type MetronomeConfig } from "../../native/AriaScoreAudio";
 import { clampTempo, tapTempo, beatUnits, trimAccentMask, toggleAccent, isAccented, pulseAtFrame, subdivisionNotation } from "../../src/services/audio/metronome";
 
+import {readMusicPreferences,saveMusicPreferences} from "../../src/services/audio/preferences";
+
 // Draw notation rather than relying on inconsistent system music fonts.
 function BeatNote({unit,color,size=26,notation}: {unit:number;color:string;size?:number;notation?:ReturnType<typeof subdivisionNotation>}) {
   const denominator=notation?.denominator??Math.floor(unit);
@@ -44,6 +46,9 @@ export default function MetronomePanel({visible,focused,onClose,onOpen,pulseOpac
   const current=useRef(config);
   current.current=config;
   const active=useRef(false);
+  const [prefsReady,setPrefsReady]=useState(false);
+  useEffect(()=>{let live=true;void readMusicPreferences().then(({metronome:m})=>{if(!live)return;const next={bpm:m.bpm,beats:m.beats,subdivision:m.subdivision,accentMask:customAccentsAvailable?m.accentMask:m.accentMask&1,volume:m.volume};setConfig(next);current.current=next;setTempoText(String(m.bpm));setUnit(m.unit);setFlash(m.flash);setPrefsReady(true);});return()=>{live=false;};},[]);
+  useEffect(()=>{if(prefsReady)void saveMusicPreferences("metronome",{...config,unit,flash}).catch(()=>{});},[prefsReady,config,unit,flash]);
   const halt=()=>{
     generation.current++;active.current=false;setRunning(false);setBusy(false);setBeat(-1);clearPulse();
     void stopMetronome().catch(()=>{});
@@ -121,6 +126,7 @@ export default function MetronomePanel({visible,focused,onClose,onOpen,pulseOpac
     const bpm=tapTempo(taps.current);if(bpm!==null)tempo(bpm);
   };
   const button=(label:string,action:()=>void,selected=false)=><Pressable accessibilityRole="button" accessibilityState={{selected}} onPress={action} style={[styles.button,{backgroundColor:selected?colors.accent:colors.surfaceSecondary,borderWidth:1,borderColor:selected?colors.accent:colors.border}]}><Text style={{color:selected?colors.onAccent:colors.text,fontWeight:"600"}}>{label}</Text></Pressable>;
+  if(!prefsReady)return null;
   if(!visible)return running||busy?(
     <View style={[styles.mini,{backgroundColor:colors.elevated,borderColor:colors.border}]}>
       <Pressable accessibilityRole="button" accessibilityLabel="Open metronome controls"
