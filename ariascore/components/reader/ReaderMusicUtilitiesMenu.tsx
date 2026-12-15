@@ -1,5 +1,5 @@
 
-import React, { useMemo } from "react";
+import React, { useMemo, useRef } from "react";
 
 import {
   View,
@@ -135,6 +135,7 @@ const ReaderMusicUtilitiesMenu = ({
     width - 24
   );
 
+  const pendingAction = useRef<MusicUtilityAction | null>(null);
   return (
     <Menu
       renderer={Popover}
@@ -146,10 +147,15 @@ const ReaderMusicUtilitiesMenu = ({
       }}
 
       onOpen={onOpen}
-      onClose={onClose}
+      onClose={() => {
+        const action = pendingAction.current;
+        pendingAction.current = null;
+        onClose?.();
+        if (action) onSelectAction?.(action);
+      }}
 
       onSelect={(action: MusicUtilityAction) => {
-        onSelectAction?.(action);
+        pendingAction.current = action;
       }}
     >
       {/* TOOLBAR BUTTON */}
@@ -203,6 +209,7 @@ const ReaderMusicUtilitiesMenu = ({
             label="Metronome"
             description="Tempo and time signature"
             action="metronome"
+            available={!!onSelectAction}
           />
 
           <UtilityItem

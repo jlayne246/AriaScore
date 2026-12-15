@@ -4401,6 +4401,9 @@ const handleDeleteBookmark = async (
 
             musicUtilitiesMenu={
               <ReaderMusicUtilitiesMenu
+                onSelectAction={action => {
+                  if (action === "metronome") setMetronomeOpen(true);
+                }}
 
                 disabled={
                   annotationMode ||
@@ -4465,7 +4468,6 @@ const handleDeleteBookmark = async (
           
             toolsMenu={
               <ReaderToolsMenu
-                onOpenMetronome={() => setMetronomeOpen(true)}
 
                 currentPage={currentPage}
                 totalPages={totalPages}
