@@ -1,13 +1,13 @@
 // OTA-tunable calibration. Native code validates every parameter and
 // retains conservative output limits. Older runtimes ignore this profile.
 export const audioCalibration = {
-  "voiceGain": 0.1,
+  "voiceGain": 0.12,
   "bassBoost": 1.6,
-  "bassHarmonics": 0.65,
-  "bassCorner": 180,
-  "attack": 0.008,
+  "bassHarmonics": 0.85,
+  "bassCorner": 240,
+  "attack": 0.003,
   "strikeDuration": 0.8,
-  "strikeDecay": 4,
+  "strikeDecay": 2.8,
   "releaseDuration": 2.2,
   "releaseDecay": 4.5,
   "polyphony": 8,
