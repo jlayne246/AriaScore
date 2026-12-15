@@ -18,6 +18,8 @@ public class AriaScoreAudioModule: Module {
   private var tunerActive=false
   private var tunerSamples:[Double]=[]
   private var tunerTapInstalled=false
+  private var media: AVAudioPlayer?
+  private var rehearsal: AVAudioRecorder?
   private let rate: Double = 48000
   private var attached = false
 
@@ -78,12 +80,38 @@ public class AriaScoreAudioModule: Module {
       self.tunerLock.lock(); defer {self.tunerLock.unlock()}
       return self.tunerReading
     }
+    AsyncFunction("loadMedia") { (uri:String) in
+      self.lock.lock();defer{self.lock.unlock()}
+      try self.loadMediaLocked(uri)
+    }
+    AsyncFunction("playMedia") { self.lock.lock();defer{self.lock.unlock()}; _ = self.media?.play() }
+    AsyncFunction("pauseMedia") { self.lock.lock();defer{self.lock.unlock()}; self.media?.pause() }
+    AsyncFunction("seekMedia") { (seconds:Double) in
+      self.lock.lock();defer{self.lock.unlock()}
+      if let media=self.media {media.currentTime=max(0,min(media.duration,seconds))}
+    }
+    AsyncFunction("mediaSpeed") { (speed:Double) in
+      self.lock.lock();defer{self.lock.unlock()}
+      self.media?.rate=Float(max(0.5,min(2,speed)))
+    }
+    AsyncFunction("mediaStatus") { () -> [String:Any] in
+      self.lock.lock();defer{self.lock.unlock()}
+      return ["position":self.media?.currentTime ?? 0,"duration":self.media?.duration ?? 0,"playing":self.media?.isPlaying ?? false]
+    }
+    AsyncFunction("closeMedia") { self.lock.lock();defer{self.lock.unlock()}; self.media?.stop();self.media=nil }
+    AsyncFunction("startRecording") { (uri:String) in
+      self.lock.lock();defer{self.lock.unlock()}
+      try self.startRecordingLocked(uri)
+    }
+    AsyncFunction("stopRecording") { self.lock.lock();defer{self.lock.unlock()};self.rehearsal?.stop();self.rehearsal=nil }
     OnDestroy {
       self.lock.lock(); defer { self.lock.unlock() }
       self.stopLocked()
       self.stopToneLocked()
       self.allNotesOffLocked()
       self.stopTunerLocked()
+      self.media?.stop();self.media=nil
+      self.rehearsal?.stop();self.rehearsal=nil
     }
   }
   private func startPattern(bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double) throws {
@@ -282,6 +310,32 @@ public class AriaScoreAudioModule: Module {
       lag+=1
     }
     return 0
+  }
+  private func localURL(_ uri:String)throws->URL {
+    guard let url=URL(string:uri),url.isFileURL else {throw NSError(domain:"AriaScoreAudio",code:9,userInfo:[NSLocalizedDescriptionKey:"Invalid local audio file."])}
+    return url
+  }
+  private func loadMediaLocked(_ uri:String)throws {
+    media?.stop();media=nil
+    let session=AVAudioSession.sharedInstance()
+    try session.setCategory(.playback,mode:.default,options:[.mixWithOthers])
+    try session.setActive(true)
+    let player=try AVAudioPlayer(contentsOf:localURL(uri))
+    player.enableRate=true
+    guard player.prepareToPlay() else {throw NSError(domain:"AriaScoreAudio",code:10,userInfo:[NSLocalizedDescriptionKey:"Cannot prepare audio."])}
+    media=player
+  }
+  private func startRecordingLocked(_ uri:String)throws {
+    guard rehearsal==nil else {throw NSError(domain:"AriaScoreAudio",code:11,userInfo:[NSLocalizedDescriptionKey:"Already recording."])}
+    let session=AVAudioSession.sharedInstance()
+    guard session.recordPermission == .granted else {throw NSError(domain:"AriaScoreAudio",code:7,userInfo:[NSLocalizedDescriptionKey:"Microphone permission required."])}
+    stopTunerLocked();stopLocked();stopToneLocked();allNotesOffLocked();media?.stop();media=nil
+    try session.setCategory(.playAndRecord,mode:.default,options:[.defaultToSpeaker])
+    try session.setActive(true)
+    let url=try localURL(uri)
+    let rec=try AVAudioRecorder(url:url,settings:[AVFormatIDKey:kAudioFormatMPEG4AAC,AVSampleRateKey:44100,AVNumberOfChannelsKey:1,AVEncoderBitRateKey:128000])
+    guard rec.prepareToRecord(),rec.record() else {try? FileManager.default.removeItem(at:url);throw NSError(domain:"AriaScoreAudio",code:12,userInfo:[NSLocalizedDescriptionKey:"Cannot start recording."])}
+    rehearsal=rec
   }
   private func stopToneLocked() {
     tonePlayer.stop()

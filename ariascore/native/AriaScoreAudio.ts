@@ -15,6 +15,15 @@ interface AudioModule {
   startTuner?(): Promise<void>;
   stopTuner?(): Promise<void>;
   tunerFrequency?(): Promise<number>;
+  loadMedia?(uri:string): Promise<void>;
+  playMedia?(): Promise<void>;
+  pauseMedia?(): Promise<void>;
+  seekMedia?(seconds:number): Promise<void>;
+  mediaSpeed?(speed:number): Promise<void>;
+  mediaStatus?(): Promise<{position:number;duration:number;playing:boolean}>;
+  closeMedia?(): Promise<void>;
+  startRecording?(uri:string): Promise<void>;
+  stopRecording?(): Promise<void>;
 }
 const native = requireOptionalNativeModule<AudioModule>("AriaScoreAudio");
 export const audioAvailable = native != null;
@@ -59,3 +68,14 @@ export function requestTunerPermission(){return native?.requestTunerPermission?.
 export function startTuner(){return serial(async()=>{if(!native?.startTuner)throw new Error("New native build required.");await native.startTuner();});}
 export function stopTuner(){return serial(async()=>{await native?.stopTuner?.();});}
 export function tunerFrequency(){return native?.tunerFrequency?.()??Promise.resolve(0);}
+
+export const mediaAvailable=typeof native?.loadMedia==="function"&&typeof native?.startRecording==="function";
+export function loadMedia(uri:string){return serial(async()=>{if(!native?.loadMedia)throw new Error("New native build required.");await native.loadMedia(uri);});}
+export function playMedia(){return serial(async()=>{await native?.playMedia?.();});}
+export function pauseMedia(){return serial(async()=>{await native?.pauseMedia?.();});}
+export function seekMedia(seconds:number){return serial(async()=>{await native?.seekMedia?.(seconds);});}
+export function mediaSpeed(speed:number){return serial(async()=>{await native?.mediaSpeed?.(speed);});}
+export function mediaStatus(){return native?.mediaStatus?.()??Promise.resolve({position:0,duration:0,playing:false});}
+export function closeMedia(){return serial(async()=>{await native?.closeMedia?.();});}
+export function startRecording(uri:string){return serial(async()=>{if(!native?.startRecording)throw new Error("New native build required.");await native.startRecording(uri);});}
+export function stopRecording(){return serial(async()=>{await native?.stopRecording?.();});}

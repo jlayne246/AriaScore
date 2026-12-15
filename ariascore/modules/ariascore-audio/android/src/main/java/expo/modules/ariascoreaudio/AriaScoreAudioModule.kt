@@ -5,6 +5,9 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.MediaPlayer
+import android.net.Uri
+import java.io.File
 import android.Manifest
 import android.content.pm.PackageManager
 import expo.modules.kotlin.modules.Module
@@ -18,6 +21,9 @@ class AriaScoreAudioModule : Module() {
     private val rate = 48000
     private val voices = LinkedHashMap<Int, AudioTrack>()
     private var recorder: AudioRecord? = null
+    private var media: MediaPlayer? = null
+    private var rehearsal: MediaRecorder? = null
+    private var rehearsalPath: String? = null
     private var captureThread: Thread? = null
     @Volatile private var capturing = false
     @Volatile private var detectedFrequency = 0.0
@@ -47,8 +53,17 @@ class AriaScoreAudioModule : Module() {
         AsyncFunction("startTuner") { synchronized(guard) { startTunerLocked() } }
         AsyncFunction("stopTuner") { synchronized(guard) { stopTunerLocked() } }
         AsyncFunction("tunerFrequency") { detectedFrequency }
-        OnDestroy { synchronized(guard) { stopLocked(); stopToneLocked(); allNotesOffLocked(); stopTunerLocked() } }
-        OnActivityEntersBackground { synchronized(guard) { stopLocked(); stopToneLocked(); allNotesOffLocked(); stopTunerLocked() } }
+        AsyncFunction("loadMedia") { uri: String -> synchronized(guard) { loadMediaLocked(uri) } }
+        AsyncFunction("playMedia") { synchronized(guard) { media?.start(); Unit } }
+        AsyncFunction("pauseMedia") { synchronized(guard) { if(media?.isPlaying==true)media?.pause(); Unit } }
+        AsyncFunction("seekMedia") { seconds: Double -> synchronized(guard) { media?.let { it.seekTo((seconds.coerceIn(0.0,it.duration/1000.0)*1000).toInt()) }; Unit } }
+        AsyncFunction("mediaSpeed") { speed: Double -> synchronized(guard) { require(speed in 0.5..2.0);media?.let { val playing=it.isPlaying;it.playbackParams=it.playbackParams.setSpeed(speed.toFloat()).setPitch(1f);if(!playing)it.pause() }; Unit } }
+        AsyncFunction("mediaStatus") { synchronized(guard) { val m=media;mapOf("position" to (m?.currentPosition ?: 0)/1000.0,"duration" to (m?.duration ?: 0)/1000.0,"playing" to (m?.isPlaying ?: false)) } }
+        AsyncFunction("closeMedia") { synchronized(guard) { closeMediaLocked() } }
+        AsyncFunction("startRecording") { uri: String -> synchronized(guard) { startRecordingLocked(uri) } }
+        AsyncFunction("stopRecording") { synchronized(guard) { stopRecordingLocked() } }
+        OnDestroy { synchronized(guard) { stopLocked(); stopToneLocked(); allNotesOffLocked(); stopTunerLocked(); closeMediaLocked(); try {stopRecordingLocked()} catch(_:Exception){} } }
+        OnActivityEntersBackground { synchronized(guard) { stopLocked(); stopToneLocked(); allNotesOffLocked(); stopTunerLocked(); closeMediaLocked(); try {stopRecordingLocked()} catch(_:Exception){} } }
     }
 
     private fun startPattern(bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double) {
@@ -219,6 +234,45 @@ class AriaScoreAudioModule : Module() {
             lag++
         }
         return 0.0
+    }
+    private fun closeMediaLocked() { media?.release();media=null }
+    private fun loadMediaLocked(uri:String) {
+        closeMediaLocked()
+        val context=appContext.reactContext ?: error("No application context.")
+        val player=MediaPlayer()
+        try {
+            player.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            player.setDataSource(context,Uri.parse(uri))
+            player.prepare()
+            media=player
+        } catch(e:Exception){player.release();throw e}
+    }
+    @android.annotation.SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun startRecordingLocked(uri:String) {
+        check(rehearsal==null) {"Already recording."}
+        val context=appContext.reactContext ?: error("No application context.")
+        check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED) {"Microphone permission required."}
+        stopTunerLocked();stopLocked();stopToneLocked();allNotesOffLocked();closeMediaLocked()
+        val path=Uri.parse(uri).path ?: error("Invalid recording path.")
+        val rec=MediaRecorder()
+        try {
+            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            rec.setAudioSamplingRate(44100)
+            rec.setAudioEncodingBitRate(128000)
+            rec.setOutputFile(path)
+            rec.prepare();rec.start()
+            rehearsal=rec;rehearsalPath=path
+        } catch(e:Exception){rec.release();File(path).delete();throw e}
+    }
+    private fun stopRecordingLocked() {
+        val rec=rehearsal ?: return
+        val path=rehearsalPath
+        rehearsal=null;rehearsalPath=null
+        try {rec.stop()} catch(e:Exception){path?.let{File(it).delete()};throw e}
+        finally {rec.release()}
     }
     private fun stopToneLocked() {
         val old = toneTrack ?: return
