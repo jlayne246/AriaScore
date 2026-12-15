@@ -14,9 +14,11 @@ export default function MetronomePanel({visible,focused,onClose,pulseOpacity}: {
   const [unit,setUnit]=useState<number>(4);
   const [flash,setFlash]=useState(false);
   const opacity=pulseOpacity;
+  const pulseAnimation=useRef<Animated.CompositeAnimation|null>(null);
+  const clearPulse=()=>{pulseAnimation.current?.stop();pulseAnimation.current=null;opacity.stopAnimation();opacity.setValue(0);};
   const flashRef=useRef(false);
   flashRef.current=flash;
-  useEffect(()=>{if(!flash)opacity.setValue(0);},[flash,opacity]);
+  useEffect(()=>{if(!flash){clearPulse();}},[flash,opacity]);
   const [error,setError]=useState("");
   const [tempoText,setTempoText]=useState("96");
   const [busy,setBusy]=useState(false);
@@ -26,7 +28,7 @@ export default function MetronomePanel({visible,focused,onClose,pulseOpacity}: {
   current.current=config;
   const active=useRef(false);
   const halt=()=>{
-    generation.current++;active.current=false;setRunning(false);setBusy(false);setBeat(-1);opacity.setValue(0);
+    generation.current++;active.current=false;setRunning(false);setBusy(false);setBeat(-1);clearPulse();
     void stopMetronome().catch(()=>{});
   };
   useEffect(()=>{
@@ -34,31 +36,52 @@ export default function MetronomePanel({visible,focused,onClose,pulseOpacity}: {
   },[focused]);
   useEffect(()=>{
     const sub=AppState.addEventListener("change",state=>{if(state!=="active")halt();});
-    return()=>{sub.remove();generation.current++;active.current=false;opacity.setValue(0);void stopMetronome().catch(()=>{});};
+    return()=>{sub.remove();generation.current++;active.current=false;clearPulse();void stopMetronome().catch(()=>{});};
   },[]);
   useEffect(()=>{
     if(!running)return;
     let cancelled=false, pending=false;
-    const timer=setInterval(()=>{
+    let lastPulse=-1, lastFrame=-1, lastGeneration=-1;
+    const poll=()=>{
       if(pending)return;
       pending=true;
+      const sampledGeneration=generation.current;
       void metronomeFrame().then(frame=>{
-        if(!cancelled&&active.current&&frame>=0){
+        if(!cancelled&&active.current&&sampledGeneration===generation.current&&frame>=0){
           const c=current.current;
           const position=pulseAtFrame(frame,c.bpm,c.beats);
           setBeat(position.beat);
-          // Soft, short border pulse only. At high tempos skip the visual pulse to avoid rapid flashing.
-          const elapsed=position.phase*60000/c.bpm;
-          opacity.setValue(flashRef.current&&c.bpm<=180 ? Math.max(0,1-elapsed/160)*(isAccented(c.accentMask,position.beat)?0.85:0.40):0);
+          const barFrames=Math.round(48000*60*c.beats/c.bpm);
+          const pulse=Math.floor(frame/barFrames)*c.beats+position.beat;
+          // Native playback positions may restart after a configuration change.
+          if(lastGeneration!==sampledGeneration || frame<lastFrame)lastPulse=-1;
+          lastGeneration=sampledGeneration;
+          lastFrame=frame;
+          if(pulse!==lastPulse){
+            lastPulse=pulse;
+            if(flashRef.current&&c.bpm<=180){
+              clearPulse();
+              opacity.setValue(isAccented(c.accentMask,position.beat)?0.85:0.45);
+              const animation=Animated.sequence([
+                Animated.delay(40),
+                Animated.timing(opacity,{toValue:0,duration:120,useNativeDriver:true}),
+              ]);
+              pulseAnimation.current=animation;
+              animation.start(()=>{if(pulseAnimation.current===animation)pulseAnimation.current=null;});
+            }
+          }
         }
       }).catch(()=>{}).finally(()=>{pending=false;});
-    },50);
-    return()=>{cancelled=true;clearInterval(timer);};
+    };
+    poll();
+    const timer=setInterval(poll,25);
+    return()=>{cancelled=true;clearInterval(timer);clearPulse();};
   },[running]);
   const apply=async(next:MetronomeConfig)=>{
     setConfig(next);current.current=next;setTempoText(String(next.bpm));
     if(!active.current)return;
     const id=++generation.current;
+    clearPulse();
     setBusy(true);
     try{await startMetronome(next);if(id===generation.current){setRunning(true);setBeat(0);}}
     
