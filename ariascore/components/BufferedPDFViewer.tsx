@@ -1,4 +1,5 @@
 import MetronomePanel from "./reader/MetronomePanel";
+import PitchKeyboardPanel from "./reader/PitchKeyboardPanel";
 import ScorePulseOverlay from "./reader/ScorePulseOverlay";
 import { Animated } from "react-native";
 import type { ViewInstance } from "react-native";
@@ -954,6 +955,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const thumbnailViewportRequestRef = useRef(0);
 
   const [metronomeOpen, setMetronomeOpen] = useState(false);
+  const [pitchOpen,setPitchOpen] = useState(false);
   const pulseOpacity = useRef(new Animated.Value(0)).current;
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -4409,7 +4411,8 @@ const handleDeleteBookmark = async (
             musicUtilitiesMenu={
               <ReaderMusicUtilitiesMenu
                 onSelectAction={action => {
-                  if (action === "metronome") setMetronomeOpen(true);
+                  if (action === "metronome") { setPitchOpen(false); setMetronomeOpen(true); }
+                  if (action === "pitch-keyboard") { setMetronomeOpen(false); setPitchOpen(true); }
                 }}
 
                 disabled={
@@ -5143,7 +5146,8 @@ const handleDeleteBookmark = async (
           onEraseStrokes={handleEraseStrokes}
         />
       )} */}
-      <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused} onOpen={() => setMetronomeOpen(true)} onClose={() => setMetronomeOpen(false)} />
+      <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused} onOpen={() => { setPitchOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
+      <PitchKeyboardPanel visible={pitchOpen} focused={isFocused} onClose={()=>setPitchOpen(false)} />
     </View>
   );
 };

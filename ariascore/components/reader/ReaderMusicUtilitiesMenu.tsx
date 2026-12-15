@@ -217,6 +217,7 @@ const ReaderMusicUtilitiesMenu = ({
             label="Pitch & Keyboard"
             description="Virtual piano and pitch reference"
             action="pitch-keyboard"
+            available={!!onSelectAction}
           />
 
           <UtilityItem

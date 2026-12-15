@@ -6,6 +6,9 @@ public class AriaScoreAudioModule: Module {
   private let lock = NSLock()
   private let engine = AVAudioEngine()
   private let player = AVAudioPlayerNode()
+  private let toneEngine = AVAudioEngine()
+  private let tonePlayer = AVAudioPlayerNode()
+  private var toneAttached = false
   private let rate: Double = 48000
   private var attached = false
 
@@ -31,9 +34,18 @@ public class AriaScoreAudioModule: Module {
             let time = self.player.playerTime(forNodeTime: nodeTime) else { return -1 }
       return Double(time.sampleTime)
     }
+    AsyncFunction("playTone") { (frequency: Double, duration: Double, volume: Double, piano: Bool) in
+      self.lock.lock(); defer { self.lock.unlock() }
+      try self.playToneLocked(frequency: frequency, duration: duration, volume: volume, piano: piano)
+    }
+    AsyncFunction("stopTone") {
+      self.lock.lock(); defer { self.lock.unlock() }
+      self.stopToneLocked()
+    }
     OnDestroy {
       self.lock.lock(); defer { self.lock.unlock() }
       self.stopLocked()
+      self.stopToneLocked()
     }
   }
   private func startPattern(bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double) throws {
@@ -81,6 +93,49 @@ public class AriaScoreAudioModule: Module {
         self.stopLocked()
         throw error
       }
+  }
+  private func playToneLocked(frequency: Double, duration: Double, volume: Double, piano: Bool) throws {
+    guard (16...5000).contains(frequency), (0.05...30).contains(duration), (0...1).contains(volume) else {
+      throw NSError(domain: "AriaScoreAudio", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid pitch settings."])
+    }
+    stopToneLocked()
+    let length = Int((rate * duration).rounded())
+    guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
+          let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(length)),
+          let samples = buffer.floatChannelData?[0] else {
+      throw NSError(domain: "AriaScoreAudio", code: 4, userInfo: [NSLocalizedDescriptionKey: "Unable to allocate pitch buffer."])
+    }
+    buffer.frameLength = AVAudioFrameCount(length)
+    for i in 0..<length {
+      let t = Double(i) / rate
+      let edge = min(1, min(t / 0.008, Double(length - 1 - i) / rate / 0.035))
+      let phase = 2 * Double.pi * frequency * t
+      let signal = piano ? (0.72 * sin(phase) + 0.20 * sin(2 * phase) + 0.08 * sin(3 * phase)) * exp(-3 * t) : sin(phase)
+      samples[i] = Float(signal * edge * 0.45)
+    }
+    let session = AVAudioSession.sharedInstance()
+    try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+    try session.setActive(true)
+    do {
+      if !toneAttached {
+        toneEngine.attach(tonePlayer)
+        toneEngine.connect(tonePlayer, to: toneEngine.mainMixerNode, format: format)
+        toneAttached = true
+      }
+      tonePlayer.volume = Float(volume)
+      toneEngine.prepare()
+      try toneEngine.start()
+      tonePlayer.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+      tonePlayer.play()
+    } catch {
+      stopToneLocked()
+      throw error
+    }
+  }
+  private func stopToneLocked() {
+    tonePlayer.stop()
+    if toneEngine.isRunning { toneEngine.stop() }
+    toneEngine.reset()
   }
   private func stopLocked() {
     if player.isPlaying { player.stop() }

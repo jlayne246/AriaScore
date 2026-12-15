@@ -6,6 +6,8 @@ interface AudioModule {
   stopMetronome(): Promise<void>;
   setMetronomeVolume(volume: number): Promise<void>;
   metronomeFrame(): Promise<number>;
+  playTone?(frequency: number, duration: number, volume: number, piano: boolean): Promise<void>;
+  stopTone?(): Promise<void>;
 }
 const native = requireOptionalNativeModule<AudioModule>("AriaScoreAudio");
 export const audioAvailable = native != null;
@@ -30,3 +32,12 @@ export function startMetronome(c: MetronomeConfig) {
 export function stopMetronome() { return serial(async () => { await native?.stopMetronome(); }); }
 export function setMetronomeVolume(volume: number) { return serial(async () => { await native?.setMetronomeVolume(volume); }); }
 export async function metronomeFrame() { return native ? native.metronomeFrame() : -1; }
+
+export const tonesAvailable = typeof native?.playTone === "function" && typeof native?.stopTone === "function";
+export function playTone(frequency:number,duration:number,volume:number,piano=false) {
+  return serial(async()=> {
+    if (!native?.playTone) throw new Error("Pitch and keyboard require a newer developer build.");
+    await native.playTone(frequency,duration,volume,piano);
+  });
+}
+export function stopTone() { return serial(async()=>{await native?.stopTone?.();}); }
