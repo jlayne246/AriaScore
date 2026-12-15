@@ -4,7 +4,7 @@ import {Ionicons} from "@expo/vector-icons";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import Slider from "@react-native-community/slider";
 import {useAppTheme} from "../../utils/theme/useAppTheme";
-import {tonesAvailable,playTone,stopTone,polyphonyAvailable,noteOn,noteOff,allNotesOff} from "../../native/AriaScoreAudio";
+import {tonesAvailable,playTone,stopTone,polyphonyAvailable,noteOn,noteOff,allNotesOff,strikeAvailable,strikeNote} from "../../native/AriaScoreAudio";
 import {noteFrequency,noteName,octaveKeys} from "../../src/services/audio/pitch";
 import TunerPanel from "./TunerPanel";
 import Svg,{Rect} from "react-native-svg";
@@ -69,12 +69,12 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
     return()=>{subscription.remove();generation.current++;if(timer.current)clearTimeout(timer.current);void allNotesOff().catch(()=>{});void stopTone().catch(()=>{});};
   },[]);
   const pressKey=(note:number)=>{
-    if(!polyphonyAvailable||!sustain||heldRef.current.has(note))return;
+    if(!polyphonyAvailable||(!sustain&&!strikeAvailable)||heldRef.current.has(note))return;
     heldRef.current.add(note);setHeld([...heldRef.current]);
-    void noteOn(note,noteFrequency(note,a4),volume).catch(e=>{heldRef.current.delete(note);setHeld([...heldRef.current]);setError(String(e));});
+    void (sustain?noteOn(note,noteFrequency(note,a4),volume):strikeNote(note,noteFrequency(note,a4),volume)).catch(e=>{heldRef.current.delete(note);setHeld([...heldRef.current]);setError(String(e));});
   };
   const releaseKey=(note:number)=>{
-    heldRef.current.delete(note);setHeld([...heldRef.current]);void noteOff(note).catch(()=>{});
+    heldRef.current.delete(note);setHeld([...heldRef.current]);if(sustain)void noteOff(note).catch(()=>{});
   };
   const sound=async(note:number,piano:boolean)=>{
     if(!tonesAvailable)return;
@@ -242,12 +242,12 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
         <View style={[styles.keyboard,{height:keyHeight,width:49*keyWidth}]}>
           <View style={{flexDirection:"row",flex:1}}>
             {octaves.flatMap(o=>o.white).map(n=><Pressable key={n} accessibilityRole="button" accessibilityLabel={noteName(n)} disabled={!tonesAvailable}
-              onPressIn={()=>pressKey(n)} onPressOut={()=>releaseKey(n)} onPress={()=>{if(!polyphonyAvailable||!sustain)void sound(n,true);}} style={[styles.white,{width:whiteWidth,backgroundColor:(held.includes(n)||playing===n)?"#A9C8FF":n===60?"#FFF3D9":"#FFFFFF"}]}>
+              onPressIn={()=>pressKey(n)} onPressOut={()=>releaseKey(n)} onPress={()=>{if(!polyphonyAvailable||(!sustain&&!strikeAvailable))void sound(n,true);}} style={[styles.white,{width:whiteWidth,backgroundColor:(held.includes(n)||playing===n)?"#A9C8FF":n===60?"#FFF3D9":"#FFFFFF"}]}>
               <Text style={{color:n===60?"#A65C00":"#333333",fontSize:keyWidth<36?9:12,fontWeight:"700"}}>{noteName(n)}</Text>
             </Pressable>)}
           </View>
           {octaves.flatMap((o,i)=>o.black.map(k=>({...k,after:k.after+7*i}))).map(k=><Pressable key={k.midi} accessibilityRole="button" accessibilityLabel={noteName(k.midi)} disabled={!tonesAvailable}
-            onPressIn={()=>pressKey(k.midi)} onPressOut={()=>releaseKey(k.midi)} onPress={()=>{if(!polyphonyAvailable||!sustain)void sound(k.midi,true);}} style={[styles.black,{left:(k.after+1)*whiteWidth-blackWidth/2,width:blackWidth,height:keyHeight*0.62,backgroundColor:(held.includes(k.midi)||playing===k.midi)?"#3978DB":"#20242B"}]}>
+            onPressIn={()=>pressKey(k.midi)} onPressOut={()=>releaseKey(k.midi)} onPress={()=>{if(!polyphonyAvailable||(!sustain&&!strikeAvailable))void sound(k.midi,true);}} style={[styles.black,{left:(k.after+1)*whiteWidth-blackWidth/2,width:blackWidth,height:keyHeight*0.62,backgroundColor:(held.includes(k.midi)||playing===k.midi)?"#3978DB":"#20242B"}]}>
               {keyWidth>=44&&<Text style={{color:"#FFFFFF",fontSize:keyWidth<60?9:11,fontWeight:"600",textAlign:"center"}}>{noteName(k.midi)}{"\n"}{flatName(k.midi)}</Text>}
             </Pressable>)}
         </View>

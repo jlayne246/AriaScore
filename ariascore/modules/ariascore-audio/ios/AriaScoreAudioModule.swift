@@ -57,6 +57,10 @@ public class AriaScoreAudioModule: Module {
       self.lock.lock(); defer { self.lock.unlock() }
       try self.noteOnLocked(note: note, frequency: frequency, volume: volume)
     }
+    AsyncFunction("strikeNote") { (note:Int,frequency:Double,volume:Double) in
+      self.lock.lock();defer{self.lock.unlock()}
+      try self.noteOnLocked(note:note,frequency:frequency,volume:volume,sustain:false)
+    }
     AsyncFunction("noteOff") { (note: Int) in
       self.lock.lock(); defer { self.lock.unlock() }
       self.noteOffLocked(note)
@@ -198,14 +202,14 @@ public class AriaScoreAudioModule: Module {
       throw error
     }
   }
-  private func noteOnLocked(note: Int, frequency: Double, volume: Double) throws {
+  private func noteOnLocked(note: Int, frequency: Double, volume: Double, sustain:Bool=true) throws {
     guard (0...127).contains(note), (16...5000).contains(frequency), (0...1).contains(volume) else {
       throw NSError(domain:"AriaScoreAudio",code:5,userInfo:[NSLocalizedDescriptionKey:"Invalid keyboard note."])
     }
     noteOffLocked(note)
     if voiceOrder.count >= 8, let first=voiceOrder.first { noteOffLocked(first) }
     let cycles=max(1,Int((frequency*0.12).rounded()))
-    let length=Int((rate*Double(cycles)/frequency).rounded())
+    let length=sustain ? Int((rate*Double(cycles)/frequency).rounded()) : Int(rate*0.8)
     guard let format=AVAudioFormat(standardFormatWithSampleRate:rate,channels:1),
           let buffer=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(length)),
           let samples=buffer.floatChannelData?[0] else {
@@ -213,8 +217,10 @@ public class AriaScoreAudioModule: Module {
     }
     buffer.frameLength=AVAudioFrameCount(length)
     for i in 0..<length {
-      let phase=2*Double.pi*Double(cycles)*Double(i)/Double(length)
-      samples[i]=Float((0.72*sin(phase)+0.20*sin(2*phase)+0.08*sin(3*phase))*0.09)
+      let t=Double(i)/rate
+      let phase=sustain ? 2*Double.pi*Double(cycles)*Double(i)/Double(length) : 2*Double.pi*frequency*t
+      let envelope=sustain ? 1.0 : min(1,min(t/0.008,Double(length-i)/rate/0.045))*exp(-4*t)
+      samples[i]=Float((0.72*sin(phase)+0.20*sin(2*phase)+0.08*sin(3*phase))*envelope*0.09)
     }
     let session=AVAudioSession.sharedInstance()
     try session.setCategory(.playback,mode:.default,options:[.mixWithOthers])
@@ -225,10 +231,15 @@ public class AriaScoreAudioModule: Module {
     do {
       if !keyboardEngine.isRunning { try keyboardEngine.start() }
       voice.volume=Float(volume)
-      voice.scheduleBuffer(buffer,at:nil,options:[.loops],completionHandler:nil)
+      voice.scheduleBuffer(buffer,at:nil,options:sustain ? [.loops] : [],completionHandler:nil)
       voice.play()
       voices[note]=voice
       voiceOrder.append(note)
+      if !sustain {DispatchQueue.global().asyncAfter(deadline:.now()+0.9){[weak self,weak voice] in
+        guard let self=self,let voice=voice else{return}
+        self.lock.lock();defer{self.lock.unlock()}
+        if self.voices[note] === voice {self.noteOffLocked(note)}
+      }}
     } catch {
       keyboardEngine.detach(voice)
       throw error

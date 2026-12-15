@@ -48,6 +48,7 @@ class AriaScoreAudioModule : Module() {
         }
         AsyncFunction("stopTone") { synchronized(guard) { stopToneLocked() } }
         AsyncFunction("noteOn") { note: Int, frequency: Double, volume: Double -> synchronized(guard) { noteOnLocked(note, frequency, volume) } }
+        AsyncFunction("strikeNote") { note: Int, frequency: Double, volume: Double -> synchronized(guard) { noteOnLocked(note,frequency,volume,false) } }
         AsyncFunction("noteOff") { note: Int -> synchronized(guard) { noteOffLocked(note) } }
         AsyncFunction("allNotesOff") { synchronized(guard) { allNotesOffLocked() } }
         AsyncFunction("startTuner") { synchronized(guard) { startTunerLocked() } }
@@ -131,17 +132,19 @@ class AriaScoreAudioModule : Module() {
         } catch (e: Exception) { player.release(); throw e }
     }
 
-    private fun noteOnLocked(note: Int, frequency: Double, volume: Double) {
+    private fun noteOnLocked(note: Int, frequency: Double, volume: Double, sustain:Boolean=true) {
         require(note in 0..127 && frequency in 16.0..5000.0 && volume in 0.0..1.0)
         noteOffLocked(note)
         if (voices.size >= 8) noteOffLocked(voices.keys.first())
         // An integer number of cycles keeps the sustain loop phase-continuous.
         val cycles = max(1, (frequency * 0.12).roundToInt())
-        val length = (rate * cycles / frequency).roundToInt()
+        val length = if(sustain) (rate * cycles / frequency).roundToInt() else (rate*0.8).roundToInt()
         val samples = ShortArray(length)
         for (i in samples.indices) {
-            val phase = 2 * PI * cycles * i / length
-            samples[i] = ((0.72*sin(phase)+0.20*sin(2*phase)+0.08*sin(3*phase))*0.09*Short.MAX_VALUE).roundToInt().toShort()
+            val t=i.toDouble()/rate
+            val phase = if(sustain) 2 * PI * cycles * i / length else 2*PI*frequency*t
+            val envelope=if(sustain) 1.0 else minOf(1.0,t/0.008,(length-i).toDouble()/rate/0.045)*exp(-4*t)
+            samples[i] = ((0.72*sin(phase)+0.20*sin(2*phase)+0.08*sin(3*phase))*envelope*0.09*Short.MAX_VALUE).roundToInt().toShort()
         }
         val voice = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -149,10 +152,11 @@ class AriaScoreAudioModule : Module() {
             .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(length*2).build()
         try {
             check(voice.write(samples,0,length)==length)
-            check(voice.setLoopPoints(0,length,-1)==AudioTrack.SUCCESS)
+            if(sustain)check(voice.setLoopPoints(0,length,-1)==AudioTrack.SUCCESS)
             voice.setVolume(volume.toFloat())
             voice.play()
             voices[note]=voice
+            if(!sustain) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({synchronized(guard){if(voices[note]===voice)noteOffLocked(note)}},900)
         } catch (e: Exception) { voice.release(); throw e }
     }
     private fun noteOffLocked(note: Int) {

@@ -10,6 +10,7 @@ interface AudioModule {
   stopTone?(): Promise<void>;
   noteOn?(note:number,frequency:number,volume:number): Promise<void>;
   noteOff?(note:number): Promise<void>;
+  strikeNote?(note:number,frequency:number,volume:number): Promise<void>;
   allNotesOff?(): Promise<void>;
   requestTunerPermission?(): Promise<boolean>;
   startTuner?(): Promise<void>;
@@ -79,3 +80,6 @@ export function mediaStatus(){return native?.mediaStatus?.()??Promise.resolve({p
 export function closeMedia(){return serial(async()=>{await native?.closeMedia?.();});}
 export function startRecording(uri:string){return serial(async()=>{if(!native?.startRecording)throw new Error("New native build required.");await native.startRecording(uri);});}
 export function stopRecording(){return serial(async()=>{await native?.stopRecording?.();});}
+
+export const strikeAvailable=typeof native?.strikeNote==="function";
+export function strikeNote(note:number,frequency:number,volume:number){return serial(async()=>{if(!native?.strikeNote)throw new Error("New native build required.");await native.strikeNote(note,frequency,volume);});}
