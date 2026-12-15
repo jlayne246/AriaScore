@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Platform, View, StyleSheet } from "react-native";
+import { Platform, Animated, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import ReaderPageSlider from "./ReaderPageSlider";
@@ -11,7 +11,7 @@ import { ThemeColors } from "../../utils/theme/types";
 const BAR_MIN_HEIGHT = 64;
 const BAR_BOTTOM_PADDING = 8;
 
-const ReaderBottomBar = ({bottomOffset=0,...sliderProps}: ReaderPageSliderProps & {bottomOffset?:number}) => {
+const ReaderBottomBar = ({bottomOffset=0,...sliderProps}: ReaderPageSliderProps & {bottomOffset?:number | Animated.Value}) => {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
   const scoreUsesSafeArea = Platform.OS === "ios";
@@ -27,12 +27,16 @@ const ReaderBottomBar = ({bottomOffset=0,...sliderProps}: ReaderPageSliderProps 
     [colors]
   );
 
+  const animatedBottom = typeof bottomOffset === "number"
+    ? Math.max(bottom, bottomOffset - 4)
+    : bottomOffset.interpolate({inputRange:[0, 4, 1000],outputRange:[bottom, 0, 996],extrapolate:"extend"});
+
   return (
-    <View
+    <Animated.View
       style={[
         styles.container,
         {
-          bottom: bottomOffset>0?bottomOffset:bottom,
+          bottom: animatedBottom,
           left: -left,
           right: -right,
           minHeight: BAR_MIN_HEIGHT + extension,
@@ -43,7 +47,7 @@ const ReaderBottomBar = ({bottomOffset=0,...sliderProps}: ReaderPageSliderProps 
       ]}
     >
       <ReaderPageSlider {...sliderProps} />
-    </View>
+    </Animated.View>
   );
 };
 

@@ -963,11 +963,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [keyboardMounted,setKeyboardMounted] = useState(false);
   const showKeyboardDock=keyboardOpen||keyboardMounted;
   const dockHeight = useRef(new Animated.Value(0)).current;
-  const [dockOffset,setDockOffset] = useState(0);
-  useEffect(()=>{
-    const listener=dockHeight.addListener(({value})=>setDockOffset(Math.round(value)));
-    return()=>{dockHeight.removeListener(listener);dockHeight.stopAnimation();};
-  },[dockHeight]);
+  useEffect(()=>()=>dockHeight.stopAnimation(),[dockHeight]);
   useEffect(()=>{
     if(keyboardOpen)setKeyboardMounted(true);
     if(keyboardOpen&&keyboardHeight<=0)return;
@@ -4978,7 +4974,7 @@ const handleDeleteBookmark = async (
           : chromeVisible
       ) && (
         <ReaderBottomBar
-          bottomOffset={dockOffset}
+          bottomOffset={dockHeight}
           key={`${uri}:${minimumPage}:${maximumPage}`}
 
           currentPage={currentPage}
