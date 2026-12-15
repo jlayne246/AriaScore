@@ -7,6 +7,7 @@ import {useAppTheme} from "../../utils/theme/useAppTheme";
 import {tonesAvailable,playTone,stopTone} from "../../native/AriaScoreAudio";
 import {noteFrequency,noteName,octaveKeys} from "../../src/services/audio/pitch";
 import TunerPanel from "./TunerPanel";
+import Svg,{Rect} from "react-native-svg";
 
 export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockHeight}:{visible:boolean;focused:boolean;onClose:()=>void;mode:"pitch"|"keyboard";onDockHeight:(height:number)=>void}) {
   const {colors}=useAppTheme();
@@ -14,6 +15,8 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   const insets=useSafeAreaInsets();
   const [pitchTab,setPitchTab]=useState<"reference"|"tuner">("reference");
   const [keyWidth,setKeyWidth]=useState(52);
+  const [keyHeightPreference,setKeyHeightPreference]=useState(130);
+  const resizeStart=useRef({y:0,height:130});
   const [locked,setLocked]=useState(false);
   const [viewportWidth,setViewportWidth]=useState(0);
   const [overviewWidth,setOverviewWidth]=useState(0);
@@ -61,7 +64,9 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   </Pressable>;
   if(!visible)return null;
   const docked=mode==="keyboard";
-  const keyHeight=Math.max(72,Math.min(keyWidth*2.8,height*0.24,200));
+  const maxKeyHeight=Math.max(72,Math.min(300,height*0.45));
+  const clampHeight=(value:number)=>Math.max(72,Math.min(maxKeyHeight,value));
+  const keyHeight=clampHeight(keyHeightPreference);
   const octaves=Array.from({length:7},(_,i)=>octaveKeys(i));
   const whiteWidth=keyWidth;
   const blackWidth=whiteWidth*0.58;
@@ -87,18 +92,19 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   const rangeWidth=totalWidth?Math.min(overviewWidth,viewportWidth/totalWidth*overviewWidth):0;
   const iconButton=(name:keyof typeof Ionicons.glyphMap,label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={action} style={[styles.navButton,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border,opacity:disabled?0.4:1}]}><Ionicons name={name} size={19} color={colors.accent}/></Pressable>;
   return <View onLayout={docked?e=>onDockHeight(e.nativeEvent.layout.height):undefined} style={[styles.panel,docked?styles.dock:{position:"absolute",right:12,top:80,width:Math.min(380,width-24),borderRadius:14},{backgroundColor:colors.elevated,borderColor:colors.border},docked&&{paddingBottom:Math.max(8,insets.bottom)}]}>
+    {docked&&<View style={styles.resizeHandle} accessibilityRole="adjustable" accessibilityLabel="Keyboard panel height" accessibilityValue={{min:72,max:Math.round(maxKeyHeight),now:Math.round(keyHeight)}} accessibilityActions={[{name:"increment"},{name:"decrement"}]} onAccessibilityAction={e=>setKeyHeightPreference(clampHeight(keyHeight+(e.nativeEvent.actionName==="increment"?20:-20)))} onStartShouldSetResponder={()=>true} onMoveShouldSetResponder={()=>true} onResponderGrant={e=>{resizeStart.current={y:e.nativeEvent.pageY,height:keyHeight};}} onResponderMove={e=>setKeyHeightPreference(clampHeight(resizeStart.current.height+resizeStart.current.y-e.nativeEvent.pageY))} onResponderTerminationRequest={()=>false}><View pointerEvents="none" style={{width:44,height:5,borderRadius:3,backgroundColor:colors.secondaryText}}/></View>}
     <View style={styles.row}><Text style={{flex:1,color:colors.text,fontSize:18,fontWeight:"700"}}>{docked?"Keyboard":"Pitch & Tuner"}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="Close pitch and keyboard" onPress={()=>{stop();onClose();}} style={styles.close}>
         <Ionicons name="close" size={24} color={colors.accent}/>
       </Pressable>
     </View>
     {!docked&&<View style={styles.row}>{button("Pitch reference",()=>setPitchTab("reference"),pitchTab==="reference")}{button("Tuner",()=>setPitchTab("tuner"),pitchTab==="tuner")}</View>}
-    <View style={[styles.row,{justifyContent:docked?"center":"space-between"}]}>
+    {!docked&&<View style={[styles.row,{justifyContent:"space-between"}]}>
       {button("−",()=>{stop();setA4(v=>Math.max(415,v-1));})}
       <Text style={{color:colors.text,fontWeight:"600"}}>A4 = {a4} Hz</Text>
       {button("+",()=>{stop();setA4(v=>Math.min(466,v+1));})}
       {button("440",()=>{stop();setA4(440);})}
-    </View>
+    </View>}
     {mode==="pitch"?(pitchTab==="tuner"?<TunerPanel active={visible&&focused} a4={a4}/>:<>
       <Text style={{fontSize:38,color:colors.text,fontWeight:"700",textAlign:"center"}}>{noteName(midi)}</Text>
       <Text style={{color:colors.secondaryText,textAlign:"center"}}>{noteFrequency(midi,a4).toFixed(2)} Hz · Equal temperament</Text>
@@ -114,7 +120,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
       </View>
       <Text style={{color:colors.secondaryText,fontSize:11,textAlign:"center"}}>Pure tone · 10 seconds</Text>
     </>):<>
-      <View style={[styles.row,{flexWrap:"nowrap"}]}>
+      <View style={styles.navigatorRow}>
         {iconButton(locked?"lock-closed":"lock-open",locked?"Unlock keyboard navigation":"Lock keyboard navigation",()=>setLocked(v=>!v))}
         <View onLayout={e=>setOverviewWidth(e.nativeEvent.layout.width)} style={[styles.overview,{borderColor:colors.border}]}
           accessibilityRole="adjustable" accessibilityLabel="Keyboard visible range"
@@ -129,25 +135,26 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
           }}
           onResponderMove={e=>navigate(drag.current.start+(e.nativeEvent.pageX-drag.current.pageX)*totalWidth/overviewWidth)}
           onResponderTerminationRequest={()=>true}>
-          <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
-            <View style={{flexDirection:"row",flex:1}}>
-              {octaves.flatMap(o=>o.white).map(n=><View key={n} style={{flex:1,backgroundColor:n===60?"#F0B65C":"#ECECEC",borderRightWidth:StyleSheet.hairlineWidth,borderColor:"#747474"}}/>)}
-            </View>
-            {overviewWidth>0&&octaves.flatMap((o,i)=>o.black.map(k=>({...k,after:k.after+7*i}))).map(k=><View key={k.midi} style={{position:"absolute",top:0,left:(k.after+1)*miniWidth-miniWidth*0.29,width:miniWidth*0.58,height:"58%",backgroundColor:"#20242B"}}/>)}
-            <View style={{position:"absolute",top:0,bottom:0,left:0,width:rangeLeft,backgroundColor:"#00000070"}}/>
-            <View style={{position:"absolute",top:0,bottom:0,left:rangeLeft+rangeWidth,right:0,backgroundColor:"#00000070"}}/>
-            <View style={{position:"absolute",top:0,bottom:0,left:rangeLeft,width:rangeWidth,borderWidth:2,borderColor:colors.accent,borderRadius:3}}/>
+          <View pointerEvents="none" style={{width:"100%",height:36}}>
+            {overviewWidth>0&&<Svg width={overviewWidth} height={36} viewBox={`0 0 ${overviewWidth} 36`}>
+              {octaves.flatMap(o=>o.white).map((n,i)=><Rect key={n} x={i*miniWidth} y={0} width={miniWidth} height={36} fill={n===60?"#F0B65C":"#ECECEC"} stroke="#747474" strokeWidth={0.5}/>)}
+              {octaves.flatMap((o,i)=>o.black.map(k=>({...k,after:k.after+7*i}))).map(k=><Rect key={k.midi} x={(k.after+1)*miniWidth-miniWidth*0.29} y={0} width={miniWidth*0.58} height={21} fill="#20242B"/>)}
+              <Rect x={0} y={0} width={rangeLeft} height={36} fill="#000" opacity={0.48}/>
+              <Rect x={rangeLeft+rangeWidth} y={0} width={Math.max(0,overviewWidth-rangeLeft-rangeWidth)} height={36} fill="#000" opacity={0.48}/>
+              <Rect x={rangeLeft+1} y={1} width={Math.max(0,rangeWidth-2)} height={34} fill="none" stroke={colors.accent} strokeWidth={2} rx={2}/>
+            </Svg>}
           </View>
         </View>
-        {iconButton("remove","Show more keys",()=>changeSize(-8),locked||keyWidth<=24)}
-        {iconButton("add","Enlarge keys",()=>changeSize(8),locked||keyWidth>=96)}
+        {iconButton("remove","Show more keys",()=>changeSize(-4),locked||keyWidth<=24)}
+        {iconButton("add","Enlarge keys",()=>changeSize(4),locked||keyWidth>=96)}
       </View>
       <ScrollView horizontal ref={scrollRef} showsHorizontalScrollIndicator={false} nestedScrollEnabled scrollEnabled={!locked}
         style={{height:keyHeight,flexGrow:0,flexShrink:0}}
-        onLayout={e=>setViewportWidth(e.nativeEvent.layout.width)}
+        onLayout={e=>{const w=e.nativeEvent.layout.width;setViewportWidth(w);if(!initialized.current&&w>0){const next=Math.max(0,Math.min(49*keyWidth-w,28*keyWidth-w/2));initialized.current=true;scrollX.current=next;setOffset(next);scrollRef.current?.scrollTo({x:next,animated:false});}}}
         onScroll={e=>{scrollX.current=e.nativeEvent.contentOffset.x;setOffset(scrollX.current);}} scrollEventThrottle={16}
         onContentSizeChange={()=>{
-          const x=pendingOffset.current??(initialized.current?scrollX.current:28*keyWidth);
+          if(viewportWidth<=0)return;
+          const x=pendingOffset.current??(initialized.current?scrollX.current:28*keyWidth-viewportWidth/2);
           initialized.current=true;pendingOffset.current=null;navigate(x);
         }}>
         <View style={[styles.keyboard,{height:keyHeight,width:49*keyWidth}]}>
@@ -175,12 +182,14 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
 }
 const styles=StyleSheet.create({
   panel:{borderWidth:1,padding:12,gap:8,zIndex:2100,elevation:24},
-  dock:{flexShrink:0,borderTopLeftRadius:14,borderTopRightRadius:14,paddingHorizontal:12,paddingTop:6},
+  dock:{flexShrink:0,borderTopLeftRadius:14,borderTopRightRadius:14,paddingHorizontal:12,paddingTop:4,gap:5},
   row:{flexDirection:"row",alignItems:"center",gap:6,flexWrap:"wrap"},
   button:{minHeight:42,borderWidth:1,borderRadius:8,paddingHorizontal:10,alignItems:"center",justifyContent:"center"},
   close:{width:44,height:44,alignItems:"center",justifyContent:"center"},
   navButton:{width:38,height:38,borderWidth:1,borderRadius:8,alignItems:"center",justifyContent:"center"},
-  overview:{flex:1,height:38,borderWidth:1,borderRadius:4,overflow:"hidden"},
+  resizeHandle:{height:22,alignItems:"center",justifyContent:"center",marginTop:-4},
+  navigatorRow:{flexDirection:"row",alignItems:"center",gap:6,height:40,flexShrink:0},
+  overview:{flexBasis:0,flexGrow:1,flexShrink:1,minWidth:40,height:38,alignSelf:"center",borderWidth:1,borderRadius:4,overflow:"hidden",backgroundColor:"#ECECEC"},
   keyboard:{height:140,position:"relative",borderRadius:6,overflow:"hidden",borderWidth:1,borderColor:"#6B7280"},
   white:{borderRightWidth:1,borderColor:"#9CA3AF",justifyContent:"flex-end",alignItems:"center",paddingBottom:9},
   black:{position:"absolute",top:0,height:88,justifyContent:"flex-end",paddingBottom:5,alignItems:"center",borderBottomLeftRadius:5,borderBottomRightRadius:5,zIndex:2,elevation:3},
