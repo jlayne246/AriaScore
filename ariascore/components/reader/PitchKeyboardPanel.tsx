@@ -4,7 +4,7 @@ import {Ionicons} from "@expo/vector-icons";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import Slider from "@react-native-community/slider";
 import {useAppTheme} from "../../utils/theme/useAppTheme";
-import {tonesAvailable,playTone,stopTone,polyphonyAvailable,noteOn,noteOff,allNotesOff,strikeAvailable,strikeNote,subscribeAudioInterruption} from "../../native/AriaScoreAudio";
+import {tonesAvailable,playTone,stopTone,polyphonyAvailable,noteOn,noteOff,allNotesOff,strikeAvailable,strikeNote,subscribeAudioInterruption,noteReleaseAvailable,releaseNote} from "../../native/AriaScoreAudio";
 import {noteFrequency,noteName,octaveKeys,keyboardNoteAt,keyboardNoteChanges} from "../../src/services/audio/pitch";
 import TunerPanel from "./TunerPanel";
 import Svg,{Rect} from "react-native-svg";
@@ -79,6 +79,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
     if(!changes.off.length&&!changes.on.length)return;
     heldRef.current=next;setHeld([...next]);
     if(sustain&&polyphonyAvailable){for(const note of changes.off){
+      if(noteReleaseAvailable){void releaseNote(note,volume).catch(()=>{});continue;}
       const pending=sustainReleases.current.get(note);if(pending)clearTimeout(pending);
       sustainReleases.current.set(note,setTimeout(()=>{
         sustainReleases.current.delete(note);

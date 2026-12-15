@@ -77,6 +77,7 @@ class AriaScoreAudioModule : Module() {
         AsyncFunction("noteOn") { note: Int, frequency: Double, volume: Double -> synchronized(guard) { noteOnLocked(note, frequency, volume) } }
         AsyncFunction("strikeNote") { note: Int, frequency: Double, volume: Double -> synchronized(guard) { noteOnLocked(note,frequency,volume,false) } }
         AsyncFunction("noteOff") { note: Int -> synchronized(guard) { noteOffLocked(note) } }
+        AsyncFunction("releaseNote") { note:Int, volume:Double -> synchronized(guard) { releaseNoteLocked(note,volume) } }
         AsyncFunction("allNotesOff") { synchronized(guard) { allNotesOffLocked() } }
         AsyncFunction("startTuner") { synchronized(guard) { startTunerLocked() } }
         AsyncFunction("stopTuner") { synchronized(guard) { stopTunerLocked() } }
@@ -212,6 +213,28 @@ class AriaScoreAudioModule : Module() {
             voices[note]=voice
             if(!sustain) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({synchronized(guard){if(voices[note]===voice)noteOffLocked(note)}},900)
         } catch (e: Exception) { voice.release(); throw e }
+    }
+    // Fade on the native clock; identity checks prevent an old release
+    // from changing the volume of a retriggered or stolen voice.
+    private fun releaseNoteLocked(note:Int,volume:Double) {
+        val voice=voices[note] ?: return
+        val initial=volume.coerceIn(0.0,1.0)
+        val handler=android.os.Handler(android.os.Looper.getMainLooper())
+        val start=android.os.SystemClock.uptimeMillis()
+        val duration=2200.0
+        val fade=object:Runnable {
+            override fun run() {
+                synchronized(guard) {
+                    if(voices[note]!==voice)return
+                    val t=((android.os.SystemClock.uptimeMillis()-start)/duration).coerceIn(0.0,1.0)
+                    if(t>=1.0){noteOffLocked(note);return}
+                    val gain=exp(-4.5*t)*(1.0-t)
+                    voice.setVolume((initial*gain).toFloat())
+                    handler.postDelayed(this,20)
+                }
+            }
+        }
+        handler.post(fade)
     }
     private fun noteOffLocked(note: Int) {
         val voice=voices.remove(note) ?: return

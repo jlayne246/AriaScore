@@ -11,6 +11,7 @@ interface AudioModule {
   stopTone?(): Promise<void>;
   noteOn?(note:number,frequency:number,volume:number): Promise<void>;
   noteOff?(note:number): Promise<void>;
+  releaseNote?(note:number,volume:number): Promise<void>;
   strikeNote?(note:number,frequency:number,volume:number): Promise<void>;
   allNotesOff?(): Promise<void>;
   requestTunerPermission?(): Promise<boolean>;
@@ -125,3 +126,6 @@ export function subscribeAudioInterruption(callback:()=>void){
 export const tunerSensitivityAvailable=typeof native?.setTunerSensitivity==="function"&&typeof native?.tunerLevel==="function";
 export function setTunerSensitivity(level:number){return serial(async()=>{await native?.setTunerSensitivity?.(level);});}
 export function tunerLevel(){return native?.tunerLevel?.()??Promise.resolve(-100);}
+
+export const noteReleaseAvailable=typeof native?.releaseNote==="function";
+export function releaseNote(note:number,volume:number){return serial(async()=>{await native?.releaseNote?.(note,volume);});}

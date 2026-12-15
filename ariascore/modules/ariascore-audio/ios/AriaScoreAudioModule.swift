@@ -72,6 +72,10 @@ public class AriaScoreAudioModule: Module {
       self.lock.lock(); defer { self.lock.unlock() }
       self.noteOffLocked(note)
     }
+    AsyncFunction("releaseNote") { (note:Int,volume:Double) in
+      self.lock.lock();defer{self.lock.unlock()}
+      self.releaseNoteLocked(note,volume)
+    }
     AsyncFunction("allNotesOff") {
       self.lock.lock(); defer { self.lock.unlock() }
       self.allNotesOffLocked()
@@ -268,6 +272,23 @@ public class AriaScoreAudioModule: Module {
     } catch {
       keyboardEngine.detach(voice)
       throw error
+    }
+  }
+  private func releaseNoteLocked(_ note:Int,_ volume:Double) {
+    guard let voice=voices[note] else{return}
+    let initial=max(0,min(1,volume))
+    let start=ProcessInfo.processInfo.systemUptime
+    scheduleNoteFade(note,voice,initial,start)
+  }
+  private func scheduleNoteFade(_ note:Int,_ voice:AVAudioPlayerNode,_ initial:Double,_ start:Double) {
+    DispatchQueue.global().asyncAfter(deadline:.now()+0.02){[weak self,weak voice] in
+      guard let self=self,let voice=voice else{return}
+      self.lock.lock();defer{self.lock.unlock()}
+      guard self.voices[note] === voice else{return}
+      let t=max(0,min(1,(ProcessInfo.processInfo.systemUptime-start)/2.2))
+      if t>=1 {self.noteOffLocked(note);return}
+      voice.volume=Float(initial*exp(-4.5*t)*(1-t))
+      self.scheduleNoteFade(note,voice,initial,start)
     }
   }
   private func noteOffLocked(_ note:Int) {
