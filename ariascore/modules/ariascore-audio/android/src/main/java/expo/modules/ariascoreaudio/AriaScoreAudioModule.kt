@@ -44,9 +44,20 @@ class AriaScoreAudioModule : Module() {
     @Volatile private var detectedFrequency = 0.0
     @Volatile private var tunerLevelDb = -100.0
     @Volatile private var tunerSensitivity = 1
+    private val calibrationDefaults=mapOf("voiceGain" to 0.1,"bassBoost" to 1.6,"bassHarmonics" to 0.65,"bassCorner" to 180.0,"attack" to 0.008,"strikeDuration" to 0.8,"strikeDecay" to 4.0,"releaseDuration" to 2.2,"releaseDecay" to 4.5,"polyphony" to 8.0,"gateLow" to 0.000005,"gateNormal" to 1.6e-7,"gateHigh" to 2.5e-8,"yinLow" to 0.15,"yinNormal" to 0.22,"yinHigh" to 0.28,"minHz" to 16.0,"maxHz" to 8000.0,"candidateMargin" to 0.035,"confidenceMultiplier" to 1.5)
+    private val calibrationBounds=mapOf("voiceGain" to (0.03 to 0.12),"bassBoost" to (1.0 to 2.0),"bassHarmonics" to (0.0 to 0.85),"bassCorner" to (80.0 to 300.0),"attack" to (0.003 to 0.05),"strikeDuration" to (0.2 to 3.0),"strikeDecay" to (0.5 to 12.0),"releaseDuration" to (0.1 to 8.0),"releaseDecay" to (0.5 to 12.0),"polyphony" to (1.0 to 8.0),"gateLow" to (1e-9 to 0.001),"gateNormal" to (1e-9 to 0.001),"gateHigh" to (1e-9 to 0.001),"yinLow" to (0.05 to 0.4),"yinNormal" to (0.05 to 0.4),"yinHigh" to (0.05 to 0.4),"minHz" to (16.0 to 100.0),"maxHz" to (1000.0 to 8000.0),"candidateMargin" to (0.0 to 0.2),"confidenceMultiplier" to (1.0 to 2.0))
+    @Volatile private var calibration=calibrationDefaults
+    private fun calibrate(values:Map<String,Double>) {
+        calibration=calibrationDefaults.mapValues { (key,default) ->
+            val range=calibrationBounds.getValue(key)
+            val value=values[key] ?: default
+            if(value.isFinite())value.coerceIn(range.first,range.second) else default
+        }
+    }
 
     override fun definition() = ModuleDefinition {
         Name("AriaScoreAudio")
+        AsyncFunction("configureAudio") { values:Map<String,Double> -> synchronized(guard){calibrate(values)} }
         AsyncFunction("audioEpoch") { synchronized(guard){epoch} }
         OnCreate {
             val context=appContext.reactContext
@@ -189,17 +200,22 @@ class AriaScoreAudioModule : Module() {
     private fun noteOnLocked(note: Int, frequency: Double, volume: Double, sustain:Boolean=true) {
         require(note in 0..127 && frequency in 16.0..5000.0 && volume in 0.0..1.0)
         noteOffLocked(note)
-        if (voices.size >= 8) noteOffLocked(voices.keys.first())
+        val c=calibration
+        while (voices.size >= c.getValue("polyphony").toInt()) noteOffLocked(voices.keys.first())
+        val bass=(1-frequency/c.getValue("bassCorner")).coerceIn(0.0,1.0)
+        val boost=1+(c.getValue("bassBoost")-1)*bass
+        val harmonics=c.getValue("bassHarmonics")*bass
+        val gain=min(0.12,c.getValue("voiceGain")*boost)
         requestFocusLocked()
         // An integer number of cycles keeps the sustain loop phase-continuous.
         val cycles = max(1, (frequency * 0.12).roundToInt())
-        val length = if(sustain) (rate * cycles / frequency).roundToInt() else (rate*0.8).roundToInt()
+        val length = if(sustain) (rate * cycles / frequency).roundToInt() else (rate*c.getValue("strikeDuration")).roundToInt()
         val samples = ShortArray(length)
         for (i in samples.indices) {
             val t=i.toDouble()/rate
             val phase = if(sustain) 2 * PI * cycles * i / length else 2*PI*frequency*t
-            val envelope=if(sustain) 1.0 else minOf(1.0,t/0.008,(length-i).toDouble()/rate/0.045)*exp(-4*t)
-            samples[i] = ((0.72*sin(phase)+0.20*sin(2*phase)+0.08*sin(3*phase))*envelope*0.09*Short.MAX_VALUE).roundToInt().toShort()
+            val envelope=if(sustain) 1.0 else minOf(1.0,t/c.getValue("attack"),(length-i).toDouble()/rate/0.045)*exp(-c.getValue("strikeDecay")*t)
+            samples[i] = (((1-harmonics)*(0.72*sin(phase)+0.20*sin(2*phase)+0.08*sin(3*phase))+harmonics*(0.25*sin(phase)+0.30*sin(2*phase)+0.25*sin(3*phase)+0.20*sin(4*phase)))*envelope*gain*Short.MAX_VALUE).roundToInt().toShort()
         }
         val voice = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -211,7 +227,7 @@ class AriaScoreAudioModule : Module() {
             voice.setVolume(volume.toFloat())
             voice.play()
             voices[note]=voice
-            if(!sustain) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({synchronized(guard){if(voices[note]===voice)noteOffLocked(note)}},900)
+            if(!sustain) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({synchronized(guard){if(voices[note]===voice)noteOffLocked(note)}},(c.getValue("strikeDuration")*1000+100).toLong())
         } catch (e: Exception) { voice.release(); throw e }
     }
     // Fade on the native clock; identity checks prevent an old release
@@ -221,14 +237,16 @@ class AriaScoreAudioModule : Module() {
         val initial=volume.coerceIn(0.0,1.0)
         val handler=android.os.Handler(android.os.Looper.getMainLooper())
         val start=android.os.SystemClock.uptimeMillis()
-        val duration=2200.0
+        val c=calibration
+        val duration=c.getValue("releaseDuration")*1000
+        val decay=c.getValue("releaseDecay")
         val fade=object:Runnable {
             override fun run() {
                 synchronized(guard) {
                     if(voices[note]!==voice)return
                     val t=((android.os.SystemClock.uptimeMillis()-start)/duration).coerceIn(0.0,1.0)
                     if(t>=1.0){noteOffLocked(note);return}
-                    val gain=exp(-4.5*t)*(1.0-t)
+                    val gain=exp(-decay*t)*(1.0-t)
                     voice.setVolume((initial*gain).toFloat())
                     handler.postDelayed(this,20)
                 }
@@ -294,26 +312,27 @@ class AriaScoreAudioModule : Module() {
         val energy=x.sumOf{(it-mean)*(it-mean)}/x.size
         tunerLevelDb=10*log10(max(energy,1e-10))
         val sensitivity=tunerSensitivity
-        val gate=when(sensitivity){0->0.000005;1->0.00000016;else->0.000000025}
-        val threshold=when(sensitivity){0->0.15;1->0.22;else->0.28}
+        val c=calibration
+        val gate=c.getValue(when(sensitivity){0->"gateLow";1->"gateNormal";else->"gateHigh"})
+        val threshold=c.getValue(when(sensitivity){0->"yinLow";1->"yinNormal";else->"yinHigh"})
         if(energy<gate)return 0.0
         // Full-rate short window for upper notes, decimated long window for bass.
         // Try the short estimator only when several periods fit inside its window.
         val fast=x.takeLast(min(2048,x.size)).toDoubleArray()
-        val upper=yin(fast,sampleRate,180.0,8000.0,threshold)
+        val upper=yin(fast,sampleRate,180.0,c.getValue("maxHz"),threshold)
         // A full-window bass candidate prevents a strong harmonic from winning
         // simply because the fundamental is too slow for the short estimator.
         val low=DoubleArray(x.size/8){i->var sum=0.0;for(j in 0..7)sum+=x[i*8+j];sum/8}
-        val lower=yin(low,sampleRate/8,16.0,600.0,threshold)
+        val lower=yin(low,sampleRate/8,c.getValue("minHz"),600.0,threshold)
         // Compare candidates against the same undecimated samples. A longer
         // period is not evidence of a lower fundamental unless it fits better.
         val highError=periodError(x,sampleRate,upper)
         val lowError=periodError(x,sampleRate,lower)
-        val limit=threshold*1.5
+        val limit=threshold*c.getValue("confidenceMultiplier")
         if(highError>limit && lowError>limit)return 0.0
         if(highError>limit)return lower
         if(lowError>limit)return upper
-        return if(lowError+0.035<highError)lower else upper
+        return if(lowError+c.getValue("candidateMargin")<highError)lower else upper
     }
     private fun periodError(x:DoubleArray,rate:Double,hz:Double):Double {
         if(hz<=0 || !hz.isFinite())return Double.POSITIVE_INFINITY

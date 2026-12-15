@@ -20,6 +20,16 @@ public class AriaScoreAudioModule: Module {
   private var tunerReading:Double=0
   private var tunerLevelDb:Double = -100
   private var tunerSensitivity=1
+  private let calibrationDefaults:[String:Double]=["voiceGain":0.1,"bassBoost":1.6,"bassHarmonics":0.65,"bassCorner":180,"attack":0.008,"strikeDuration":0.8,"strikeDecay":4,"releaseDuration":2.2,"releaseDecay":4.5,"polyphony":8,"gateLow":0.000005,"gateNormal":1.6e-7,"gateHigh":2.5e-8,"yinLow":0.15,"yinNormal":0.22,"yinHigh":0.28,"minHz":16,"maxHz":8000,"candidateMargin":0.035,"confidenceMultiplier":1.5]
+  private let calibrationBounds:[String:(Double,Double)]=["voiceGain":(0.03,0.12),"bassBoost":(1,2),"bassHarmonics":(0,0.85),"bassCorner":(80,300),"attack":(0.003,0.05),"strikeDuration":(0.2,3),"strikeDecay":(0.5,12),"releaseDuration":(0.1,8),"releaseDecay":(0.5,12),"polyphony":(1,8),"gateLow":(1e-9,0.001),"gateNormal":(1e-9,0.001),"gateHigh":(1e-9,0.001),"yinLow":(0.05,0.4),"yinNormal":(0.05,0.4),"yinHigh":(0.05,0.4),"minHz":(16,100),"maxHz":(1000,8000),"candidateMargin":(0,0.2),"confidenceMultiplier":(1,2)]
+  private var calibration:[String:Double]=["voiceGain":0.1,"bassBoost":1.6,"bassHarmonics":0.65,"bassCorner":180,"attack":0.008,"strikeDuration":0.8,"strikeDecay":4,"releaseDuration":2.2,"releaseDecay":4.5,"polyphony":8,"gateLow":0.000005,"gateNormal":1.6e-7,"gateHigh":2.5e-8,"yinLow":0.15,"yinNormal":0.22,"yinHigh":0.28,"minHz":16,"maxHz":8000,"candidateMargin":0.035,"confidenceMultiplier":1.5]
+  private func calibrate(_ values:[String:Double]){
+    tunerLock.lock();defer{tunerLock.unlock()}
+    calibration=calibrationDefaults.mapValues{$0}
+    for (key,range) in calibrationBounds {
+      if let value=values[key],value.isFinite{calibration[key]=max(range.0,min(range.1,value))}
+    }
+  }
   private var tunerActive=false
   private var tunerSamples:[Double]=[]
   private var tunerTapInstalled=false
@@ -30,6 +40,7 @@ public class AriaScoreAudioModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("AriaScoreAudio")
+    AsyncFunction("configureAudio") { (values:[String:Double]) in self.lock.lock();defer{self.lock.unlock()};self.calibrate(values) }
     AsyncFunction("audioEpoch") { () -> Int in self.lock.lock();defer{self.lock.unlock()};return self.epoch }
     OnCreate {self.installObservers()}
     AsyncFunction("startMetronome") { (bpm: Int, beats: Int, subdivision: Int, accent: Bool, volume: Double) in
@@ -236,9 +247,14 @@ public class AriaScoreAudioModule: Module {
       throw NSError(domain:"AriaScoreAudio",code:5,userInfo:[NSLocalizedDescriptionKey:"Invalid keyboard note."])
     }
     noteOffLocked(note)
-    if voiceOrder.count >= 8, let first=voiceOrder.first { noteOffLocked(first) }
+    let c=calibration
+    while voiceOrder.count >= Int(c["polyphony"]!), let first=voiceOrder.first { noteOffLocked(first) }
+    let bass=max(0,min(1,1-frequency/c["bassCorner"]!))
+    let boost=1+(c["bassBoost"]!-1)*bass
+    let harmonics=c["bassHarmonics"]!*bass
+    let gain=min(0.12,c["voiceGain"]!*boost)
     let cycles=max(1,Int((frequency*0.12).rounded()))
-    let length=sustain ? Int((rate*Double(cycles)/frequency).rounded()) : Int(rate*0.8)
+    let length=sustain ? Int((rate*Double(cycles)/frequency).rounded()) : Int(rate*c["strikeDuration"]!)
     guard let format=AVAudioFormat(standardFormatWithSampleRate:rate,channels:1),
           let buffer=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(length)),
           let samples=buffer.floatChannelData?[0] else {
@@ -248,8 +264,10 @@ public class AriaScoreAudioModule: Module {
     for i in 0..<length {
       let t=Double(i)/rate
       let phase=sustain ? 2*Double.pi*Double(cycles)*Double(i)/Double(length) : 2*Double.pi*frequency*t
-      let envelope=sustain ? 1.0 : min(1,min(t/0.008,Double(length-i)/rate/0.045))*exp(-4*t)
-      samples[i]=Float((0.72*sin(phase)+0.20*sin(2*phase)+0.08*sin(3*phase))*envelope*0.09)
+      let envelope=sustain ? 1.0 : min(1,min(t/c["attack"]!,Double(length-i)/rate/0.045))*exp(-c["strikeDecay"]!*t)
+      let normal=0.72*sin(phase)+0.20*sin(2*phase)+0.08*sin(3*phase)
+      let rich=0.25*sin(phase)+0.30*sin(2*phase)+0.25*sin(3*phase)+0.20*sin(4*phase)
+      samples[i]=Float(((1-harmonics)*normal+harmonics*rich)*envelope*gain)
     }
     let session=AVAudioSession.sharedInstance()
     try session.setCategory(.playback,mode:.default,options:[.mixWithOthers])
@@ -264,7 +282,7 @@ public class AriaScoreAudioModule: Module {
       voice.play()
       voices[note]=voice
       voiceOrder.append(note)
-      if !sustain {DispatchQueue.global().asyncAfter(deadline:.now()+0.9){[weak self,weak voice] in
+      if !sustain {DispatchQueue.global().asyncAfter(deadline:.now()+c["strikeDuration"]!+0.1){[weak self,weak voice] in
         guard let self=self,let voice=voice else{return}
         self.lock.lock();defer{self.lock.unlock()}
         if self.voices[note] === voice {self.noteOffLocked(note)}
@@ -278,17 +296,17 @@ public class AriaScoreAudioModule: Module {
     guard let voice=voices[note] else{return}
     let initial=max(0,min(1,volume))
     let start=ProcessInfo.processInfo.systemUptime
-    scheduleNoteFade(note,voice,initial,start)
+    scheduleNoteFade(note,voice,initial,start,calibration["releaseDuration"]!,calibration["releaseDecay"]!)
   }
-  private func scheduleNoteFade(_ note:Int,_ voice:AVAudioPlayerNode,_ initial:Double,_ start:Double) {
+  private func scheduleNoteFade(_ note:Int,_ voice:AVAudioPlayerNode,_ initial:Double,_ start:Double,_ duration:Double,_ decay:Double) {
     DispatchQueue.global().asyncAfter(deadline:.now()+0.02){[weak self,weak voice] in
       guard let self=self,let voice=voice else{return}
       self.lock.lock();defer{self.lock.unlock()}
       guard self.voices[note] === voice else{return}
-      let t=max(0,min(1,(ProcessInfo.processInfo.systemUptime-start)/2.2))
+      let t=max(0,min(1,(ProcessInfo.processInfo.systemUptime-start)/duration))
       if t>=1 {self.noteOffLocked(note);return}
-      voice.volume=Float(initial*exp(-4.5*t)*(1-t))
-      self.scheduleNoteFade(note,voice,initial,start)
+      voice.volume=Float(initial*exp(-decay*t)*(1-t))
+      self.scheduleNoteFade(note,voice,initial,start,duration,decay)
     }
   }
   private func noteOffLocked(_ note:Int) {
@@ -345,26 +363,27 @@ public class AriaScoreAudioModule: Module {
     tunerLock.lock()
     tunerLevelDb=10*log10(max(energy,1e-10))
     let sensitivity=tunerSensitivity
+    let c=calibration
     tunerLock.unlock()
-    let gate:Double=sensitivity==0 ? 0.000005 : sensitivity==1 ? 0.00000016 : 0.000000025
-    let threshold:Double=sensitivity==0 ? 0.15 : sensitivity==1 ? 0.22 : 0.28
+    let gate=c[sensitivity==0 ? "gateLow" : sensitivity==1 ? "gateNormal" : "gateHigh"]!
+    let threshold=c[sensitivity==0 ? "yinLow" : sensitivity==1 ? "yinNormal" : "yinHigh"]!
     if energy<gate{return 0}
-    let upper=yin(Array(x.suffix(min(2048,x.count))),sampleRate,180,8000,threshold)
+    let upper=yin(Array(x.suffix(min(2048,x.count))),sampleRate,180,c["maxHz"]!,threshold)
     var low=[Double]();low.reserveCapacity(x.count/8)
     for i in 0..<(x.count/8) {
       var sum=0.0
       for j in 0..<8 {sum+=x[i*8+j]}
       low.append(sum/8)
     }
-    let lower=yin(low,sampleRate/8,16,600,threshold)
+    let lower=yin(low,sampleRate/8,c["minHz"]!,600,threshold)
     // Compare both periods against the same full-rate input.
     let highError=periodError(x,sampleRate,upper)
     let lowError=periodError(x,sampleRate,lower)
-    let limit=threshold*1.5
+    let limit=threshold*c["confidenceMultiplier"]!
     if highError>limit && lowError>limit{return 0}
     if highError>limit{return lower}
     if lowError>limit{return upper}
-    return lowError+0.035<highError ? lower:upper
+    return lowError+c["candidateMargin"]!<highError ? lower:upper
   }
   private func periodError(_ x:[Double],_ rate:Double,_ hz:Double)->Double {
     guard hz>0,hz.isFinite else{return .infinity}

@@ -1,7 +1,9 @@
+import { audioCalibration } from "../src/services/audio/calibration";
 import { AppState } from "react-native";
 import { requireOptionalNativeModule } from "expo";
 export interface MetronomeConfig { bpm: number; beats: number; subdivision: number; accentMask: number; volume: number }
 interface AudioModule {
+  configureAudio?(values:Record<string,number>): Promise<void>;
   startMetronome(bpm: number, beats: number, subdivision: number, accent: boolean, volume: number): Promise<void>;
   startMetronomePattern?(bpm: number, beats: number, subdivision: number, accentMask: number, volume: number): Promise<void>;
   stopMetronome(): Promise<void>;
@@ -35,8 +37,11 @@ const native = requireOptionalNativeModule<AudioModule>("AriaScoreAudio");
 export const audioAvailable = native != null;
 export const customAccentsAvailable = typeof native?.startMetronomePattern === "function";
 let queue: Promise<unknown> = Promise.resolve();
+let calibrated=false;
+async function ensureCalibration(){if(!calibrated&&native?.configureAudio){await native.configureAudio(audioCalibration);calibrated=true;}}
 function serial<T>(work: () => Promise<T>): Promise<T> {
-  const next = queue.then(work, work);
+  const run=async()=>{await ensureCalibration();return work();};
+  const next = queue.then(run, run);
   queue = next.catch(() => {});
   return next;
 }
