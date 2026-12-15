@@ -7,7 +7,7 @@
       "developmentClient": true,
       "distribution": "internal",
       "android": {
-        "gradleCommand": ":app:assembleDevelopmentDebug",
+        "gradleCommand": ":app:assembleDevelopmentDebug -PreactNativeArchitectures=arm64-v8a",
         "resourceClass": "large"
       },
       "env": {
