@@ -3,6 +3,10 @@ package expo.modules.ariascoreaudio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.Manifest
+import android.content.pm.PackageManager
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlin.math.*
@@ -13,6 +17,10 @@ class AriaScoreAudioModule : Module() {
     private var toneTrack: AudioTrack? = null
     private val rate = 48000
     private val voices = LinkedHashMap<Int, AudioTrack>()
+    private var recorder: AudioRecord? = null
+    private var captureThread: Thread? = null
+    @Volatile private var capturing = false
+    @Volatile private var detectedFrequency = 0.0
 
     override fun definition() = ModuleDefinition {
         Name("AriaScoreAudio")
@@ -36,8 +44,11 @@ class AriaScoreAudioModule : Module() {
         AsyncFunction("noteOn") { note: Int, frequency: Double, volume: Double -> synchronized(guard) { noteOnLocked(note, frequency, volume) } }
         AsyncFunction("noteOff") { note: Int -> synchronized(guard) { noteOffLocked(note) } }
         AsyncFunction("allNotesOff") { synchronized(guard) { allNotesOffLocked() } }
-        OnDestroy { synchronized(guard) { stopLocked(); stopToneLocked(); allNotesOffLocked() } }
-        OnActivityEntersBackground { synchronized(guard) { stopLocked(); stopToneLocked(); allNotesOffLocked() } }
+        AsyncFunction("startTuner") { synchronized(guard) { startTunerLocked() } }
+        AsyncFunction("stopTuner") { synchronized(guard) { stopTunerLocked() } }
+        AsyncFunction("tunerFrequency") { detectedFrequency }
+        OnDestroy { synchronized(guard) { stopLocked(); stopToneLocked(); allNotesOffLocked(); stopTunerLocked() } }
+        OnActivityEntersBackground { synchronized(guard) { stopLocked(); stopToneLocked(); allNotesOffLocked(); stopTunerLocked() } }
     }
 
     private fun startPattern(bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double) {
@@ -136,6 +147,79 @@ class AriaScoreAudioModule : Module() {
     }
     private fun allNotesOffLocked() { voices.keys.toList().forEach { noteOffLocked(it) } }
 
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun startTunerLocked() {
+        stopTunerLocked()
+        val context = appContext.reactContext ?: error("No application context.")
+        check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED) { "Microphone permission is required." }
+        val inputRate=22050
+        val size=4096
+        val minimum=AudioRecord.getMinBufferSize(inputRate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
+        check(minimum>0) {"Microphone format unavailable."}
+        val input=AudioRecord(MediaRecorder.AudioSource.MIC,inputRate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,max(minimum,size*4))
+        try {
+            check(input.state==AudioRecord.STATE_INITIALIZED)
+            input.startRecording()
+            check(input.recordingState==AudioRecord.RECORDSTATE_RECORDING)
+            recorder=input;capturing=true;detectedFrequency=0.0
+            captureThread=Thread {
+                val samples=ShortArray(size)
+                val block=ShortArray(1024)
+                var filled=0
+                while(capturing && recorder===input) {
+                    val n=try {input.read(block,0,block.size)} catch (_:Exception){-1}
+                    if(n<=0)break
+                    if(n>=size){System.arraycopy(block,n-size,samples,0,size);filled=size}
+                    else {
+                        System.arraycopy(samples,n,samples,0,size-n)
+                        System.arraycopy(block,0,samples,size-n,n)
+                        filled=min(size,filled+n)
+                    }
+                    if(filled==size) {
+                        val data=DoubleArray(size){samples[it]/32768.0}
+                        detectedFrequency=estimatePitch(data,inputRate.toDouble())
+                    }
+                }
+                detectedFrequency=0.0
+            }.apply {name="AriaScoreTuner";start()}
+        } catch(e:Exception) { capturing=false;recorder=null;input.release();throw e }
+    }
+    private fun stopTunerLocked() {
+        capturing=false
+        val input=recorder;recorder=null
+        try {input?.stop()} catch (_:Exception){}
+        try {captureThread?.join(300)} catch (_:InterruptedException){}
+        captureThread=null;input?.release();detectedFrequency=0.0
+    }
+    // YIN cumulative mean normalized difference, with parabolic refinement.
+    private fun estimatePitch(x:DoubleArray, sampleRate:Double):Double {
+        val mean=x.average()
+        val energy=x.sumOf{(it-mean)*(it-mean)}/x.size
+        if(energy<0.000005)return 0.0
+        val maxLag=min(x.size/2-1,(sampleRate/30).toInt())
+        val minLag=max(2,(sampleRate/2000).toInt())
+        val d=DoubleArray(maxLag+1)
+        var cumulative=0.0
+        val window=x.size-maxLag
+        for(lag in 1..maxLag){
+            var sum=0.0
+            for(i in 0 until window){val diff=x[i]-x[i+lag];sum+=diff*diff}
+            cumulative+=sum
+            d[lag]=if(cumulative>0)sum*lag/cumulative else 1.0
+        }
+        var lag=minLag
+        while(lag<maxLag-1){
+            if(d[lag]<0.15){
+                while(lag<maxLag-1&&d[lag+1]<d[lag])lag++
+                val a=d[lag-1];val b=d[lag];val c=d[lag+1]
+                val denominator=a-2*b+c
+                val correction=if(abs(denominator)>1e-10)(0.5*(a-c)/denominator).coerceIn(-0.5,0.5) else 0.0
+                return sampleRate/(lag+correction)
+            }
+            lag++
+        }
+        return 0.0
+    }
     private fun stopToneLocked() {
         val old = toneTrack ?: return
         toneTrack = null

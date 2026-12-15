@@ -11,6 +11,10 @@ interface AudioModule {
   noteOn?(note:number,frequency:number,volume:number): Promise<void>;
   noteOff?(note:number): Promise<void>;
   allNotesOff?(): Promise<void>;
+  requestTunerPermission?(): Promise<boolean>;
+  startTuner?(): Promise<void>;
+  stopTuner?(): Promise<void>;
+  tunerFrequency?(): Promise<number>;
 }
 const native = requireOptionalNativeModule<AudioModule>("AriaScoreAudio");
 export const audioAvailable = native != null;
@@ -49,3 +53,9 @@ export const polyphonyAvailable=typeof native?.noteOn==="function"&&typeof nativ
 export function noteOn(note:number,frequency:number,volume:number){return serial(async()=>{if(!native?.noteOn)throw new Error("New native build required.");await native.noteOn(note,frequency,volume);});}
 export function noteOff(note:number){return serial(async()=>{await native?.noteOff?.(note);});}
 export function allNotesOff(){return serial(async()=>{await native?.allNotesOff?.();});}
+
+export const tunerAvailable=typeof native?.startTuner==="function"&&typeof native?.stopTuner==="function"&&typeof native?.tunerFrequency==="function";
+export function requestTunerPermission(){return native?.requestTunerPermission?.()??Promise.resolve(false);}
+export function startTuner(){return serial(async()=>{if(!native?.startTuner)throw new Error("New native build required.");await native.startTuner();});}
+export function stopTuner(){return serial(async()=>{await native?.stopTuner?.();});}
+export function tunerFrequency(){return native?.tunerFrequency?.()??Promise.resolve(0);}

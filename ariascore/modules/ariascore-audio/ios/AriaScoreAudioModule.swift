@@ -12,6 +12,12 @@ public class AriaScoreAudioModule: Module {
   private let keyboardEngine = AVAudioEngine()
   private var voices: [Int: AVAudioPlayerNode] = [:]
   private var voiceOrder: [Int] = []
+  private let tunerEngine=AVAudioEngine()
+  private let tunerLock=NSLock()
+  private var tunerReading:Double=0
+  private var tunerActive=false
+  private var tunerSamples:[Double]=[]
+  private var tunerTapInstalled=false
   private let rate: Double = 48000
   private var attached = false
 
@@ -57,11 +63,27 @@ public class AriaScoreAudioModule: Module {
       self.lock.lock(); defer { self.lock.unlock() }
       self.allNotesOffLocked()
     }
+    AsyncFunction("requestTunerPermission") { (promise: Promise) in
+      AVAudioSession.sharedInstance().requestRecordPermission { allowed in promise.resolve(allowed) }
+    }
+    AsyncFunction("startTuner") {
+      self.lock.lock(); defer {self.lock.unlock()}
+      try self.startTunerLocked()
+    }
+    AsyncFunction("stopTuner") {
+      self.lock.lock(); defer {self.lock.unlock()}
+      self.stopTunerLocked()
+    }
+    AsyncFunction("tunerFrequency") { () -> Double in
+      self.tunerLock.lock(); defer {self.tunerLock.unlock()}
+      return self.tunerReading
+    }
     OnDestroy {
       self.lock.lock(); defer { self.lock.unlock() }
       self.stopLocked()
       self.stopToneLocked()
       self.allNotesOffLocked()
+      self.stopTunerLocked()
     }
   }
   private func startPattern(bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double) throws {
@@ -194,6 +216,72 @@ public class AriaScoreAudioModule: Module {
   private func allNotesOffLocked() {
     for note in Array(voices.keys) {noteOffLocked(note)}
     keyboardEngine.stop()
+  }
+  private func startTunerLocked() throws {
+    stopTunerLocked()
+    let session=AVAudioSession.sharedInstance()
+    guard session.recordPermission == .granted else {throw NSError(domain:"AriaScoreAudio",code:7,userInfo:[NSLocalizedDescriptionKey:"Microphone permission is required."])}
+    try session.setCategory(.playAndRecord,mode:.measurement,options:[.mixWithOthers,.defaultToSpeaker])
+    try session.setActive(true)
+    let input=tunerEngine.inputNode
+    let format=input.outputFormat(forBus:0)
+    guard format.sampleRate>0,format.channelCount>0 else {throw NSError(domain:"AriaScoreAudio",code:8,userInfo:[NSLocalizedDescriptionKey:"Microphone unavailable."])}
+    tunerLock.lock();tunerActive=true;tunerSamples=[];tunerReading=0;tunerLock.unlock()
+    input.installTap(onBus:0,bufferSize:2048,format:format){[weak self] buffer,_ in
+      guard let self=self,let channel=buffer.floatChannelData?[0] else{return}
+      // Downsample to around 22-24 kHz and retain a sliding analysis window.
+      let stride=max(1,Int(format.sampleRate/22050))
+      let analysisRate=format.sampleRate/Double(stride)
+      self.tunerLock.lock()
+      guard self.tunerActive else {self.tunerLock.unlock();return}
+      for i in Swift.stride(from:0,to:Int(buffer.frameLength),by:stride){self.tunerSamples.append(Double(channel[i]))}
+      if self.tunerSamples.count>4096 {self.tunerSamples.removeFirst(self.tunerSamples.count-4096)}
+      let samples=self.tunerSamples
+      self.tunerLock.unlock()
+      if samples.count==4096 {
+        let reading=self.estimatePitch(samples,analysisRate)
+        self.tunerLock.lock()
+        if self.tunerActive {self.tunerReading=reading}
+        self.tunerLock.unlock()
+      }
+    }
+    tunerTapInstalled=true
+    do {try tunerEngine.start()} catch {stopTunerLocked();throw error}
+  }
+  private func stopTunerLocked() {
+    tunerLock.lock();tunerActive=false;tunerReading=0;tunerSamples=[];tunerLock.unlock()
+    if tunerTapInstalled {tunerEngine.inputNode.removeTap(onBus:0);tunerTapInstalled=false}
+    if tunerEngine.isRunning {tunerEngine.stop()}
+    tunerEngine.reset()
+  }
+  private func estimatePitch(_ x:[Double],_ sampleRate:Double)->Double {
+    let mean=x.reduce(0,+)/Double(x.count)
+    let energy=x.reduce(0){$0+($1-mean)*($1-mean)}/Double(x.count)
+    if energy<0.000005{return 0}
+    let maxLag=min(x.count/2-1,Int(sampleRate/30))
+    let minLag=max(2,Int(sampleRate/2000))
+    guard maxLag>minLag+1 else{return 0}
+    var d=[Double](repeating:0,count:maxLag+1)
+    var cumulative=0.0
+    let window=x.count-maxLag
+    for lag in 1...maxLag {
+      var sum=0.0
+      for i in 0..<window {let diff=x[i]-x[i+lag];sum+=diff*diff}
+      cumulative+=sum
+      d[lag]=cumulative>0 ? sum*Double(lag)/cumulative:1
+    }
+    var lag=minLag
+    while lag<maxLag-1 {
+      if d[lag]<0.15 {
+        while lag<maxLag-1 && d[lag+1]<d[lag] {lag+=1}
+        let a=d[lag-1],b=d[lag],c=d[lag+1]
+        let denominator=a-2*b+c
+        let correction=abs(denominator)>1e-10 ? max(-0.5,min(0.5,0.5*(a-c)/denominator)):0
+        return sampleRate/(Double(lag)+correction)
+      }
+      lag+=1
+    }
+    return 0
   }
   private func stopToneLocked() {
     tonePlayer.stop()
