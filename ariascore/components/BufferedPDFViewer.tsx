@@ -111,7 +111,7 @@ import ReaderSetlistMenu, {
   type SetlistSelection,
 } from "./reader/ReaderSetlistMenu";
 
-import { exportOriginalScore } from "../src/services/export/scoreExport";
+import ScoreExportModal from "./reader/ScoreExportModal";
 
 import ReaderToolsMenu, {
   type ReaderToolAction,
@@ -1159,6 +1159,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [scoreInfoVisible, setScoreInfoVisible] = useState(false);
   const [manageSetlistsVisible, setManageSetlistsVisible] = useState(false);
+  const [scoreExportVisible, setScoreExportVisible] = useState(false);
 
   const pageTurnInProgressRef = useRef(false);
 
@@ -1894,6 +1895,7 @@ const handleReaderMenuClose = () => {
     !jumpOverlayVisible &&
     !scoreInfoVisible &&
     !manageSetlistsVisible &&
+    !scoreExportVisible &&
     !overflowMenuOpen;
 
   const PAGE_ASPECT_RATIO = 1.414;
@@ -4180,27 +4182,6 @@ const handleToggleFavourite = async () => {
   };
 
 
-const scoreExportBusyRef = useRef(false);
-const [scoreExportBusy, setScoreExportBusy] = useState(false);
-
-const handleExportOriginal = async (destination: "save" | "share") => {
-  if (scoreExportBusyRef.current) return;
-  scoreExportBusyRef.current = true;
-  setScoreExportBusy(true);
-  try {
-    const result = await exportOriginalScore(uri, score.title, destination);
-    if (result === "saved") {
-      Alert.alert("Score exported", "The original PDF was saved to the selected folder.");
-    }
-  } catch (error) {
-    console.warn("[ScoreExport] Export failed:", error);
-    Alert.alert("Unable to export score", "The PDF could not be exported. Check that the score is available and try again.");
-  } finally {
-    scoreExportBusyRef.current = false;
-    setScoreExportBusy(false);
-  }
-};
-
 const handleReaderToolAction = (
   action: ReaderToolAction
 ) => {
@@ -4232,11 +4213,8 @@ const handleReaderToolAction = (
       void handleToggleFavourite();
       break;
 
-    case "export-save":
-      void handleExportOriginal("save");
-      break;
-    case "export-share":
-      void handleExportOriginal("share");
+    case "export":
+      setScoreExportVisible(true);
       break;
   }
 };
@@ -4507,7 +4485,6 @@ const handleDeleteBookmark = async (
                 onOpen={handleReaderMenuOpen}
                 onClose={handleReaderMenuClose}
 
-                exportBusy={scoreExportBusy}
                 onSelectAction={handleReaderToolAction}
 
                 onJumpToPage={(page) => {
@@ -5067,6 +5044,18 @@ const handleDeleteBookmark = async (
         }}
       />
 
+
+      {scoreExportVisible && (
+        <ScoreExportModal
+          uri={uri}
+          title={score.title}
+          totalPages={totalPages}
+          onClose={() => {
+            setScoreExportVisible(false);
+            showChromeTemporarily();
+          }}
+        />
+      )}
 
       <ManageSetlistsModal
         visible={manageSetlistsVisible}

@@ -4,7 +4,6 @@ import React, { useMemo, useState } from "react";
 import {
   View,
   Text,
-  Platform,
   StyleSheet,
   ScrollView,
   useWindowDimensions,
@@ -42,8 +41,7 @@ export type ReaderToolAction =
   | "setlist-settings"
   | "global-settings"
   | "favorite"
-  | "export-save"
-  | "export-share";
+  | "export";
 
 interface ReaderToolsMenuProps
   extends ReaderDisplayOptionsProps {
@@ -54,7 +52,6 @@ interface ReaderToolsMenuProps
   maximumPage: number;
 
   hasSetlist?: boolean;
-  exportBusy?: boolean;
   disabled?: boolean;
 
   onOpen?: () => void;
@@ -168,7 +165,6 @@ const ToolSection = ({
 
 const ReaderToolsMenu = ({
   hasSetlist = false,
-  exportBusy = false,
   disabled = false,
 
   displayMode,
@@ -201,7 +197,7 @@ const ReaderToolsMenu = ({
   );
 
   const [activeView, setActiveView] =
-    useState<"tools" | "display" | "jump" | "export">(
+    useState<"tools" | "display" | "jump">(
         "tools"
     );
 
@@ -300,7 +296,7 @@ const ReaderToolsMenu = ({
                 <Text style={styles.heading}>
                     {activeView === "display"
                     ? "Display Options"
-                    : activeView === "export" ? "Export Score" : "Jump to Page"}
+                    : "Jump to Page"}
                 </Text>
                 </View>
             ) : (
@@ -354,26 +350,6 @@ const ReaderToolsMenu = ({
                 minimumPage={minimumPage}
                 maximumPage={maximumPage}
                 />
-            ) : activeView === "export" ? (
-                <ToolSection title="Original PDF">
-                    <Text style={styles.exportDescription}>
-                      Export the full source PDF without AriaScore annotations, including when reading a setlist excerpt.
-                    </Text>
-                    {Platform.OS === "android" && (
-                      <ToolItem
-                        icon="folder-open-outline"
-                        label="Save to folder"
-                        action="export-save"
-                        disabled={exportBusy}
-                      />
-                    )}
-                    <ToolItem
-                      icon="share-outline"
-                      label="Share PDF"
-                      action="export-share"
-                      disabled={exportBusy}
-                    />
-                </ToolSection>
             ) : (
                 <>
 
@@ -437,22 +413,11 @@ const ReaderToolsMenu = ({
                         disabled={favouriteBusy}
                     />
 
-                    <TouchableOpacity
-                        style={[styles.item, exportBusy && styles.disabledItem]}
-                        disabled={exportBusy}
-                        onPress={() => setActiveView("export")}
-                        accessibilityRole="button"
-                        accessibilityLabel="Export Score"
-                    >
-                        <View style={styles.itemIcon}>
-                            <Ionicons name="share-outline" size={22} color={colors.accent} />
-                        </View>
-                        <View style={styles.itemDetails}>
-                            <Text style={styles.itemLabel}>Export Score</Text>
-                            <Text style={styles.itemSublabel}>{exportBusy ? "Exporting…" : "Original PDF"}</Text>
-                        </View>
-                        <Ionicons name="chevron-forward" size={16} color={colors.tertiaryText} />
-                    </TouchableOpacity>
+                    <ToolItem
+                        icon="share-outline"
+                        label="Export Score"
+                        action="export"
+                    />
                     </ToolSection>
 
                     <View style={styles.divider} />
@@ -610,14 +575,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     fontSize: 12,
     color: colors.secondaryText,
     marginTop: 3,
-  },
-
-  exportDescription: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: colors.secondaryText,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
   },
 
   disabledItem: {
