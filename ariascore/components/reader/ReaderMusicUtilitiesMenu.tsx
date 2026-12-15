@@ -1,5 +1,5 @@
 
-import React, { useMemo } from "react";
+import React, { useMemo, useRef } from "react";
 
 import {
   View,
@@ -28,7 +28,8 @@ const { Popover } = renderers;
 
 export type MusicUtilityAction =
   | "metronome"
-  | "pitch-keyboard"
+  | "pitch-tuner"
+  | "keyboard"
   | "audio-playback"
   | "audio-recording";
 
@@ -135,6 +136,7 @@ const ReaderMusicUtilitiesMenu = ({
     width - 24
   );
 
+  const pendingAction = useRef<MusicUtilityAction | null>(null);
   return (
     <Menu
       renderer={Popover}
@@ -146,10 +148,15 @@ const ReaderMusicUtilitiesMenu = ({
       }}
 
       onOpen={onOpen}
-      onClose={onClose}
+      onClose={() => {
+        const action = pendingAction.current;
+        pendingAction.current = null;
+        onClose?.();
+        if (action) onSelectAction?.(action);
+      }}
 
       onSelect={(action: MusicUtilityAction) => {
-        onSelectAction?.(action);
+        pendingAction.current = action;
       }}
     >
       {/* TOOLBAR BUTTON */}
@@ -203,13 +210,23 @@ const ReaderMusicUtilitiesMenu = ({
             label="Metronome"
             description="Tempo and time signature"
             action="metronome"
+            available={!!onSelectAction}
           />
 
           <UtilityItem
             icon="piano"
-            label="Pitch & Keyboard"
-            description="Virtual piano and pitch reference"
-            action="pitch-keyboard"
+            label="Keyboard"
+            description="Scrollable virtual piano"
+            action="keyboard"
+            available={!!onSelectAction}
+          />
+
+          <UtilityItem
+            icon="tune"
+            label="Pitch & Tuner"
+            description="Reference tones and chromatic tuner"
+            action="pitch-tuner"
+            available={!!onSelectAction}
           />
 
           <UtilityItem
@@ -217,6 +234,7 @@ const ReaderMusicUtilitiesMenu = ({
             label="Audio Playback"
             description="Play associated audio tracks"
             action="audio-playback"
+            available={!!onSelectAction}
           />
 
           <UtilityItem
@@ -224,6 +242,7 @@ const ReaderMusicUtilitiesMenu = ({
             label="Audio Recording"
             description="Record rehearsals and performances"
             action="audio-recording"
+            available={!!onSelectAction}
           />
         </View>
       </MenuOptions>

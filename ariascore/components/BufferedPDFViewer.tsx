@@ -1,3 +1,8 @@
+import MetronomePanel from "./reader/MetronomePanel";
+import PitchKeyboardPanel from "./reader/PitchKeyboardPanel";
+import ScoreAudioPanel from "./reader/ScoreAudioPanel";
+import ScorePulseOverlay from "./reader/ScorePulseOverlay";
+import { Animated, Easing } from "react-native";
 import type { ViewInstance } from "react-native";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -510,6 +515,8 @@ type ScoreViewportPage = Omit<
 >;
 
 interface RenderedScoreViewportProps {
+  dockViewport?: {width:number;height:number};
+  pulseOpacity?: Animated.Value;
   left?: ScoreViewportPage;
 
   centre?: ScoreViewportPage;
@@ -527,6 +534,8 @@ interface RenderedScoreViewportProps {
 
 const RenderedScoreViewport = React.memo(
   function RenderedScoreViewport({
+    dockViewport,
+    pulseOpacity,
     left,
     centre,
     right,
@@ -551,10 +560,10 @@ const RenderedScoreViewport = React.memo(
     });
 
     const viewportWidth =
-      containerSize.width;
+      dockViewport?.width ?? containerSize.width;
 
     const viewportHeight =
-      containerSize.height;
+      dockViewport?.height ?? containerSize.height;
 
     const singlePage =
       centre !== undefined;
@@ -745,10 +754,11 @@ const RenderedScoreViewport = React.memo(
           flex: 1,
 
           backgroundColor:
-            colors.readerBackground,
+            "white",
         }}
 
         onLayout={event => {
+          if(dockViewport)return;
           const {
             width,
             height,
@@ -780,6 +790,8 @@ const RenderedScoreViewport = React.memo(
               pageHeight={
                 viewportHeight
               }
+
+              viewportOverlay={pulseOpacity ? <ScorePulseOverlay opacity={pulseOpacity} width={viewportWidth} height={viewportHeight} /> : undefined}
 
               maxScale={3}
 
@@ -946,6 +958,50 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
 
   const thumbnailViewportRequestRef = useRef(0);
 
+  const [metronomeOpen, setMetronomeOpen] = useState(false);
+  const [pitchOpen,setPitchOpen] = useState(false);
+  const [keyboardOpen,setKeyboardOpen] = useState(false);
+  const [audioMode,setAudioMode]=useState<"playback"|"recording"|null>(null);
+  const [keyboardHeight,setKeyboardHeight] = useState(0);
+  const [keyboardMounted,setKeyboardMounted] = useState(false);
+  const showKeyboardDock=keyboardOpen||keyboardMounted;
+  const dockHeight = useRef(new Animated.Value(0)).current;
+  const dockSettledRef=useRef(false);
+  const [dockSettled,setDockSettled]=useState(false);
+  const handleDockHeight=useCallback((height:number)=>{
+    setKeyboardHeight(height);
+    // Once open, resizing is direct manipulation, not another reveal animation.
+    if(keyboardOpen&&dockSettledRef.current)dockHeight.setValue(height);
+  },[keyboardOpen,dockHeight]);
+  const [readerSize,setReaderSize]=useState({width:0,height:0});
+  const [reservedDockHeight,setReservedDockHeight]=useState(0);
+  useEffect(()=>{
+    const listener=dockHeight.addListener(({value})=>setReservedDockHeight(Math.max(0,value)));
+    return()=>{dockHeight.removeListener(listener);dockHeight.stopAnimation();};
+  },[dockHeight]);
+  // Compute the PDF geometry and its container from the same frame, rather
+  // than waiting for a second native onLayout event from each pager child.
+  const dockViewport=useMemo(()=>readerSize.width>0&&readerSize.height>0
+    ? {width:readerSize.width,height:Math.max(1,readerSize.height-reservedDockHeight)}
+    : undefined,[readerSize,reservedDockHeight]);
+  useEffect(()=>{
+    if(keyboardOpen)setKeyboardMounted(true);
+    if(keyboardOpen&&keyboardHeight<=0)return;
+    if(keyboardOpen&&dockSettledRef.current){dockHeight.setValue(keyboardHeight);return;}
+    if(!keyboardOpen){dockSettledRef.current=false;setDockSettled(false);}
+    let cancelled=false;
+    const animation=Animated.timing(dockHeight,{
+      toValue:keyboardOpen?keyboardHeight:0,
+      duration:240,easing:Easing.inOut(Easing.cubic),useNativeDriver:false,
+    });
+    animation.start(({finished})=>{
+      if(!finished||cancelled)return;
+      if(keyboardOpen){dockSettledRef.current=true;setDockSettled(true);}
+      else{setKeyboardMounted(false);setKeyboardHeight(0);}
+    });
+    return()=>{cancelled=true;animation.stop();};
+  },[dockHeight,keyboardOpen,keyboardHeight]);
+  const pulseOpacity = useRef(new Animated.Value(0)).current;
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
@@ -4266,7 +4322,7 @@ const handleDeleteBookmark = async (
   // console.log("thumbnailPages:", thumbnailPages.length, "totalPages:", totalPages);
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.readerBackground }}>
+    <View onLayout={event=>{const {width,height}=event.nativeEvent.layout;setReaderSize(old=>old.width===width&&old.height===height?old:{width,height});}} style={{ flex: 1, backgroundColor: "white", overflow:"hidden" }}>
       
       {(
         annotationMode
@@ -4399,6 +4455,13 @@ const handleDeleteBookmark = async (
 
             musicUtilitiesMenu={
               <ReaderMusicUtilitiesMenu
+                onSelectAction={action => {
+                  setAudioMode(action === "audio-playback" ? "playback" : action === "audio-recording" ? "recording" : null);
+                  if(action === "audio-playback" || action === "audio-recording"){setMetronomeOpen(false);setPitchOpen(false);setKeyboardOpen(false);}
+                  if (action === "metronome") { setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }
+                  if (action === "pitch-tuner") { setMetronomeOpen(false); setKeyboardOpen(false); setPitchOpen(true); }
+                  if (action === "keyboard") { setMetronomeOpen(false); setPitchOpen(false); setKeyboardOpen(true); }
+                }}
 
                 disabled={
                   annotationMode ||
@@ -4593,11 +4656,12 @@ const handleDeleteBookmark = async (
 
       {/* <GestureDetector gesture={gesture}> */}
         {isCurrentDocumentReady ? (
+          <View style={{flex: dockViewport?0:1,height:dockViewport?.height,backgroundColor:"white",overflow:"hidden"}}>
           <GestureDetector gesture={readerGesture}>
             <PagerView
               // key={`${effectiveDisplayMode}-${coverOffset ? "cover" : "no-cover"}`}
               ref={pagerRef}
-              style={{ flex: 1 }}
+              style={{ flex: 1, backgroundColor:"white" }}
               initialPage={initialPagerIndex}
               offscreenPageLimit={5}
               scrollEnabled={false}
@@ -4817,6 +4881,8 @@ const handleDeleteBookmark = async (
                       }}
                     >
                       <RenderedScoreViewport
+                        dockViewport={dockViewport}
+                        pulseOpacity={spread.pages.includes(currentPage) ? pulseOpacity : undefined}
                         left={
                           buildPageProps(
                             spreadLeftPage
@@ -4857,6 +4923,7 @@ const handleDeleteBookmark = async (
               )}
             </PagerView>
           </GestureDetector>
+          </View>
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
             <ActivityIndicator color={colors.accent} />
@@ -4929,6 +4996,7 @@ const handleDeleteBookmark = async (
           : chromeVisible
       ) && (
         <ReaderBottomBar
+          bottomOffset={dockHeight}
           key={`${uri}:${minimumPage}:${maximumPage}`}
 
           currentPage={currentPage}
@@ -5130,6 +5198,9 @@ const handleDeleteBookmark = async (
           onEraseStrokes={handleEraseStrokes}
         />
       )} */}
+      <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused&&!audioMode} onOpen={() => { setAudioMode(null);setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
+      {audioMode&&<ScoreAudioPanel key={musicId} musicId={musicId} mode={audioMode} focused={isFocused} onClose={()=>setAudioMode(null)}/>}
+      <PitchKeyboardPanel visible={pitchOpen||showKeyboardDock} mode={showKeyboardDock?"keyboard":"pitch"} focused={isFocused&&(showKeyboardDock?keyboardOpen:pitchOpen)} dockHeight={dockHeight} dockInteractive={keyboardOpen} dockAnchored={keyboardOpen&&dockSettled} onDockHeight={handleDockHeight} onClose={()=>{setPitchOpen(false);setKeyboardOpen(false);}} />
     </View>
   );
 };

@@ -1,3 +1,4 @@
+import type { ScoreAudio } from "../audio/scoreAudio";
 import type { AnnotationRecord } from "../annotations/annotationBackup";
 
 export const BACKUP_FORMAT =
@@ -214,6 +215,8 @@ export interface BackupDatabaseSnapshot {
 export interface AriaScoreLibraryBackup {
   scores: PortableBackupScore[];
   annotations: AnnotationRecord[];
+  /** Optional portable audio extension; older v5 archives have no audio. */
+  scoreAudio?: Array<{musicId:number;items:ScoreAudio[]}>;
 
   setlists: BackupSetlist[];
   setlistItems: BackupSetlistItem[];

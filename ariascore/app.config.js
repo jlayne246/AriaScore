@@ -92,6 +92,7 @@ export default ({ config }) => {
       infoPlist: {
         ...config.ios?.infoPlist,
 
+        NSMicrophoneUsageDescription: "AriaScore uses the microphone to detect musical pitch for the chromatic tuner.",
         NSCameraUsageDescription:
           "AriaScore uses the camera to detect facial gestures for hands-free page turning.",
       },
@@ -105,6 +106,7 @@ export default ({ config }) => {
 
     android: {
       ...config.android,
+      permissions: [...new Set([...(config.android?.permissions ?? []), "android.permission.RECORD_AUDIO"])],
 
       adaptiveIcon: {
         foregroundImage:
@@ -121,7 +123,7 @@ export default ({ config }) => {
     },
 
     // Bump this runtime whenever native code or native dependencies change.
-    runtimeVersion: "2.0.0-ota.1",
+    runtimeVersion: "2.0.0-audio.11",
 
     updates: {
       ...config.updates,
