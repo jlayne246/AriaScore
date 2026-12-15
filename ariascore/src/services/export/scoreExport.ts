@@ -39,9 +39,13 @@ export async function exportOriginalScore(
   title: string,
   destination: "save" | "share",
 ): Promise<ScoreExportResult> {
+  return exportDocumentFile(sourceUri, scoreExportFilename(title), "pdf", destination);
+}
+
+export async function exportDocumentFile(sourceUri: string, filename: string, kind: "pdf" | "zip", destination: "save" | "share"): Promise<ScoreExportResult> {
+  const mimeType = kind === "zip" ? "application/zip" : "application/pdf";
   const info = await FileSystem.getInfoAsync(sourceUri);
-  if (!info.exists || info.isDirectory) throw new Error("Source PDF unavailable.");
-  const filename = scoreExportFilename(title);
+  if (!info.exists || info.isDirectory) throw new Error("Export file unavailable.");
 
   if (destination === "save") {
     if (Platform.OS !== "android") throw new Error("Direct folder export is only supported on Android.");
@@ -49,7 +53,7 @@ export async function exportOriginalScore(
     const permission = await saf.requestDirectoryPermissionsAsync();
     if (!permission.granted) return "cancelled";
     // SAF appends the extension associated with the MIME type when needed.
-    const uri = await saf.createFileAsync(permission.directoryUri, filename.slice(0, -4), "application/pdf");
+    const uri = await saf.createFileAsync(permission.directoryUri, filename.slice(0, -4), mimeType);
     try {
       await exportFile(sourceUri, uri);
     } catch (error) {
@@ -80,9 +84,9 @@ export async function exportOriginalScore(
   try {
     await FileSystem.copyAsync({ from: sourceUri, to: temporaryUri });
     await Sharing.shareAsync(temporaryUri, {
-      mimeType: "application/pdf",
-      UTI: "com.adobe.pdf",
-      dialogTitle: "Share score",
+      mimeType,
+      UTI: kind === "zip" ? "public.zip-archive" : "com.adobe.pdf",
+      dialogTitle: "Share export",
     });
   } catch (error) {
     await FileSystem.deleteAsync(directory, { idempotent: true }).catch(() => {});
