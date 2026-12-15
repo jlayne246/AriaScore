@@ -1,6 +1,13 @@
 package expo.modules.ariascoreaudio
 
 import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.AudioFocusRequest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.AudioRecord
@@ -16,6 +23,14 @@ import kotlin.math.*
 
 class AriaScoreAudioModule : Module() {
     private val guard = Any()
+    private var epoch=0
+    private var focusRequest:AudioFocusRequest?=null
+    private var audioManager:AudioManager?=null
+    private var receiverRegistered=false
+    private val focusListener=AudioManager.OnAudioFocusChangeListener { change ->
+        if(change==AudioManager.AUDIOFOCUS_LOSS || change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT || change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) synchronized(guard){interruptLocked()}
+    }
+    private val noisyReceiver=object:BroadcastReceiver(){override fun onReceive(context:Context?,intent:Intent?){if(intent?.action==AudioManager.ACTION_AUDIO_BECOMING_NOISY)synchronized(guard){interruptLocked()}}}
     private var track: AudioTrack? = null
     private var toneTrack: AudioTrack? = null
     private val rate = 48000
@@ -30,6 +45,16 @@ class AriaScoreAudioModule : Module() {
 
     override fun definition() = ModuleDefinition {
         Name("AriaScoreAudio")
+        AsyncFunction("audioEpoch") { synchronized(guard){epoch} }
+        OnCreate {
+            val context=appContext.reactContext
+            if(context!=null){
+                audioManager=context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val filter=IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+                if(Build.VERSION.SDK_INT>=33)context.registerReceiver(noisyReceiver,filter,Context.RECEIVER_NOT_EXPORTED) else context.registerReceiver(noisyReceiver,filter)
+                receiverRegistered=true
+            }
+        }
         AsyncFunction("startMetronome") { bpm: Int, beats: Int, subdivision: Int, accent: Boolean, volume: Double ->
             startPattern(bpm, beats, subdivision, if (accent) 1 else 0, volume)
         }
@@ -55,23 +80,46 @@ class AriaScoreAudioModule : Module() {
         AsyncFunction("stopTuner") { synchronized(guard) { stopTunerLocked() } }
         AsyncFunction("tunerFrequency") { detectedFrequency }
         AsyncFunction("loadMedia") { uri: String -> synchronized(guard) { loadMediaLocked(uri) } }
-        AsyncFunction("playMedia") { synchronized(guard) { media?.start(); Unit } }
-        AsyncFunction("pauseMedia") { synchronized(guard) { if(media?.isPlaying==true)media?.pause(); Unit } }
+        AsyncFunction("playMedia") { synchronized(guard) { media?.let{requestFocusLocked();it.start()}; Unit } }
+        AsyncFunction("pauseMedia") { synchronized(guard) { if(media?.isPlaying==true)media?.pause();releaseFocusIfIdleLocked(); Unit } }
         AsyncFunction("seekMedia") { seconds: Double -> synchronized(guard) { media?.let { it.seekTo((seconds.coerceIn(0.0,it.duration/1000.0)*1000).toInt()) }; Unit } }
         AsyncFunction("mediaSpeed") { speed: Double -> synchronized(guard) { require(speed in 0.5..2.0);media?.let { val playing=it.isPlaying;it.playbackParams=it.playbackParams.setSpeed(speed.toFloat()).setPitch(1f);if(!playing)it.pause() }; Unit } }
         AsyncFunction("mediaStatus") { synchronized(guard) { val m=media;mapOf("position" to (m?.currentPosition ?: 0)/1000.0,"duration" to (m?.duration ?: 0)/1000.0,"playing" to (m?.isPlaying ?: false)) } }
         AsyncFunction("closeMedia") { synchronized(guard) { closeMediaLocked() } }
         AsyncFunction("startRecording") { uri: String -> synchronized(guard) { startRecordingLocked(uri) } }
         AsyncFunction("stopRecording") { synchronized(guard) { stopRecordingLocked() } }
-        OnDestroy { synchronized(guard) { stopLocked(); stopToneLocked(); allNotesOffLocked(); stopTunerLocked(); closeMediaLocked(); try {stopRecordingLocked()} catch(_:Exception){} } }
-        OnActivityEntersBackground { synchronized(guard) { stopLocked(); stopToneLocked(); allNotesOffLocked(); stopTunerLocked(); closeMediaLocked(); try {stopRecordingLocked()} catch(_:Exception){} } }
+        OnDestroy { synchronized(guard) { interruptLocked();if(receiverRegistered){try{appContext.reactContext?.unregisterReceiver(noisyReceiver)}catch(_:Exception){};receiverRegistered=false} } }
+        OnActivityEntersBackground { synchronized(guard) { interruptLocked() } }
     }
 
+    private fun requestFocusLocked(){
+        if(focusRequest!=null)return
+        val manager=audioManager ?: (appContext.reactContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager) ?: error("Audio manager unavailable.")
+        audioManager=manager
+        val request=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setOnAudioFocusChangeListener(focusListener)
+            .setWillPauseWhenDucked(true).build()
+        check(manager.requestAudioFocus(request)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED){"Audio focus unavailable."}
+        focusRequest=request
+    }
+    private fun releaseFocusIfIdleLocked(){
+        if(track!=null||toneTrack!=null||voices.isNotEmpty()||media?.isPlaying==true||rehearsal!=null||recorder!=null)return
+        focusRequest?.let{audioManager?.abandonAudioFocusRequest(it)}
+        focusRequest=null
+    }
+    private fun interruptLocked(){
+        epoch++
+        stopLocked();stopToneLocked();allNotesOffLocked();stopTunerLocked();closeMediaLocked()
+        try{stopRecordingLocked()}catch(_:Exception){}
+        releaseFocusIfIdleLocked()
+    }
     private fun startPattern(bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double) {
             synchronized(guard) {
                 require(bpm in 20..300 && beats in 1..12 && subdivision in 1..4 && volume in 0.0..1.0)
                 require(accentMask in 0 until (1 shl beats))
                 stopLocked()
+                requestFocusLocked()
                 // A whole bar loops in native audio; no JS callback drives the clicks.
                 val length = (rate * 60.0 * beats / bpm).roundToInt()
                 val samples = ShortArray(length)
@@ -110,6 +158,7 @@ class AriaScoreAudioModule : Module() {
     private fun playToneLocked(frequency: Double, duration: Double, volume: Double, piano: Boolean) {
         require(frequency in 16.0..5000.0 && duration in 0.05..30.0 && volume in 0.0..1.0)
         stopToneLocked()
+        requestFocusLocked()
         val length = (rate * duration).roundToInt()
         val samples = ShortArray(length)
         for (i in samples.indices) {
@@ -136,6 +185,7 @@ class AriaScoreAudioModule : Module() {
         require(note in 0..127 && frequency in 16.0..5000.0 && volume in 0.0..1.0)
         noteOffLocked(note)
         if (voices.size >= 8) noteOffLocked(voices.keys.first())
+        requestFocusLocked()
         // An integer number of cycles keeps the sustain loop phase-continuous.
         val cycles = max(1, (frequency * 0.12).roundToInt())
         val length = if(sustain) (rate * cycles / frequency).roundToInt() else (rate*0.8).roundToInt()
@@ -163,6 +213,7 @@ class AriaScoreAudioModule : Module() {
         val voice=voices.remove(note) ?: return
         try { voice.stop() } catch (_: IllegalStateException) {}
         voice.release()
+        releaseFocusIfIdleLocked()
     }
     private fun allNotesOffLocked() { voices.keys.toList().forEach { noteOffLocked(it) } }
 
@@ -239,7 +290,7 @@ class AriaScoreAudioModule : Module() {
         }
         return 0.0
     }
-    private fun closeMediaLocked() { media?.release();media=null }
+    private fun closeMediaLocked() { media?.release();media=null;releaseFocusIfIdleLocked() }
     private fun loadMediaLocked(uri:String) {
         closeMediaLocked()
         val context=appContext.reactContext ?: error("No application context.")
@@ -249,6 +300,7 @@ class AriaScoreAudioModule : Module() {
             player.setDataSource(context,Uri.parse(uri))
             player.prepare()
             media=player
+            player.setOnCompletionListener{synchronized(guard){releaseFocusIfIdleLocked()}}
         } catch(e:Exception){player.release();throw e}
     }
     @android.annotation.SuppressLint("MissingPermission")
@@ -283,6 +335,7 @@ class AriaScoreAudioModule : Module() {
         toneTrack = null
         try { old.stop() } catch (_: IllegalStateException) {}
         old.release()
+        releaseFocusIfIdleLocked()
     }
 
     private fun stopLocked() {
@@ -290,5 +343,6 @@ class AriaScoreAudioModule : Module() {
         track = null
         try { old.stop() } catch (_: IllegalStateException) {}
         old.release()
+        releaseFocusIfIdleLocked()
     }
 }

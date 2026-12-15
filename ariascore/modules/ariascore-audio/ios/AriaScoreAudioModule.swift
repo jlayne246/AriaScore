@@ -1,9 +1,12 @@
 import ExpoModulesCore
 import AVFoundation
 import Foundation
+import UIKit
 
 public class AriaScoreAudioModule: Module {
   private let lock = NSLock()
+  private var epoch=0
+  private var observers:[NSObjectProtocol]=[]
   private let engine = AVAudioEngine()
   private let player = AVAudioPlayerNode()
   private let toneEngine = AVAudioEngine()
@@ -25,6 +28,8 @@ public class AriaScoreAudioModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("AriaScoreAudio")
+    AsyncFunction("audioEpoch") { () -> Int in self.lock.lock();defer{self.lock.unlock()};return self.epoch }
+    OnCreate {self.installObservers()}
     AsyncFunction("startMetronome") { (bpm: Int, beats: Int, subdivision: Int, accent: Bool, volume: Double) in
       try self.startPattern(bpm: bpm, beats: beats, subdivision: subdivision, accentMask: accent ? 1 : 0, volume: volume)
     }
@@ -110,13 +115,29 @@ public class AriaScoreAudioModule: Module {
     AsyncFunction("stopRecording") { self.lock.lock();defer{self.lock.unlock()};self.rehearsal?.stop();self.rehearsal=nil }
     OnDestroy {
       self.lock.lock(); defer { self.lock.unlock() }
-      self.stopLocked()
-      self.stopToneLocked()
-      self.allNotesOffLocked()
-      self.stopTunerLocked()
-      self.media?.stop();self.media=nil
-      self.rehearsal?.stop();self.rehearsal=nil
+      self.interruptLocked()
+      for token in self.observers {NotificationCenter.default.removeObserver(token)}
+      self.observers=[]
     }
+  }
+  private func installObservers(){
+    let center=NotificationCenter.default
+    observers.append(center.addObserver(forName:AVAudioSession.interruptionNotification,object:nil,queue:nil){[weak self] notice in
+      guard let raw=notice.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,raw==AVAudioSession.InterruptionType.began.rawValue else{return}
+      self?.interrupt()
+    })
+    observers.append(center.addObserver(forName:AVAudioSession.routeChangeNotification,object:nil,queue:nil){[weak self] notice in
+      guard let raw=notice.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,raw==AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else{return}
+      self?.interrupt()
+    })
+    observers.append(center.addObserver(forName:UIApplication.didEnterBackgroundNotification,object:nil,queue:nil){[weak self] _ in self?.interrupt()})
+  }
+  private func interrupt(){lock.lock();defer{lock.unlock()};interruptLocked()}
+  private func interruptLocked(){
+    epoch+=1
+    stopLocked();stopToneLocked();allNotesOffLocked();stopTunerLocked()
+    media?.stop();media=nil;rehearsal?.stop();rehearsal=nil
+    try? AVAudioSession.sharedInstance().setActive(false,options:[.notifyOthersOnDeactivation])
   }
   private func startPattern(bpm: Int, beats: Int, subdivision: Int, accentMask: Int, volume: Double) throws {
       self.lock.lock()

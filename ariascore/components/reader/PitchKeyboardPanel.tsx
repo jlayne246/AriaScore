@@ -4,7 +4,7 @@ import {Ionicons} from "@expo/vector-icons";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import Slider from "@react-native-community/slider";
 import {useAppTheme} from "../../utils/theme/useAppTheme";
-import {tonesAvailable,playTone,stopTone,polyphonyAvailable,noteOn,noteOff,allNotesOff,strikeAvailable,strikeNote} from "../../native/AriaScoreAudio";
+import {tonesAvailable,playTone,stopTone,polyphonyAvailable,noteOn,noteOff,allNotesOff,strikeAvailable,strikeNote,subscribeAudioInterruption} from "../../native/AriaScoreAudio";
 import {noteFrequency,noteName,octaveKeys} from "../../src/services/audio/pitch";
 import TunerPanel from "./TunerPanel";
 import Svg,{Rect} from "react-native-svg";
@@ -63,6 +63,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
     void stopTone().catch(()=>{});
   };
   useEffect(()=>{stop();},[visible,focused,mode,pitchTab]);
+  useEffect(()=>subscribeAudioInterruption(stop),[]);
   useEffect(()=>{if(!visible||mode!=="keyboard"){onDockHeight(0);initialized.current=false;pendingOffset.current=null;contentWidthRef.current=0;viewportWidthRef.current=0;setViewportWidth(0);}},[visible,mode,onDockHeight]);
   useEffect(()=>{
     const subscription=AppState.addEventListener("change",s=>{if(s!=="active")stop();});

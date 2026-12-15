@@ -1,3 +1,4 @@
+import { AppState } from "react-native";
 import { requireOptionalNativeModule } from "expo";
 export interface MetronomeConfig { bpm: number; beats: number; subdivision: number; accentMask: number; volume: number }
 interface AudioModule {
@@ -25,6 +26,7 @@ interface AudioModule {
   closeMedia?(): Promise<void>;
   startRecording?(uri:string): Promise<void>;
   stopRecording?(): Promise<void>;
+  audioEpoch?(): Promise<number>;
 }
 const native = requireOptionalNativeModule<AudioModule>("AriaScoreAudio");
 export const audioAvailable = native != null;
@@ -83,3 +85,13 @@ export function stopRecording(){return serial(async()=>{await native?.stopRecord
 
 export const strikeAvailable=typeof native?.strikeNote==="function";
 export function strikeNote(note:number,frequency:number,volume:number){return serial(async()=>{if(!native?.strikeNote)throw new Error("New native build required.");await native.strikeNote(note,frequency,volume);});}
+
+// A native interruption stops all voices and capture. The epoch lets UI state
+// reconcile even when the application remains in the foreground.
+export function subscribeAudioInterruption(callback:()=>void){
+ let live=true,pending=false,last:number|null=null;
+ const poll=async()=>{if(!live||pending||!native?.audioEpoch)return;pending=true;try{const next=await native.audioEpoch();if(!live)return;if(last!==null&&next!==last)callback();last=next;}catch{}finally{pending=false;}};
+ void poll();const timer=setInterval(()=>void poll(),250);
+ const sub=AppState.addEventListener("change",state=>{if(state==="active")void poll();});
+ return()=>{live=false;clearInterval(timer);sub.remove();};
+}
