@@ -38,6 +38,15 @@ let mockManifest: Record<string, unknown>;
 let mockLibrary: Record<string, unknown>;
 let mockArchivePdfs: Record<string, string> = {};
 
+jest.mock("@react-native-async-storage/async-storage", () => ({
+  __esModule: true,
+  default: {
+    getAllKeys: async () => [],
+    getItem: async () => null,
+    removeItem: async () => {},
+  },
+}));
+
 jest.mock("expo-crypto", () => ({ randomUUID: () => String(Math.random()) }));
 jest.mock("expo-application", () => ({}));
 jest.mock("expo-document-picker", () => ({}));

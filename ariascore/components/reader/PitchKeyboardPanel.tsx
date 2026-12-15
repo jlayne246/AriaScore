@@ -35,7 +35,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   const pendingOffset=useRef<number|null>(null);
   const contentWidthRef=useRef(0);
   const viewportWidthRef=useRef(0);
-  const scrollRef=useRef<ScrollView>(null);
+  const scrollRef=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const scrollX=useRef(0);
   const initialized=useRef(false);
   const [midi,setMidi]=useState(69);
