@@ -2,7 +2,7 @@ import MetronomePanel from "./reader/MetronomePanel";
 import PitchKeyboardPanel from "./reader/PitchKeyboardPanel";
 import ScoreAudioPanel from "./reader/ScoreAudioPanel";
 import ScorePulseOverlay from "./reader/ScorePulseOverlay";
-import { Animated } from "react-native";
+import { Animated, Easing } from "react-native";
 import type { ViewInstance } from "react-native";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -752,7 +752,7 @@ const RenderedScoreViewport = React.memo(
           flex: 1,
 
           backgroundColor:
-            colors.readerBackground,
+            "white",
         }}
 
         onLayout={event => {
@@ -960,6 +960,20 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [keyboardOpen,setKeyboardOpen] = useState(false);
   const [audioMode,setAudioMode]=useState<"playback"|"recording"|null>(null);
   const [keyboardHeight,setKeyboardHeight] = useState(0);
+  const dockHeight = useRef(new Animated.Value(0)).current;
+  const [dockOffset,setDockOffset] = useState(0);
+  useEffect(()=>{
+    const listener=dockHeight.addListener(({value})=>setDockOffset(Math.round(value)));
+    return()=>{dockHeight.removeListener(listener);dockHeight.stopAnimation();};
+  },[dockHeight]);
+  useEffect(()=>{
+    const animation=Animated.timing(dockHeight,{
+      toValue:keyboardOpen?keyboardHeight:0,
+      duration:220,easing:Easing.out(Easing.cubic),useNativeDriver:false,
+    });
+    animation.start();
+    return()=>animation.stop();
+  },[dockHeight,keyboardOpen,keyboardHeight]);
   const pulseOpacity = useRef(new Animated.Value(0)).current;
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -4281,7 +4295,7 @@ const handleDeleteBookmark = async (
   // console.log("thumbnailPages:", thumbnailPages.length, "totalPages:", totalPages);
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.readerBackground }}>
+    <View style={{ flex: 1, backgroundColor: "white" }}>
       
       {(
         annotationMode
@@ -4615,11 +4629,12 @@ const handleDeleteBookmark = async (
 
       {/* <GestureDetector gesture={gesture}> */}
         {isCurrentDocumentReady ? (
+          <Animated.View style={{flex:1,backgroundColor:"white",marginBottom:dockHeight}}>
           <GestureDetector gesture={readerGesture}>
             <PagerView
               // key={`${effectiveDisplayMode}-${coverOffset ? "cover" : "no-cover"}`}
               ref={pagerRef}
-              style={{ flex: 1 }}
+              style={{ flex: 1, backgroundColor:"white" }}
               initialPage={initialPagerIndex}
               offscreenPageLimit={5}
               scrollEnabled={false}
@@ -4880,6 +4895,7 @@ const handleDeleteBookmark = async (
               )}
             </PagerView>
           </GestureDetector>
+          </Animated.View>
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
             <ActivityIndicator color={colors.accent} />
@@ -4952,7 +4968,7 @@ const handleDeleteBookmark = async (
           : chromeVisible
       ) && (
         <ReaderBottomBar
-          bottomOffset={keyboardOpen?keyboardHeight:0}
+          bottomOffset={dockOffset}
           key={`${uri}:${minimumPage}:${maximumPage}`}
 
           currentPage={currentPage}

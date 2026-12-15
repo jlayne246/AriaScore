@@ -464,6 +464,7 @@ const pinch = Gesture.Pinch()
 const styles = StyleSheet.create({
   viewport: {
     flex: 1,
+    backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
