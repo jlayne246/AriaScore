@@ -1,5 +1,5 @@
-import React,{useEffect,useRef,useState} from "react";
-import {AppState,Pressable,Text,View,StyleSheet,useWindowDimensions,ScrollView} from "react-native";
+import React,{useEffect,useLayoutEffect,useRef,useState} from "react";
+import {AppState,Pressable,Text,View,StyleSheet,useWindowDimensions,ScrollView,PanResponder} from "react-native";
 import {Ionicons} from "@expo/vector-icons";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import Slider from "@react-native-community/slider";
@@ -16,13 +16,24 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   const [pitchTab,setPitchTab]=useState<"reference"|"tuner">("reference");
   const [keyWidth,setKeyWidth]=useState(52);
   const [keyHeightPreference,setKeyHeightPreference]=useState(130);
-  const resizeStart=useRef({y:0,height:130});
+  const resizeStart=useRef(130);
+  const heightRef=useRef(130);
+  const maxHeightRef=useRef(300);
+  const resizeResponder=useRef(PanResponder.create({
+    onStartShouldSetPanResponder:()=>true,
+    onMoveShouldSetPanResponder:()=>true,
+    onPanResponderGrant:()=>{resizeStart.current=heightRef.current;},
+    onPanResponderMove:(_,gesture)=>setKeyHeightPreference(Math.max(72,Math.min(maxHeightRef.current,resizeStart.current-gesture.dy))),
+    onPanResponderTerminationRequest:()=>false,
+  })).current;
   const [locked,setLocked]=useState(false);
   const [viewportWidth,setViewportWidth]=useState(0);
   const [overviewWidth,setOverviewWidth]=useState(0);
   const [offset,setOffset]=useState(0);
   const drag=useRef({pageX:0,start:0});
   const pendingOffset=useRef<number|null>(null);
+  const contentWidthRef=useRef(0);
+  const viewportWidthRef=useRef(0);
   const scrollRef=useRef<ScrollView>(null);
   const scrollX=useRef(0);
   const initialized=useRef(false);
@@ -41,7 +52,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
     void stopTone().catch(()=>{});
   };
   useEffect(()=>{stop();},[visible,focused,mode,pitchTab]);
-  useEffect(()=>{if(!visible||mode!=="keyboard"){onDockHeight(0);initialized.current=false;pendingOffset.current=null;}},[visible,mode,onDockHeight]);
+  useEffect(()=>{if(!visible||mode!=="keyboard"){onDockHeight(0);initialized.current=false;pendingOffset.current=null;contentWidthRef.current=0;viewportWidthRef.current=0;setViewportWidth(0);}},[visible,mode,onDockHeight]);
   useEffect(()=>{
     const subscription=AppState.addEventListener("change",s=>{if(s!=="active")stop();});
     return()=>{subscription.remove();generation.current++;if(timer.current)clearTimeout(timer.current);void stopTone().catch(()=>{});};
@@ -58,6 +69,17 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
       timer.current=setTimeout(()=>{if(id===generation.current){setPlaying(null);void stopTone().catch(()=>{});}},duration*1000);
     } catch(e) {if(id===generation.current){setPlaying(null);setError(e instanceof Error?e.message:"Unable to play tone.");}}
   };
+  useLayoutEffect(()=>{
+    if(!visible||mode!=="keyboard"||viewportWidth<=0)return;
+    if(!initialized.current||pendingOffset.current!==null){
+      const next=Math.max(0,Math.min(49*keyWidth-viewportWidth,pendingOffset.current??(28.5*keyWidth-viewportWidth/2)));
+      scrollX.current=next;setOffset(next);
+      // Apply the new position with the new geometry; content-size callback retries after native layout.
+      pendingOffset.current=next;
+      scrollRef.current?.scrollTo({x:next,animated:false});
+      if(contentWidthRef.current===49*keyWidth){initialized.current=true;pendingOffset.current=null;}
+    }
+  },[keyWidth,viewportWidth,visible,mode]);
   const button=(label:string,onPress:()=>void,selected=false,disabled=false)=><Pressable accessibilityRole="button" accessibilityState={{selected,disabled}} disabled={disabled} onPress={onPress}
     style={[styles.button,{backgroundColor:selected?colors.accent:colors.surfaceSecondary,borderColor:colors.border,opacity:disabled?0.5:1}]}>
     <Text style={{color:selected?colors.onAccent:colors.text,fontWeight:"600"}}>{label}</Text>
@@ -67,6 +89,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   const maxKeyHeight=Math.max(72,Math.min(300,height*0.45));
   const clampHeight=(value:number)=>Math.max(72,Math.min(maxKeyHeight,value));
   const keyHeight=clampHeight(keyHeightPreference);
+  heightRef.current=keyHeight;maxHeightRef.current=maxKeyHeight;
   const octaves=Array.from({length:7},(_,i)=>octaveKeys(i));
   const whiteWidth=keyWidth;
   const blackWidth=whiteWidth*0.58;
@@ -82,7 +105,9 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
     const next=Math.max(24,Math.min(96,keyWidth+delta));
     if(locked||next===keyWidth)return;
     stop();
-    pendingOffset.current=(scrollX.current+viewportWidth/2)*next/keyWidth-viewportWidth/2;
+    const anchor=pendingOffset.current??scrollX.current;
+    pendingOffset.current=Math.max(0,Math.min(49*next-viewportWidth,(anchor+viewportWidth/2)*next/keyWidth-viewportWidth/2));
+    setOffset(pendingOffset.current);
     setKeyWidth(next);
   };
   const flatNames:Record<number,string>={1:"D♭",3:"E♭",6:"G♭",8:"A♭",10:"B♭"};
@@ -92,9 +117,10 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   const rangeWidth=totalWidth?Math.min(overviewWidth,viewportWidth/totalWidth*overviewWidth):0;
   const iconButton=(name:keyof typeof Ionicons.glyphMap,label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={action} style={[styles.navButton,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border,opacity:disabled?0.4:1}]}><Ionicons name={name} size={19} color={colors.accent}/></Pressable>;
   return <View onLayout={docked?e=>onDockHeight(e.nativeEvent.layout.height):undefined} style={[styles.panel,docked?styles.dock:{position:"absolute",right:12,top:80,width:Math.min(380,width-24),borderRadius:14},{backgroundColor:colors.elevated,borderColor:colors.border},docked&&{paddingBottom:Math.max(8,insets.bottom)}]}>
-    {docked&&<View style={styles.resizeHandle} accessibilityRole="adjustable" accessibilityLabel="Keyboard panel height" accessibilityValue={{min:72,max:Math.round(maxKeyHeight),now:Math.round(keyHeight)}} accessibilityActions={[{name:"increment"},{name:"decrement"}]} onAccessibilityAction={e=>setKeyHeightPreference(clampHeight(keyHeight+(e.nativeEvent.actionName==="increment"?20:-20)))} onStartShouldSetResponder={()=>true} onMoveShouldSetResponder={()=>true} onResponderGrant={e=>{resizeStart.current={y:e.nativeEvent.pageY,height:keyHeight};}} onResponderMove={e=>setKeyHeightPreference(clampHeight(resizeStart.current.height+resizeStart.current.y-e.nativeEvent.pageY))} onResponderTerminationRequest={()=>false}><View pointerEvents="none" style={{width:44,height:5,borderRadius:3,backgroundColor:colors.secondaryText}}/></View>}
-    <View style={styles.row}><Text style={{flex:1,color:colors.text,fontSize:18,fontWeight:"700"}}>{docked?"Keyboard":"Pitch & Tuner"}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close pitch and keyboard" onPress={()=>{stop();onClose();}} style={styles.close}>
+    {docked&&<View style={styles.resizeHandle} accessibilityRole="adjustable" accessibilityLabel="Keyboard panel height" accessibilityValue={{min:72,max:Math.round(maxKeyHeight),now:Math.round(keyHeight)}} accessibilityActions={[{name:"increment"},{name:"decrement"}]} onAccessibilityAction={e=>setKeyHeightPreference(clampHeight(keyHeight+(e.nativeEvent.actionName==="increment"?20:-20)))} {...resizeResponder.panHandlers}><View pointerEvents="none" style={{width:44,height:5,borderRadius:3,backgroundColor:colors.secondaryText}}/></View>}
+    <View style={docked?styles.dockToolbar:styles.row}><Text style={{flex:docked?0:1,color:colors.text,fontSize:docked?14:18,fontWeight:"700"}}>{docked?"Keyboard":"Pitch & Tuner"}</Text>
+      {docked&&<><Text numberOfLines={1} style={{flex:1,color:colors.secondaryText,fontSize:11}}>{playing===null?"":noteName(playing)}</Text><Ionicons name="volume-medium-outline" size={18} color={colors.secondaryText}/><Slider style={{width:Math.min(160,width*0.26),height:32}} minimumValue={0} maximumValue={1} value={volume} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.separator} thumbTintColor={colors.accent} onSlidingComplete={v=>{stop();setVolume(v);}}/></>}
+      <Pressable accessibilityRole="button" accessibilityLabel="Close pitch and keyboard" onPress={()=>{stop();onClose();}} style={docked?styles.navButton:styles.close}>
         <Ionicons name="close" size={24} color={colors.accent}/>
       </Pressable>
     </View>
@@ -150,12 +176,17 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
       </View>
       <ScrollView horizontal ref={scrollRef} showsHorizontalScrollIndicator={false} nestedScrollEnabled scrollEnabled={!locked}
         style={{height:keyHeight,flexGrow:0,flexShrink:0}}
-        onLayout={e=>{const w=e.nativeEvent.layout.width;setViewportWidth(w);if(!initialized.current&&w>0){const next=Math.max(0,Math.min(49*keyWidth-w,28*keyWidth-w/2));initialized.current=true;scrollX.current=next;setOffset(next);scrollRef.current?.scrollTo({x:next,animated:false});}}}
-        onScroll={e=>{scrollX.current=e.nativeEvent.contentOffset.x;setOffset(scrollX.current);}} scrollEventThrottle={16}
-        onContentSizeChange={()=>{
-          if(viewportWidth<=0)return;
-          const x=pendingOffset.current??(initialized.current?scrollX.current:28*keyWidth-viewportWidth/2);
-          initialized.current=true;pendingOffset.current=null;navigate(x);
+        onLayout={e=>{const w=e.nativeEvent.layout.width;if(w!==viewportWidthRef.current){viewportWidthRef.current=w;setViewportWidth(w);}}}
+        onScroll={e=>{if(pendingOffset.current!==null)return;scrollX.current=e.nativeEvent.contentOffset.x;setOffset(scrollX.current);}} scrollEventThrottle={16}
+        onContentSizeChange={(w)=>{
+          // Height-only changes must never reset horizontal scrolling.
+          if(w===contentWidthRef.current&&initialized.current)return;
+          contentWidthRef.current=w;
+          const vw=viewportWidthRef.current;
+          if(vw<=0)return;
+          const next=Math.max(0,Math.min(w-vw,pendingOffset.current??(initialized.current?scrollX.current:28.5*keyWidth-vw/2)));
+          initialized.current=true;pendingOffset.current=null;scrollX.current=next;setOffset(next);
+          scrollRef.current?.scrollTo({x:next,animated:false});
         }}>
         <View style={[styles.keyboard,{height:keyHeight,width:49*keyWidth}]}>
           <View style={{flexDirection:"row",flex:1}}>
@@ -170,9 +201,8 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
             </Pressable>)}
         </View>
       </ScrollView>
-      <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{playing===null?"Tap a key to hear its pitch":noteName(playing)+" · "+noteFrequency(playing,a4).toFixed(2)+" Hz"}</Text>
     </>}
-    {(docked||pitchTab==="reference")&&<View style={styles.row}><Ionicons name="volume-medium-outline" size={22} color={colors.secondaryText}/>
+    {!docked&&pitchTab==="reference"&&<View style={styles.row}><Ionicons name="volume-medium-outline" size={22} color={colors.secondaryText}/>
       <Slider style={{flex:1,height:36}} minimumValue={0} maximumValue={1} value={volume} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.separator} thumbTintColor={colors.accent} onSlidingComplete={v=>{stop();setVolume(v);}}/>
       <Text style={{color:colors.secondaryText}}>{Math.round(volume*100)}%</Text>
     </View>}
@@ -187,7 +217,8 @@ const styles=StyleSheet.create({
   button:{minHeight:42,borderWidth:1,borderRadius:8,paddingHorizontal:10,alignItems:"center",justifyContent:"center"},
   close:{width:44,height:44,alignItems:"center",justifyContent:"center"},
   navButton:{width:38,height:38,borderWidth:1,borderRadius:8,alignItems:"center",justifyContent:"center"},
-  resizeHandle:{height:22,alignItems:"center",justifyContent:"center",marginTop:-4},
+  resizeHandle:{height:18,alignItems:"center",justifyContent:"center",marginTop:-4},
+  dockToolbar:{height:34,flexDirection:"row",alignItems:"center",gap:6},
   navigatorRow:{flexDirection:"row",alignItems:"center",gap:6,height:40,flexShrink:0},
   overview:{flexBasis:0,flexGrow:1,flexShrink:1,minWidth:40,height:38,alignSelf:"center",borderWidth:1,borderRadius:4,overflow:"hidden",backgroundColor:"#ECECEC"},
   keyboard:{height:140,position:"relative",borderRadius:6,overflow:"hidden",borderWidth:1,borderColor:"#6B7280"},
