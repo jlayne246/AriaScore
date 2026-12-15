@@ -51,6 +51,8 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   useEffect(()=>{if(!prefsReady||!visible||mode!=="keyboard"||!viewportWidth||!initialized.current)return;const center=(offset+viewportWidth/2)/keyWidth;savedCenter.current=center;const timer=setTimeout(()=>{void saveMusicPreferences("keyboard",{center}).catch(()=>{});},250);return()=>clearTimeout(timer);},[prefsReady,offset,viewportWidth,keyWidth,visible,mode]);
   const heldRef=useRef(new Set<number>());
   const fingers=useRef(new Map<number,number>());
+  const sustainReleases=useRef(new Map<number,ReturnType<typeof setTimeout>>());
+  const clearSustainReleases=()=>{for(const timer of sustainReleases.current.values())clearTimeout(timer);sustainReleases.current.clear();};
   const keyboardOrigin=useRef<{x:number;y:number}|null>(null);
   const [error,setError]=useState("");
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
@@ -60,7 +62,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
     if(timer.current)clearTimeout(timer.current);
     timer.current=null;
     setPlaying(null);
-    heldRef.current.clear();fingers.current.clear();keyboardOrigin.current=null;setHeld([]);
+    clearSustainReleases();heldRef.current.clear();fingers.current.clear();keyboardOrigin.current=null;setHeld([]);
     void allNotesOff().catch(()=>{});
     void stopTone().catch(()=>{});
   };
@@ -69,15 +71,22 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   useEffect(()=>{if(!visible||mode!=="keyboard"){onDockHeight(0);initialized.current=false;pendingOffset.current=null;contentWidthRef.current=0;viewportWidthRef.current=0;setViewportWidth(0);}},[visible,mode,onDockHeight]);
   useEffect(()=>{
     const subscription=AppState.addEventListener("change",s=>{if(s!=="active")stop();});
-    return()=>{subscription.remove();generation.current++;if(timer.current)clearTimeout(timer.current);void allNotesOff().catch(()=>{});void stopTone().catch(()=>{});};
+    return()=>{subscription.remove();clearSustainReleases();generation.current++;if(timer.current)clearTimeout(timer.current);void allNotesOff().catch(()=>{});void stopTone().catch(()=>{});};
   },[]);
   const syncFingers=()=>{
     const next=new Set(fingers.current.values());
     const changes=keyboardNoteChanges(heldRef.current,next);
     if(!changes.off.length&&!changes.on.length)return;
     heldRef.current=next;setHeld([...next]);
-    if(sustain&&polyphonyAvailable){for(const note of changes.off)void noteOff(note).catch(()=>{});}
+    if(sustain&&polyphonyAvailable){for(const note of changes.off){
+      const pending=sustainReleases.current.get(note);if(pending)clearTimeout(pending);
+      sustainReleases.current.set(note,setTimeout(()=>{
+        sustainReleases.current.delete(note);
+        if(!heldRef.current.has(note))void noteOff(note).catch(()=>{});
+      },2200));
+    }}
     for(const note of changes.on){
+      const pending=sustainReleases.current.get(note);if(pending)clearTimeout(pending);sustainReleases.current.delete(note);
       if(polyphonyAvailable&&(sustain||strikeAvailable)){
         void (sustain?noteOn(note,noteFrequency(note,a4),volume):strikeNote(note,noteFrequency(note,a4),volume)).catch(e=>setError(String(e)));
       }else void sound(note,true);
@@ -99,7 +108,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
     syncFingers();
     if(ending&&native.touches.length===0){fingers.current.clear();syncFingers();keyboardOrigin.current=null;}
   };
-  const cancelTouches=()=>{fingers.current.clear();keyboardOrigin.current=null;syncFingers();void allNotesOff().catch(()=>{});};
+  const cancelTouches=()=>{stop();};
   const accessibilityPlay=(note:number)=>{void sound(note,true);};
   const sound=async(note:number,piano:boolean)=>{
     if(!tonesAvailable)return;
@@ -163,7 +172,7 @@ export default function PitchKeyboardPanel({visible,focused,onClose,mode,onDockH
   return <View onLayout={docked?e=>onDockHeight(e.nativeEvent.layout.height):undefined} style={[styles.panel,docked?styles.dock:{position:"absolute",right:12,top:80,width:Math.min(380,width-24),borderRadius:14},{backgroundColor:colors.elevated,borderColor:colors.border},docked&&{paddingBottom:Math.max(8,insets.bottom)}]}>
     {docked&&<View style={styles.resizeHandle} accessibilityRole="adjustable" accessibilityLabel="Keyboard panel height" accessibilityValue={{min:72,max:Math.round(maxKeyHeight),now:Math.round(keyHeight)}} accessibilityActions={[{name:"increment"},{name:"decrement"}]} onAccessibilityAction={e=>setKeyHeightPreference(clampHeight(keyHeight+(e.nativeEvent.actionName==="increment"?20:-20)))} {...resizeResponder.panHandlers}><View pointerEvents="none" style={{width:44,height:5,borderRadius:3,backgroundColor:colors.secondaryText}}/></View>}
     <View style={docked?styles.dockToolbar:styles.row}><Text style={{flex:docked?0:1,color:colors.text,fontSize:docked?14:18,fontWeight:"700"}}>{docked?"Keyboard":"Pitch & Tuner"}</Text>
-      {docked&&<><Pressable accessibilityRole="button" accessibilityLabel="Sustain" accessibilityState={{selected:sustain}} onPress={()=>{stop();setSustain(v=>!v);}} style={[styles.navButton,{backgroundColor:sustain?colors.selectedBackground:colors.surfaceSecondary,borderColor:colors.border}]}><Text style={{color:sustain?colors.accent:colors.secondaryText,fontSize:10,fontWeight:"700"}}>SUS</Text></Pressable><Text numberOfLines={1} style={{flex:1,color:colors.secondaryText,fontSize:11}}>{playing===null?"":noteName(playing)}</Text><Ionicons name="volume-medium-outline" size={18} color={colors.secondaryText}/><Slider style={{width:Math.min(160,width*0.26),height:32}} minimumValue={0} maximumValue={1} value={volume} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.separator} thumbTintColor={colors.accent} onSlidingComplete={v=>{stop();setVolume(v);}}/></>}
+      {docked&&<><Pressable accessibilityRole="button" accessibilityLabel="Sustain (extend notes after release)" accessibilityState={{selected:sustain}} onPress={()=>{stop();setSustain(v=>!v);}} style={[styles.navButton,{backgroundColor:sustain?colors.selectedBackground:colors.surfaceSecondary,borderColor:colors.border}]}><Text style={{color:sustain?colors.accent:colors.secondaryText,fontSize:10,fontWeight:"700"}}>SUS</Text></Pressable><Text numberOfLines={1} style={{flex:1,color:colors.secondaryText,fontSize:11}}>{playing===null?"":noteName(playing)}</Text><Ionicons name="volume-medium-outline" size={18} color={colors.secondaryText}/><Slider style={{width:Math.min(160,width*0.26),height:32}} minimumValue={0} maximumValue={1} value={volume} minimumTrackTintColor={colors.accent} maximumTrackTintColor={colors.separator} thumbTintColor={colors.accent} onSlidingComplete={v=>{stop();setVolume(v);}}/></>}
       <Pressable accessibilityRole="button" accessibilityLabel="Close pitch and keyboard" onPress={()=>{stop();onClose();}} style={docked?styles.navButton:styles.close}>
         <Ionicons name="close" size={24} color={colors.accent}/>
       </Pressable>
