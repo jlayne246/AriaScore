@@ -1,5 +1,5 @@
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 
 import {
   View,
@@ -31,6 +31,7 @@ export interface SetlistMenuAction {
   destructive?: boolean;
   separatorBefore?: boolean;
   disabled?: boolean;
+  afterClose?: boolean;
 }
 
 interface Props {
@@ -43,9 +44,31 @@ export default function SetlistContextMenu({
   accessibilityLabel = "More options",
 }: Props) {
   const { colors } = useAppTheme();
+  const pendingAction = useRef<(() => void) | null>(null);
+  const frame = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    pendingAction.current = null;
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+  }, []);
+
+  const handleClose = () => {
+    const action = pendingAction.current;
+    pendingAction.current = null;
+    if (!action) return;
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    // Match the Library export handoff: dismiss the popup before mounting a modal.
+    frame.current = requestAnimationFrame(() => {
+      frame.current = requestAnimationFrame(() => {
+        frame.current = null;
+        action();
+      });
+    });
+  };
 
   return (
     <Menu
+      onClose={handleClose}
       renderer={Popover}
       rendererProps={{
         placement: "bottom",
@@ -103,7 +126,11 @@ export default function SetlistContextMenu({
               )}
 
               <MenuOption
-                onSelect={action.onPress}
+                onSelect={() => {
+                  if (action.disabled) return;
+                  if (action.afterClose) pendingAction.current = action.onPress;
+                  else action.onPress();
+                }}
                 disabled={action.disabled}
               >
                 <View style={styles.menuRow}>

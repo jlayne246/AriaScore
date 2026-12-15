@@ -81,9 +81,6 @@ export default function SetlistDetailHeader({
           {title}
         </Text>
 
-        {onExport && <TouchableOpacity onPress={onExport} style={styles.action} accessibilityRole="button" accessibilityLabel="Export setlist">
-          <Ionicons name="share-outline" size={23} color={colors.accent} />
-        </TouchableOpacity>}
         <SetlistContextMenu
           accessibilityLabel="Setlist options"
           actions={[
@@ -106,10 +103,18 @@ export default function SetlistDetailHeader({
               onPress: onEditNotes,
             },
             {
+              id: "export",
+              label: "Export Setlist",
+              icon: "share-outline",
+              separatorBefore: true,
+              disabled: !onExport,
+              afterClose: true,
+              onPress: () => onExport?.(),
+            },
+            {
               id: "settings",
               label: "Setlist Settings",
               icon: "settings-outline",
-              separatorBefore: true,
               onPress: onSettings,
             },
             {
