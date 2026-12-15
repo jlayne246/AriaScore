@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from "react";
 import {AppState,PermissionsAndroid,Platform,Pressable,Text,View} from "react-native";
 import {useAppTheme} from "../../utils/theme/useAppTheme";
 import {tunerAvailable,requestTunerPermission,startTuner,stopTuner,tunerFrequency,subscribeAudioInterruption,tunerLevel,tunerSensitivityAvailable,setTunerSensitivity} from "../../native/AriaScoreAudio";
-import {pitchReading} from "../../src/services/audio/tuner";
+import {pitchReading,createPitchStabilizer} from "../../src/services/audio/tuner";
 import Svg,{Line,Circle,Path,Text as SvgText} from "react-native-svg";
 
 export default function TunerPanel({active,a4}:{active:boolean;a4:number}) {
@@ -25,19 +25,14 @@ export default function TunerPanel({active,a4}:{active:boolean;a4:number}) {
   useEffect(()=>{
     if(!listening)return;
     let cancelled=false,pending=false;
-    const samples:number[]=[];
-    let lastValid=0;
+    const stabilizer=createPitchStabilizer();
     const timer=setInterval(()=>{
       if(pending)return;pending=true;
       void Promise.all([tunerFrequency(),tunerLevel()]).then(([value,db])=>{
         if(cancelled)return;
         setLevel(db);
-        if(!Number.isFinite(value)||value<=0){if(Date.now()-lastValid>180){samples.length=0;setFrequency(0);}return;}
-        lastValid=Date.now();
-        if(samples.length&&Math.abs(1200*Math.log2(value/samples[samples.length-1]))>70)samples.length=0;
-        samples.push(value);if(samples.length>3)samples.shift();
-        setFrequency([...samples].sort((a,b)=>a-b)[Math.floor(samples.length/2)]);
-      }).catch(()=>{if(!cancelled)setFrequency(0);}).finally(()=>{pending=false;});
+        setFrequency(stabilizer.update(value,Date.now()));
+      }).catch(()=>{if(!cancelled)setFrequency(stabilizer.update(0,Date.now()));}).finally(()=>{pending=false;});
     },65);
     return()=>{cancelled=true;clearInterval(timer);};
   },[listening]);

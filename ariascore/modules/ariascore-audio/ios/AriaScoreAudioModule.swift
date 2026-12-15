@@ -336,15 +336,34 @@ public class AriaScoreAudioModule: Module {
       low.append(sum/8)
     }
     let lower=yin(low,sampleRate/8,16,600,threshold)
-    if lower>0 && upper>0 {
-      let ratio=upper/lower
-      if ratio>=1.8 && abs(ratio-ratio.rounded())<0.06*ratio.rounded(){return lower}
-      return lower<180 ? lower:upper
+    // Compare both periods against the same full-rate input.
+    let highError=periodError(x,sampleRate,upper)
+    let lowError=periodError(x,sampleRate,lower)
+    let limit=threshold*1.5
+    if highError>limit && lowError>limit{return 0}
+    if highError>limit{return lower}
+    if lowError>limit{return upper}
+    return lowError+0.035<highError ? lower:upper
+  }
+  private func periodError(_ x:[Double],_ rate:Double,_ hz:Double)->Double {
+    guard hz>0,hz.isFinite else{return .infinity}
+    let lag=rate/hz
+    let whole=Int(floor(lag))
+    let fraction=lag-Double(whole)
+    let start=max(whole+1,x.count-2048)
+    guard start<x.count else{return .infinity}
+    let mean=x.reduce(0,+)/Double(x.count)
+    var error=0.0,power=0.0
+    for i in start..<x.count {
+      let a=x[i]-mean
+      let b=x[i-whole]*(1-fraction)+x[i-whole-1]*fraction-mean
+      error+=(a-b)*(a-b)
+      power+=a*a+b*b
     }
-    return upper>0 ? upper:lower
+    return power>1e-20 ? error/power:.infinity
   }
   private func yin(_ x:[Double],_ sampleRate:Double,_ minHz:Double,_ maxHz:Double,_ threshold:Double)->Double {
-    let maxLag=min(x.count/3,Int(sampleRate/minHz)+2)
+    let maxLag=min(x.count/2-1,Int(sampleRate/minHz)+2)
     let minLag=max(2,Int(sampleRate/maxHz))
     guard maxLag>minLag+1 else{return 0}
     var d=[Double](repeating:0,count:maxLag+1)

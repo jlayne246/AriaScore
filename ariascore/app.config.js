@@ -123,7 +123,7 @@ export default ({ config }) => {
     },
 
     // Bump this runtime whenever native code or native dependencies change.
-    runtimeVersion: "2.0.0-audio.8",
+    runtimeVersion: "2.0.0-audio.9",
 
     updates: {
       ...config.updates,

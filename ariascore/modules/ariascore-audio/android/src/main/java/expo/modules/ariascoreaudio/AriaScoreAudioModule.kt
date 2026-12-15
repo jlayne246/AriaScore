@@ -282,16 +282,36 @@ class AriaScoreAudioModule : Module() {
         // simply because the fundamental is too slow for the short estimator.
         val low=DoubleArray(x.size/8){i->var sum=0.0;for(j in 0..7)sum+=x[i*8+j];sum/8}
         val lower=yin(low,sampleRate/8,16.0,600.0,threshold)
-        if(lower>0 && upper>0){
-            val ratio=upper/lower
-            if(ratio>=1.8 && abs(ratio-round(ratio))<0.06*round(ratio))return lower
-            if(lower<180)return lower
-            return upper
+        // Compare candidates against the same undecimated samples. A longer
+        // period is not evidence of a lower fundamental unless it fits better.
+        val highError=periodError(x,sampleRate,upper)
+        val lowError=periodError(x,sampleRate,lower)
+        val limit=threshold*1.5
+        if(highError>limit && lowError>limit)return 0.0
+        if(highError>limit)return lower
+        if(lowError>limit)return upper
+        return if(lowError+0.035<highError)lower else upper
+    }
+    private fun periodError(x:DoubleArray,rate:Double,hz:Double):Double {
+        if(hz<=0 || !hz.isFinite())return Double.POSITIVE_INFINITY
+        val lag=rate/hz
+        val whole=floor(lag).toInt()
+        val fraction=lag-whole
+        val start=max(whole+1,x.size-2048)
+        if(start>=x.size)return Double.POSITIVE_INFINITY
+        var error=0.0
+        var power=0.0
+        val mean=x.average()
+        for(i in start until x.size){
+            val a=x[i]-mean
+            val b=x[i-whole]*(1-fraction)+x[i-whole-1]*fraction-mean
+            error+=(a-b)*(a-b)
+            power+=a*a+b*b
         }
-        return if(upper>0)upper else lower
+        return if(power>1e-20)error/power else Double.POSITIVE_INFINITY
     }
     private fun yin(x:DoubleArray,sampleRate:Double,minHz:Double,maxHz:Double,threshold:Double):Double {
-        val maxLag=min(x.size/3,(sampleRate/minHz).toInt()+2)
+        val maxLag=min(x.size/2-1,(sampleRate/minHz).toInt()+2)
         val minLag=max(2,(sampleRate/maxHz).toInt())
         if(maxLag<=minLag+1)return 0.0
         val d=DoubleArray(maxLag+1)
