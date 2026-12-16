@@ -42,7 +42,7 @@ export default function AppAlertHost(){
           const cancel=button.style==="cancel",danger=button.style==="destructive";
           const background=cancel?colors.surfaceSecondary:danger?colors.danger:colors.accent;
           const foreground=cancel?colors.text:danger?colors.onDanger:colors.onAccent;
-          return <TouchableOpacity key={index} accessibilityRole="button" onPress={()=>respond(index)} style={[styles.button,{backgroundColor:background},stack&&{width:"100%"}]}>
+          return <TouchableOpacity key={index} accessibilityRole="button" onPress={()=>respond(index)} style={[styles.button,{backgroundColor:background},stack&&{width:"100%",flexBasis:"auto",flexGrow:0}]}>
             <Text style={[styles.label,{color:foreground}]}>{button.text??"OK"}</Text>
           </TouchableOpacity>;
         })}

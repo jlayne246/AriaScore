@@ -1016,7 +1016,7 @@ export default function SetlistsScreen() {
         return (
           <SetlistCard
             item={setlist}
-            cloudStatus={local?(remote?.status==="conflict"?"Cloud conflict":remote?.status==="update-available"?"Cloud update available":remote?"On device · cloud copy":"Local only"):undefined}
+            cloudStatus={local?(remote?.status==="conflict"?"Cloud conflict":remote?.status==="update-available"?"Cloud update available":remote?"On device · On cloud":"Local only"):undefined}
             cloudActions={local&&(!remote||remote.status==="on-device")?[{id:"publish-cloud",label:remote?"Publish setlist changes":"Sync setlist to cloud",icon:"cloud-upload-outline",disabled:cloudBusy,afterClose:true,onPress:()=>AppAlert.alert("Publish setlist?",setlist.name+" and any missing referenced scores will be uploaded to Google Drive. Previously uploaded scores are not replaced.",[{text:"Cancel",style:"cancel"},{text:"Publish",onPress:()=>{void runCloud(()=>publishSetlist(setlist.id,local.cloudId));}}])}]:undefined}
             subtitle={
               searching

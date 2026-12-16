@@ -795,7 +795,7 @@ const LibraryScreen = () => {
     }
     const statusMap:{[key:string]:{label:string;icon:keyof typeof Ionicons.glyphMap}}={
       "local-only":{label:"Local only",icon:"phone-portrait-outline"},
-      "cloud-copy":{label:"On device · cloud copy",icon:"cloud-done-outline"},
+      "cloud-copy":{label:"On device · On cloud",icon:"cloud-done-outline"},
       "cloud-only":{label:"Cloud only",icon:"cloud-download-outline"},
       "update-available":{label:"Cloud update available",icon:"sync-outline"},
       "conflict":{label:"Cloud conflict",icon:"alert-circle-outline"},
