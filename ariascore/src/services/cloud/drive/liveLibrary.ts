@@ -735,7 +735,7 @@ async function pullMissingSetlists(s:Session,canContinue:()=>boolean,limit=Infin
     }catch(error){onItem(0,error);}
   }
 }
-/** Full-library foreground reconciliation; selected-score publication remains separate. */
+/** Full-library foreground reconciliation (push and pull); selected-score publication remains separate. */
 export async function syncEntireLibrary(cancel:()=>boolean,report:(progress:BulkProgress)=>void):Promise<BulkProgress>{
  return exclusive(async()=>{
   const s=await openSession();await drain(s);await discoverPdfs(s,true,()=>!cancel());await reconcileExistingScores(s.db,s.scope,true);
