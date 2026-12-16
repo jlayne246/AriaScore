@@ -280,8 +280,8 @@ export const groupLibraryMusic = (
       if (a === "Unknown Creator") return 1;
       if (b === "Unknown Creator") return -1;
 
-      if (a === "#") return 1;
-      if (b === "#") return -1;
+      if (a === "#") return -1;
+      if (b === "#") return 1;
 
       return compareText(a, b) * direction;
     })
