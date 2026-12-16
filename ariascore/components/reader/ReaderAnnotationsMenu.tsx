@@ -758,11 +758,14 @@ export default function ReaderAnnotationsMenu({
           <Ionicons name={icon} size={21} color={colors.accent}/>
         </Pressable>
       );
-      const actionRow = (icon: keyof typeof Ionicons.glyphMap, label: string, action: () => void, unavailable = false, destructive = false) => (
+      const actionRow = (icon: keyof typeof Ionicons.glyphMap, label: string, action: () => void, unavailable = false, destructive = false, description?: string) => (
         <Pressable accessibilityRole="button" disabled={disabled || unavailable} onPress={action}
           style={[styles.layerAction, (disabled || unavailable) && styles.disabledTrigger]}>
           <Ionicons name={icon} size={20} color={destructive ? colors.danger : colors.accent}/>
-          <Text style={{color:destructive ? colors.danger : colors.text, flex:1}}>{label}</Text>
+          <View style={styles.layerActionDetails}>
+            <Text style={[description && styles.layerActionTitle,{color:destructive ? colors.danger : colors.text}]}>{label}</Text>
+            {!!description && <Text numberOfLines={2} style={[styles.layersEntryDescription,{color:colors.secondaryText}]}>{description}</Text>}
+          </View>
         </Pressable>
       );
       const beginName = (layer?: AnnotationLayer) => {
@@ -809,15 +812,15 @@ export default function ReaderAnnotationsMenu({
       if (target) {
         const index = layers.indexOf(target);
         return <View style={styles.layerPanel}>
-          <Text numberOfLines={1} style={{color:colors.secondaryText,fontWeight:"600"}}>{target.name}</Text>
-          {actionRow("pencil-outline","Rename",()=>beginName(target))}
+          {actionRow("pencil-outline","Rename",()=>beginName(target),false,false,"Change layer name")}
           {actionRow("copy-outline","Duplicate",()=>{
             const id=Date.now()+"-"+Math.random().toString(36).slice(2);
             const next=[...layers];next.splice(index+1,0,{...target,id,name:target.name.slice(0,70)+" copy",locked:false});
             update(next,id,{type:"duplicate",sourceId:target.id,destinationId:id});setLayerActionsId(undefined);
-          })}
-          {actionRow("swap-horizontal-outline","Move markings",()=>{setLayerActionsId(undefined);setMovingId(target.id);},target.locked||!layers.some(item=>item.id!==target.id&&item.visible&&!item.locked))}
-          {actionRow("trash-outline","Delete",()=>setDeleteLayerId(target.id),layers.length===1||target.locked,true)}
+          },false,false,"Create an independent copy")}
+          {actionRow("swap-horizontal-outline","Move markings",()=>{setLayerActionsId(undefined);setMovingId(target.id);},target.locked||!layers.some(item=>item.id!==target.id&&item.visible&&!item.locked),false,"Transfer annotations to another layer")}
+          <View style={[styles.layersEntryDivider,{backgroundColor:colors.separator}]}/>
+          {actionRow("trash-outline","Delete layer",()=>setDeleteLayerId(target.id),layers.length===1||target.locked,true,"Remove layer and its annotations")}
         </View>;
       }
       const renderLayer = (layer: AnnotationLayer, index: number) => {
@@ -1009,8 +1012,9 @@ export default function ReaderAnnotationsMenu({
         ? `${activeTool.label}, annotation tools`
         : "Annotations";
 
+  const actionLayer = managingLayers ? layers?.find(layer => layer.id === layerActionsId) : undefined;
   const panelTitle =
-    managingLayers ? (editingLayerName ? (renamingId ? "Rename layer" : "New layer") : movingId ? "Move markings" : layerActionsId ? "Layer actions" : "Layers") : managingLinks
+    managingLayers ? (editingLayerName ? (renamingId ? "Rename layer" : "New layer") : movingId ? "Move markings" : actionLayer ? actionLayer.name : "Layers") : managingLinks
       ? "Manage Links"
       : category ??
         configuredTool?.label ??
@@ -1137,6 +1141,7 @@ export default function ReaderAnnotationsMenu({
           >
             <AnnotationMenuHeader
               title={panelTitle}
+              subtitle={actionLayer ? "Layer actions" : undefined}
 
               icon={
                 managingLayers ? "layers-outline" : configuredTool?.icon ??
@@ -1242,6 +1247,8 @@ const styles = StyleSheet.create({
   layerIcon: {width:38,height:44,alignItems:"center",justifyContent:"center"},
   layerTitle: {flex:1,minWidth:0,paddingVertical:8,gap:3},
   layerOrderControls: {flexDirection:"row",alignItems:"center"},
+  layerActionDetails: {flex:1,minWidth:0,gap:3},
+  layerActionTitle: {fontSize:14,fontWeight:"600"},
   layerAction: {flexDirection:"row",alignItems:"center",gap:10,minHeight:44,paddingHorizontal:10,paddingVertical:8,borderRadius:8},
   layerInput: {borderWidth:1,borderRadius:8,padding:12,fontSize:15},
   layerEditorActions: {flexDirection:"row",justifyContent:"flex-end",gap:6},

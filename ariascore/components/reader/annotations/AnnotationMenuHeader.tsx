@@ -23,6 +23,7 @@ import type {
 
 interface Props {
   title: string;
+  subtitle?: string;
 
   icon?: AnnotationIcon;
 
@@ -37,6 +38,7 @@ interface Props {
 
 export default function AnnotationMenuHeader({
   title,
+  subtitle,
 
   icon = "pencil-outline",
 
@@ -82,20 +84,12 @@ export default function AnnotationMenuHeader({
         </Pressable>
       )}
 
-      <Text
-        numberOfLines={1}
-
-        accessibilityRole="header"
-
-        style={[
-          styles.title,
-          {
-            color: colors.text,
-          },
-        ]}
-      >
-        {title}
-      </Text>
+      <View style={styles.heading}>
+        <Text numberOfLines={1} accessibilityRole="header" style={[styles.title,{color:colors.text}]}>
+          {title}
+        </Text>
+        {!!subtitle && <Text numberOfLines={1} style={[styles.subtitle,{color:colors.secondaryText}]}>{subtitle}</Text>}
+      </View>
 
       {onAdd ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Add layer" onPress={onAdd} style={styles.confirmButton}>
@@ -197,8 +191,9 @@ const styles = StyleSheet.create({
     marginRight: -6,
   },
 
+  heading: {flex:1,minWidth:0,gap:2},
+  subtitle: {fontSize:12,lineHeight:16,fontWeight:"400"},
   title: {
-    flex: 1,
 
     fontSize: 18,
     fontWeight: "700",
