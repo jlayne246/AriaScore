@@ -6,7 +6,7 @@ import SettingsSection from "./SettingsSection";
 import { googleDriveAuthAvailable } from "../../src/services/cloud/drive/nativeAuth";
 import { runCloudDiagnostics, type DiagnosticsResult } from "../../src/services/cloud/drive/diagnostics";
 
-export default function CloudDiagnosticsSection() {
+export default function CloudDiagnosticsSection({embedded=false}:{embedded?:boolean}={}) {
   const { colors } = useAppTheme();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<DiagnosticsResult>();
@@ -20,9 +20,8 @@ export default function CloudDiagnosticsSection() {
     catch (failure) { setError(failure instanceof Error ? failure.message : "Cloud diagnostics failed."); }
     finally { setBusy(false); }
   };
-  return (
-    <SettingsSection title="Cloud & Sync (Experimental)">
-      <View style={{ padding: 16, gap: 8 }}>
+  const content=(
+      <View style={{ padding: embedded?12:16, gap: 10 }}>
         <Text style={{ color: colors.text, fontSize: 16, fontWeight: "500" }}>Google Drive diagnostics</Text>
         <Text style={{ color: colors.secondaryText, fontSize: 13 }}>
           Tests authorization, storage quota, synthetic PDF transfer and revision synchronization in a separate Drive folder. Your existing score library is not accessed or changed.
@@ -32,7 +31,7 @@ export default function CloudDiagnosticsSection() {
           "This creates or reuses AriaScore Cloud Diagnostics in your Google Drive and uploads a small synthetic PDF and revision. No personal scores are uploaded.",
           [{ text: "Cancel", style: "cancel" }, { text: "Run test", onPress: () => { void run(); } }],
         )} style={{ paddingVertical: 12, alignItems: "center", opacity: busy || !available ? 0.5 : 1 }}>
-          {busy ? <ActivityIndicator color={colors.accent} /> : <Text style={{ color: colors.accent, fontWeight: "600" }}>Connect Google Drive & run test</Text>}
+          {busy ? <ActivityIndicator color={colors.accent} /> : <Text style={{ color: colors.accent, fontWeight: "600" }}>Run diagnostic test</Text>}
         </TouchableOpacity>
         {!available && <Text style={{ color: colors.secondaryText }}>Requires a new Android preview build.</Text>}
         {error && <Text accessibilityRole="alert" style={{ color: colors.text }}>Test failed: {error}</Text>}
@@ -46,6 +45,6 @@ export default function CloudDiagnosticsSection() {
           <Text style={{ color: colors.secondaryText }}>Previous synthetic PDF: {result.previousPdfVerified ? "Download verified" : "None verified yet"}</Text>
         </View>}
       </View>
-    </SettingsSection>
   );
+  return embedded?content:<SettingsSection title="Cloud diagnostics">{content}</SettingsSection>;
 }

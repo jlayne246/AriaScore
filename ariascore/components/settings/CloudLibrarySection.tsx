@@ -4,6 +4,8 @@ import Constants from "expo-constants";
 import { Ionicons } from "@expo/vector-icons";
 import SettingsSection from "./SettingsSection";
 import BulkCloudUploadModal from "./BulkCloudUploadModal";
+import CloudDiagnosticsSection from "./CloudDiagnosticsSection";
+import {readCloudActivity,type UploadReceipt,type CachedQuota} from "../../src/services/cloud/cloudActivity";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { googleDriveAuthAvailable } from "../../src/services/cloud/drive/nativeAuth";
 import { disconnectCloud, getCloudBinding, refreshCloud, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
@@ -11,45 +13,75 @@ import { disconnectCloud, getCloudBinding, refreshCloud, type CloudBinding, type
 export default function CloudLibrarySection() {
   const { colors } = useAppTheme();
   const [binding,setBinding] = useState<CloudBinding|null>(null);
-  const [data,setData] = useState<CloudView>();
+  const [upload,setUpload]=useState<UploadReceipt>();
+  const [storage,setStorage]=useState<CachedQuota>();
+  const [advanced,setAdvanced]=useState(false);
   const [busy,setBusy] = useState(false);
   const [bulkOpen,setBulkOpen]=useState(false);
   const [error,setError] = useState<string>();
-  useEffect(() => { void getCloudBinding().then(setBinding).catch(() => setError("Cloud connection could not be read.")); }, []);
-  if (Constants.expoConfig?.extra?.appVariant !== "preview" || !googleDriveAuthAvailable()) return null;
+  const loadActivity=async()=>{const current=await getCloudBinding();setBinding(current);if(current?.enabled){const activity=await readCloudActivity(current);setUpload(activity.upload);setStorage(activity.storage);}else{setUpload(undefined);setStorage(undefined);}};
+  useEffect(() => { void loadActivity().catch(() => setError("Cloud connection could not be read.")); }, []);
+  if (Constants.expoConfig?.extra?.appVariant !== "preview") return null;
+  if(!googleDriveAuthAvailable())return <CloudDiagnosticsSection/>;
   const execute = async (action: () => Promise<CloudView>) => {
     setBusy(true); setError(undefined);
-    try { const result = await action(); setBinding(result.binding); setData(result); }
+    try { const result = await action(); setBinding(result.binding); await loadActivity(); }
     catch (e) {
       const message = e instanceof Error ? e.message : "Cloud operation failed";
       setError(/https?:\/\/|Bearer |access_token|upload_id/i.test(message) ? "Cloud operation failed. Check Google authorization and connectivity." : message);
       void getCloudBinding().then(setBinding).catch(() => {});
     } finally { setBusy(false); }
   };
-  const button = (label: string, action: () => void, icon: keyof typeof Ionicons.glyphMap) => (
-    <TouchableOpacity disabled={busy} onPress={action} style={{flexDirection:"row",alignItems:"center",gap:10,paddingVertical:12,opacity:busy?0.5:1}}>
-      <Ionicons name={icon} size={21} color={colors.accent}/><Text style={{color:colors.accent,fontWeight:"600",flex:1}}>{label}</Text>
-    </TouchableOpacity>
-  );
+  const row=(label:string,detail:string,icon:keyof typeof Ionicons.glyphMap,action:()=>void,destructive=false)=><TouchableOpacity accessibilityRole="button" disabled={busy} onPress={action} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:13,opacity:busy?0.5:1}}>
+    <Ionicons name={icon} size={23} color={destructive?colors.danger:colors.accent}/><View style={{flex:1,gap:4}}><Text style={{color:destructive?colors.danger:colors.text,fontSize:15,fontWeight:"600"}}>{label}</Text><Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>{detail}</Text></View><Ionicons name="chevron-forward" size={18} color={colors.tertiaryText}/>
+  </TouchableOpacity>;
+  const divider=<View style={{height:1,backgroundColor:colors.separator}}/>;
+  const enabled=binding?.enabled===true;
+  const quota=storage?.quota;
+  const ratio=quota?.usedBytes!==undefined&&quota.limitBytes&&quota.limitBytes>0?Math.max(0,Math.min(100,quota.usedBytes/quota.limitBytes*100)):undefined;
+  const gb=(value?:number)=>value===undefined?"Unknown":(value/1e9).toFixed(2)+" GB";
+  const uploadTitle=upload?.outcome==="success"?"Upload complete":upload?.outcome==="attention"?"Items need review":upload?.outcome==="cancelled"?"Upload cancelled":"Upload interrupted";
   return <SettingsSection title="Cloud & Sync">
-    <View style={{padding:16,gap:10}}>
+    <View style={{padding:16,gap:14}}>
       <View style={{flexDirection:"row",alignItems:"center",gap:12}}>
-        <Ionicons name="cloud-outline" size={26} color={colors.accent}/>
-        <View style={{flex:1,gap:3}}>
+        <View style={{width:48,height:48,borderRadius:12,backgroundColor:colors.selectedBackground,alignItems:"center",justifyContent:"center"}}><Ionicons name="cloud-outline" size={28} color={colors.accent}/></View>
+        <View style={{flex:1,gap:4}}>
           <Text style={{fontSize:17,fontWeight:"600",color:colors.text}}>Google Drive</Text>
-          <Text style={{color:colors.secondaryText}}>{binding?.enabled ? binding.account : "Not connected"}</Text>
+          <Text selectable style={{color:colors.secondaryText,fontSize:13}}>{enabled?binding?.account:"Not connected"}</Text>
         </View>
+        <View style={{flexDirection:"row",alignItems:"center",gap:5}}><Ionicons name={enabled?"checkmark-circle":"ellipse-outline"} size={16} color={enabled?colors.success:colors.tertiaryText}/><Text style={{color:enabled?colors.success:colors.secondaryText,fontSize:12,fontWeight:"600"}}>{enabled?"Connected":"Offline"}</Text></View>
       </View>
-      <Text style={{color:colors.secondaryText,fontSize:13}}>Manage your Google Drive connection here. Score and setlist transfers are managed in Library and Setlists. Synchronisation is manual in this preview; upload the whole library or select individual scores.</Text>
-      {!binding?.enabled ? button("Connect cloud library",() => Alert.alert("Connect Google Drive","Creates or opens your separate AriaScore cloud library. No existing scores are uploaded automatically.",[{text:"Cancel",style:"cancel"},{text:"Connect",onPress:()=>{void execute(()=>refreshCloud(true));}}]),"log-in-outline")
-        : <>{button("Sync entire library",()=>setBulkOpen(true),"cloud-upload-outline")}{button("Refresh / sync pending changes",()=>{void execute(()=>refreshCloud());},"sync-outline")}
-          {button("Disconnect",()=>Alert.alert("Disconnect?","Local scores and cloud files remain. You may reconnect the same account.",[{text:"Cancel",style:"cancel"},{text:"Disconnect",onPress:()=>{setBusy(true);void disconnectCloud().then(()=>{setData(undefined);return getCloudBinding();}).then(setBinding).catch(()=>setError("Disconnect failed")).finally(()=>setBusy(false));}}]),"log-out-outline")}</>}
-      <BulkCloudUploadModal visible={bulkOpen} onClose={()=>setBulkOpen(false)} onFinished={()=>{void getCloudBinding().then(setBinding).catch(()=>{});}}/>
-      {busy && <ActivityIndicator color={colors.accent}/>}
-      {error && <Text accessibilityRole="alert" style={{color:colors.text}}>{error}</Text>}
-      {data && binding?.enabled && <>
-        <Text style={{color:colors.secondaryText}}>Storage: {data.quota.usedBytes===undefined?"Unknown":(data.quota.usedBytes/1e9).toFixed(2)+" GB"} / {data.quota.limitBytes===undefined?"Unknown":(data.quota.limitBytes/1e9).toFixed(2)+" GB"}</Text>
-      </>}
+      {enabled?<>
+        <View style={{backgroundColor:colors.surfaceSecondary,borderRadius:12,padding:14,gap:10}}>
+          <View style={{flexDirection:"row",alignItems:"center",gap:8}}><Ionicons name="server-outline" size={18} color={colors.secondaryText}/><Text style={{flex:1,color:colors.text,fontWeight:"600"}}>Google Drive storage</Text>{busy&&<ActivityIndicator size="small" color={colors.accent}/>}</View>
+          {quota?<><Text style={{color:colors.text,fontWeight:"700",fontSize:18,fontVariant:["tabular-nums"]}}>{gb(quota.usedBytes)}<Text style={{fontSize:13,fontWeight:"400",color:colors.secondaryText}}> / {gb(quota.limitBytes)}</Text></Text>
+            {ratio!==undefined&&<View accessibilityRole="progressbar" accessibilityValue={{min:0,max:100,now:Math.round(ratio)}} style={{height:7,borderRadius:6,backgroundColor:colors.trackInactive,overflow:"hidden"}}><View style={{height:7,borderRadius:6,backgroundColor:ratio>=90?colors.warning:colors.accent,width:`${ratio}%`}}/></View>}
+            <Text style={{color:colors.secondaryText,fontSize:12}}>Account-wide usage · checked {new Date(storage!.at).toLocaleString()}</Text></>:<Text style={{color:colors.secondaryText,fontSize:13}}>Refresh to check available storage.</Text>}
+        </View>
+        <View style={{gap:5}}>
+          <Text style={{fontSize:12,fontWeight:"600",color:colors.secondaryText}}>SYNCHRONISATION</Text>
+          <View style={{flexDirection:"row",alignItems:"center",gap:7}}><Ionicons name="hand-left-outline" size={17} color={colors.secondaryText}/><Text style={{color:colors.text,fontWeight:"500"}}>Manual</Text></View>
+          <Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>Upload all supported local data or sync selected scores and setlists from their own screens.</Text>
+        </View>
+        {upload&&<View style={{borderWidth:1,borderColor:colors.border,borderRadius:12,padding:12,gap:6}}>
+          <View style={{flexDirection:"row",alignItems:"center",gap:8}}><Ionicons name={upload.outcome==="success"?"checkmark-circle-outline":"alert-circle-outline"} size={20} color={upload.outcome==="success"?colors.success:colors.warning}/><Text style={{flex:1,color:colors.text,fontWeight:"600"}}>{uploadTitle}</Text></View>
+          <Text style={{color:colors.secondaryText,fontSize:13}}>{upload.scope==="entire"?"Entire library":"Selected scores"} · {new Date(upload.at).toLocaleString()}</Text>
+          <Text style={{color:colors.secondaryText,fontSize:13}}>{upload.done}/{upload.total} checked · {upload.published} published · {upload.skipped} skipped</Text>
+        </View>}
+        <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={()=>setBulkOpen(true)} style={{minHeight:48,flexDirection:"row",justifyContent:"center",alignItems:"center",gap:10,backgroundColor:colors.accent,borderRadius:10,padding:12,opacity:busy?0.5:1}}><Ionicons name="cloud-upload-outline" size={22} color={colors.onAccent}/><Text style={{color:colors.onAccent,fontSize:15,fontWeight:"700"}}>Sync entire library</Text></TouchableOpacity>
+        {row("Refresh cloud library","Check for remote revisions and send queued changes.","sync-outline",()=>{void execute(()=>refreshCloud());})}
+      </>:<>{row("Connect Google Drive","Use your own cloud storage. No automatic library upload.", "log-in-outline",()=>Alert.alert("Connect Google Drive","Creates or opens your separate AriaScore cloud library. No existing scores are uploaded automatically.",[{text:"Cancel",style:"cancel"},{text:"Connect",onPress:()=>{void execute(()=>refreshCloud(true));}}]))}</>}
+      {divider}
+      <TouchableOpacity accessibilityRole="button" accessibilityState={{expanded:advanced}} onPress={()=>setAdvanced(v=>!v)} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:5}}>
+        <Ionicons name="settings-outline" size={22} color={colors.secondaryText}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600",fontSize:15}}>Advanced</Text><Text style={{color:colors.secondaryText,fontSize:13}}>Diagnostics and connection management</Text></View><Ionicons name={advanced?"chevron-up":"chevron-down"} size={20} color={colors.secondaryText}/>
+      </TouchableOpacity>
+      {advanced&&<View style={{backgroundColor:colors.surfaceSecondary,borderRadius:12,padding:12,gap:8}}>
+        <CloudDiagnosticsSection embedded/>
+        {enabled&&<>{divider}{row("Disconnect","Keep local scores and cloud files; stop using this connection.","log-out-outline",()=>Alert.alert("Disconnect?","Local scores and cloud files remain. You may reconnect the same account.",[{text:"Cancel",style:"cancel"},{text:"Disconnect",onPress:()=>{setBusy(true);void disconnectCloud().then(loadActivity).catch(()=>setError("Disconnect failed")).finally(()=>setBusy(false));}}]),true)}</>}
+      </View>}
+      {busy&&!enabled&&<ActivityIndicator color={colors.accent}/>}
+      {error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
+      <BulkCloudUploadModal visible={bulkOpen} onClose={()=>setBulkOpen(false)} onFinished={()=>{void loadActivity().catch(()=>{});}}/>
     </View>
   </SettingsSection>;
 }

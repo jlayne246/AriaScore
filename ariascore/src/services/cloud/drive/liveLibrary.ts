@@ -15,6 +15,7 @@ import { SyncEngine } from "../syncEngine";
 import { ScoreBlobService } from "../scoreBlob";
 import { decodeScorePayload, sameScoreContent, scoreWireValue, type ScorePayload, type ScoreMetadata } from "../scorePayload";
 import type { CloudRevision, CloudQuota } from "../types";
+import { rememberQuota } from "../cloudActivity";
 import { BulkSkip, makeBulkTasks, runBulkTasks, type BulkOptions, type BulkPlan, type BulkProgress } from "../bulkUpload";
 import { CLOUD_SCORE_TITLE_SQL } from "../scoreTitle";
 import { decodeExtra, emptyExtra, extraValue, sameExtra, type ExtraData, type ExtraKind, type PortableBookmark, type PortableLabel } from "../scoreExtras";
@@ -169,7 +170,9 @@ async function view(s: Pick<Session,"binding"|"scope"|"db"> & {provider?:Session
     }catch{remoteSetlists.push({id,name:"Unresolved setlist",revisionId:"",status:"conflict",entryCount:0});}
   }
   const localFolders=await s.db.getAllAsync<{id:number;cloudId:string}>("SELECT id,cloud_id AS cloudId FROM setlist_folders");
-  return { localFolders, binding: s.binding, quota: s.provider?await s.provider.getQuota():{}, local, remote: remote.sort((a,b) => a.title.localeCompare(b.title)),localSetlists,remoteSetlists:remoteSetlists.sort((a,b)=>a.name.localeCompare(b.name)) };
+  const quota=s.provider?await s.provider.getQuota():{};
+  if(s.provider)await rememberQuota(s.binding,quota).catch(()=>{});
+  return { localFolders, binding: s.binding, quota, local, remote: remote.sort((a,b) => a.title.localeCompare(b.title)),localSetlists,remoteSetlists:remoteSetlists.sort((a,b)=>a.name.localeCompare(b.name)) };
 }
 /** Read the durable scoped journal without contacting Google or mutating rows.
  * Library navigation must remain usable offline and never prompt for consent. */
@@ -527,6 +530,7 @@ export async function uploadBulkLibrary(plan:BulkPlan,cancel:()=>boolean,report:
     if(cancel())return runBulkTasks(makeBulkTasks(plan),async()=>false,cancel,report);
     await drain(s);
     const quota=await s.provider.getQuota();
+    await rememberQuota(s.binding,quota).catch(()=>{});
     if(quota.limitBytes!==undefined&&quota.usedBytes!==undefined&&quota.limitBytes-quota.usedBytes<plan.estimatedPdfBytes)
       throw Error("Estimated PDF uploads exceed available Google Drive storage. Free space or select fewer scores.");
     return runBulkTasks(makeBulkTasks(plan),async task=>{

@@ -56,3 +56,11 @@ export async function runBulkTasks(tasks:BulkTask[],execute:(task:BulkTask)=>Pro
  p.current=p.stopped?"Stopped — retry to continue":p.cancelled?"Cancelled — completed transfers retained":"Finished";emit();
  return {...p,issues:[...p.issues]};
 }
+
+export type BulkOutcome = "success"|"attention"|"cancelled"|"stopped";
+export function bulkOutcome(progress:BulkProgress):BulkOutcome {
+  if(progress.stopped)return "stopped";
+  if(progress.cancelled)return "cancelled";
+  if(progress.skipped>0||progress.issues.length>0||progress.done!==progress.total)return "attention";
+  return "success";
+}
