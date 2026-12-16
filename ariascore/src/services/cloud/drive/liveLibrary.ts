@@ -18,7 +18,7 @@ import type { CloudRevision, CloudQuota } from "../types";
 import { uniqueIdentityMatches, fingerprintKey, type LocalCandidate, type RemoteCandidate } from "../identityReconciliation";
 import { automaticSyncEnabled,saveAutoStatus,discoveryEnabled,setDiscovery,type AutoStatus } from "../autoPreferences";
 import { rememberQuota } from "../cloudActivity";
-import { BulkSkip, makeBulkTasks, runBulkTasks, type BulkOptions, type BulkPlan, type BulkProgress } from "../bulkUpload";
+import { safeBulkMessage, BulkSkip, makeBulkTasks, runBulkTasks, type BulkOptions, type BulkPlan, type BulkProgress } from "../bulkUpload";
 import { CLOUD_SCORE_TITLE_SQL } from "../scoreTitle";
 import { decodeExtra, emptyExtra, extraValue, sameExtra, type ExtraData, type ExtraKind, type PortableBookmark, type PortableLabel } from "../scoreExtras";
 import { loadAnnotationDocument, replaceAnnotationDocumentIfUnchanged } from "../../annotations/annotationRepository";
@@ -696,8 +696,92 @@ export async function uploadBulkLibrary(plan:BulkPlan,cancel:()=>boolean,report:
   });
 }
 
+/** Pull missing scores and their supplements using the same guarded import path as manual downloads. */
+async function pullMissingScores(s:Session,canContinue:()=>boolean,limit=Infinity,onItem:(changed:number,error?:unknown)=>void=()=>{}){
+  const store=new RevisionStore(s.db,s.scope);
+  const ids=await s.db.getAllAsync<{entity_id:string}>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score' AND entity_id NOT IN (SELECT cloud_id FROM music) ORDER BY entity_id",scopeKey(s.scope));
+  let count=0;
+  for(const {entity_id:id} of ids){
+    if(!canContinue()||count>=limit)break;
+    const h=await store.resolve({kind:"score",id});
+    if(h.status!=="current"||h.head.operation!=="put")continue;
+    count++;
+    try{await downloadScoreInSession(s,id,h.head.revisionId);onItem(1);}
+    catch(error){onItem(0,error);continue;}
+    for(const kind of ["annotation-document","score-bookmarks","score-labels"] as const){
+      if(!canContinue())break;
+      try{const extra=await store.resolve({kind,id});if(extra.status==="current"&&extra.head.operation==="put"){await downloadExtraInSession(s,id,kind,extra.head.revisionId);onItem(1);}else if(extra.status==="conflict")onItem(0,new BulkSkip("Supplement requires review"));}
+      catch(error){onItem(0,error);}
+    }
+  }
+}
+async function pullMissingSetlists(s:Session,canContinue:()=>boolean,limit=Infinity,onItem:(changed:number,error?:unknown)=>void=()=>{}){
+  const store=new RevisionStore(s.db,s.scope);
+  const ids=await s.db.getAllAsync<{entity_id:string}>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='setlist' AND entity_id NOT IN (SELECT cloud_id FROM setlists) ORDER BY entity_id",scopeKey(s.scope));
+  let count=0;
+  for(const {entity_id:id} of ids){
+    if(!canContinue()||count>=limit)break;
+    const h=await store.resolve({kind:"setlist",id});
+    if(h.status!=="current"||h.head.operation!=="put")continue;
+    count++;
+    try{
+      const payload=decodeSetlist(h.head.value);
+      await s.db.withExclusiveTransactionAsync(async tx=>{
+        const latest=await new RevisionStore(tx,s.scope).resolve({kind:"setlist",id});
+        if(latest.status!=="current"||latest.head.revisionId!==h.head.revisionId)throw new BulkSkip("Setlist changed; retry.");
+        await importNewSetlist(tx,id,payload);await saveSetlistBaseline(tx,s.scope,h.head);
+      });
+      clearCachedCatalogue();onItem(1);
+    }catch(error){onItem(0,error);}
+  }
+}
+/** Full-library foreground reconciliation; selected-score publication remains separate. */
+export async function syncEntireLibrary(cancel:()=>boolean,report:(progress:BulkProgress)=>void):Promise<BulkProgress>{
+ return exclusive(async()=>{
+  const s=await openSession();await drain(s);await discoverPdfs(s,true,()=>!cancel());await reconcileExistingScores(s.db,s.scope,true);
+  const store=new RevisionStore(s.db,s.scope);
+  const initial=await view(s);
+  const total=initial.local.length+initial.remote.filter(x=>x.status==="cloud-only"||x.status==="conflict"||x.status==="unavailable").length+initial.localSetlists.length+initial.remoteSetlists.filter(x=>x.status==="cloud-only"||x.status==="conflict").length;
+  const p:BulkProgress={done:0,total,published:0,unchanged:0,skipped:0,current:"Preparing",issues:[],cancelled:false,stopped:false};
+  const emit=()=>report({...p,issues:[...p.issues]});
+  const issue=(label:string,e:unknown)=>{p.skipped++;if(p.issues.length<100)p.issues.push(label+": "+safeBulkMessage(e));};
+  const scores=new Map(initial.local.map(x=>[x.cloudId,{id:x.id,title:x.title}]));
+  for(const x of initial.remote)if(!scores.has(x.id))scores.set(x.id,{id:0,title:x.title});
+  for(const [id,row] of scores){
+    if(cancel())break;p.current=row.title;emit();let changed=false,failed=false;
+    try{
+      const h=await store.resolve({kind:"score",id});const b=await baseline(s.db,s.scope,id);
+      if(h.status==="conflict"||(h.status==="current"&&h.head.operation==="delete"))throw new BulkSkip("Score requires review");
+      if(h.status==="current"&&(!row.id||h.head.revisionId!==b?.revision_id)){await downloadScoreInSession(s,id,h.head.revisionId);changed=true;}
+      else if(row.id)changed=await publishScoreInSession(s,row.id,id);
+      else throw new BulkSkip("Score unavailable");
+      for(const kind of ["annotation-document","score-bookmarks","score-labels"] as const){
+        if(cancel())break;
+        try{const extra=await store.resolve({kind,id});const prior=await extraBaseline(s.db,s.scope,kind,id);
+          if(extra.status==="conflict"||(extra.status==="current"&&extra.head.operation==="delete"))throw new BulkSkip("Supplement requires review");
+          if(extra.status==="current"&&extra.head.revisionId!==prior?.revision_id){await downloadExtraInSession(s,id,kind,extra.head.revisionId);changed=true;}
+          else if(await publishExtraInSession(s,id,kind,true))changed=true;
+        }catch(e){failed=true;issue(row.title,e);}
+      }
+      await drain(s);
+    }catch(e){failed=true;issue(row.title,e);}
+    if(changed)p.published++;else if(!failed)p.unchanged++;p.done++;emit();
+  }
+  for(const row of initial.localSetlists){
+    if(cancel())break;p.current=row.name;emit();
+    try{if(await publishSetlistInSession(s,row.id,row.cloudId,false))p.published++;else p.unchanged++;await drain(s);}catch(e){issue(row.name,e);}p.done++;emit();
+  }
+  for(const row of initial.remoteSetlists.filter(x=>!initial.localSetlists.some(y=>y.cloudId===x.id))){
+    if(cancel())break;p.current=row.name;emit();
+    try{const h=await store.resolve({kind:"setlist",id:row.id});if(h.status!=="current"||h.head.operation!=="put")throw new BulkSkip("Setlist requires review");
+      await s.db.withExclusiveTransactionAsync(async tx=>{await importNewSetlist(tx,row.id,decodeSetlist(h.head.value));await saveSetlistBaseline(tx,s.scope,h.head);});p.published++;
+    }catch(e){issue(row.name,e);}p.done++;emit();
+  }
+  p.cancelled=cancel();p.current=p.cancelled?"Cancelled — completed transfers retained":"Finished";clearCachedCatalogue();notifyCloudChanges();emit();return p;
+ });
+}
 /** Foreground-only, opt-in incremental pass. New PDFs may be uploaded; remote-only
- * PDFs are never downloaded automatically. Existing setlists are published only
+ * PDFs are downloaded in bounded foreground batches. Existing setlists are published only
  * if previously linked, because independent folder/entry identities need review.
  * Rotate local scores across bounded passes to avoid monopolizing the UI. */
 const autoOffsets=new Map<string,number>();
@@ -713,6 +797,8 @@ export async function runAutomaticSync(canContinue:()=>boolean):Promise<void>{
     await drain(s);
     try{status.changed+=await discoverPdfs(s,false,canContinue);}catch{discoveryAuthorization=undefined;status.needsReview++;}
     status.changed+=await reconcileExistingScores(s.db,s.scope);
+    const keepGoing=()=>canContinue();
+    await pullMissingScores(s,keepGoing,12,(changed,error)=>{status.changed+=changed;if(error)status.needsReview++;});
     const rows=await s.db.getAllAsync<LocalCloudScore>("SELECT id,cloud_id AS cloudId,title FROM music ORDER BY id");
     const key=scopeKey(s.scope),offset=(autoOffsets.get(key)??0)%Math.max(1,rows.length);
     const ordered=[...rows.slice(offset),...rows.slice(0,offset)].slice(0,12);
@@ -764,6 +850,7 @@ export async function runAutomaticSync(canContinue:()=>boolean):Promise<void>{
         autoOffsets.set(skey,(start+count)%Math.max(1,setlists.length));
       }
     }
+    if(canContinue()&&await automaticSyncEnabled(binding))await pullMissingSetlists(s,canContinue,3,(changed,error)=>{status.changed+=changed;if(error)status.needsReview++;});
     status.message=status.needsReview?"Some items need review":"Foreground sync pass complete";
   });
  }catch{
