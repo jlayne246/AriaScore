@@ -1,0 +1,77 @@
+# AriaScore cloud library and synchronisation
+
+Status: living implementation plan; foundation only (16 December 2026).
+Branch: feature/cloud-sync. Google Drive first, provider-independent core.
+
+## Purpose and non-goals
+
+A real multi-device cloud library, not merely a ZIP uploaded remotely. A device with no local library should be able to discover an existing cloud library, browse its catalogue, download a score on demand and continue editing offline. Changes made offline propagate when connected. The local app remains fully functional without an account or internet; cloud is opt-in. No AriaScore-hosted identity service, database, object storage, proxy or subscription. No paid tier, billing fallback, or required storage purchase. If free space or API limits are exhausted, pause transfers, explain the issue and preserve local changes. The user can choose selective sync or free space. Existing distribution costs are separate. Recheck provider policies before release.
+
+## Provider choice and cost guardrails
+
+Use direct Google Drive REST API calls from the device to the user's own account. Personal accounts currently have up to 15 GB shared with other Google services; actual available space must be queried, never assumed. Keep the Google Cloud project on the no-cost Standard Tier; do not activate Scaled Tier or implement automatic billing upgrades. As of December 2026, Google's published April 2027 enforcement throttles Standard Tier usage; shared project request limits still constrain scale even though storage is per user. Use Drive REST, not MCP. Back off on rate limits, respect Retry-After, distinguish storage-full from throttling and avoid polling. Alternatives (OneDrive, Dropbox, WebDAV, iCloud) are optional future adapters, not MVP requirements.
+
+Use least-privilege drive.file scope, with a visible app-created folder; never request full Drive access merely to simplify discovery. Validate cross-device access to app-created files for the same account and OAuth project across platform/preview/production clients. Discover the library by provider IDs and app properties, not names alone (Drive permits duplicate names); if multiple roots exist, require explicit reconciliation. Do not treat arbitrary user-edited files as valid protocol objects.
+
+References:
+- https://developers.google.com/workspace/guides/quota-usage-tiers
+- https://developers.google.com/workspace/drive/api/guides/quotas
+- https://developers.google.com/workspace/drive/api/guides/api-specific-auth
+- https://developers.google.com/workspace/drive/api/guides/manage-changes
+- https://developers.google.com/workspace/drive/api/guides/manage-uploads
+- https://support.google.com/googleapi/answer/6158849
+- https://docs.expo.dev/guides/authentication/
+
+## Existing repository and boundaries
+
+The application is Expo SDK 58 / React Native 0.88 on development. Existing SQLite services (utils/database.ts), backup services (src/services/backup), annotation repository (src/services/annotations) and expo-file-system/crypto are available. Tables for music, metadata, labels, setlists, nested setlist folders, memberships, entries, bookmarks, reader and setlist settings use local integer keys or local references. Existing annotations include stable-looking object IDs, layer IDs and timestamps; verify actual generation and scope before using across devices. Existing backup integrity and annotation recovery tests are valuable precedents. Do not directly sync SQLite files, WAL, local URIs or cached page renderings. Preserve old backup import formats.
+
+## Data model and durable protocol (proposed)
+
+Keep existing local IDs and add stable UUID mappings through transactional, idempotent migrations. Map references at boundaries, never use a local row ID as a remote identity. Assign a library ID and per-installation device ID; partition all sync state by account/provider/library. Preserve IDs in future backup formats and import them safely. Independent local imports of the same PDF may remain separate logical scores (content deduplication is not entity merging).
+
+Model an immutable, versioned revision for each logical entity, with entity kind/ID, unique revision ID, parent revision IDs, originating device ID, schema version, and value or tombstone. Parents express causality, not wall-clock times. Concurrent heads are conflicts until a merge revision names all resolved parents. No automatic last-write-wins. The initial TypeScript revision model and head resolver are deliberately conservative: missing parents, cycles, duplicates and mixed entities fail closed. Later ingest must deduplicate identical replayed revisions and quarantine divergent duplicate IDs. Persist checkpoint, downloaded revision index, outbox, conflict records and retry state transactionally with local changes where possible. Annotation storage may require a durable journal across databases. Never advance a remote cursor until all work for that page is durably recorded; replay must be safe.
+
+Separate immutable PDF bytes (SHA-256 content address) from score entities. Upload and verify content before publishing revisions referencing it. Stream or chunk large files, use resumable transfers where appropriate, verify bytes before atomic promotion from temporary storage. Use original PDF bytes, not rendered or annotated export PDFs. Avoid whole-file base64 for large documents.
+
+Proposed visible folder:
+- AriaScore / library root (versioned library descriptor and ID)
+- Scores / content-addressed original PDF blobs
+- Revisions / immutable entity revisions, initially individual objects; later batching/checkpoints for quota efficiency
+- Backups / independent recoverable archives or versioned snapshots
+- Optional checkpoint/index objects as rebuildable accelerators, never a mutable singleton that can erase concurrent writes.
+
+Drive file names are not unique. Investigate pre-generated Drive IDs for retry-safe creates, appProperties, changes cursors, pagination, multipart/resumable uploads, integrity and duplicate logical object detection. Do not assume conditional writes or atomic compare-and-swap exist on every provider. Initial protocol avoids correctness dependence on overwriting one mutable manifest; concurrent publishing must be safe. Bootstrap should capture a changes start token before enumeration and replay from it, handling invalid/expired cursors by safe rescan. No garbage collection until retained backups, references, device acknowledgements and tombstone safety are proven. Design bounded compaction before broad release to avoid indefinite quota growth.
+
+## Sync policy
+
+Default sync: library metadata, labels, folder hierarchy, setlists (including repeated score entries, notes, page ranges, order), favourites, bookmarks, original scores and vector annotations (strokes, objects, links, layers, z-order, visibility/lock as appropriate). Validate dependency order and references. Reader position and setlist progress opt-in; device-specific display, stylus/palm rejection, audio output, camera and accessibility preferences stay local unless explicitly portable. Future practice system: history, ratings, spaced repetition, practice goals, per-piece settings. Review linked score audio and attachments for optional separately hashed sync. Exclude thumbnails, temporary files, caches and credentials.
+
+Merge independent entities automatically. Three-way field merges only after domain-specific validation. Annotation operations merge distinct stable object IDs; conflicting edits or deletion vs edit preserve both revisions. Layer and setlist ordering require explicit sequence merge or conflict resolution, not timestamp wins. Folder cycles, deleted parents and dangling links need validation. Deletion tombstones must propagate without resurrecting stale objects; remote disappearance is not an authorised tombstone. Conflict resolution publishes a new revision referencing the competing heads. Do not change an open score or interrupt a performance; stage incoming edits and apply safely after leaving the reader or explicit refresh.
+
+## Device lifecycle and UI
+
+Cloud & Sync settings: connect, disconnect, last successful sync, pending work, errors, storage quota, manual sync, automatic sync, Wi-Fi-only score transfers, backup retention and restore. Distinguish local-only, cloud-only, downloaded/offline, pending, unavailable and conflict states. Browse cloud-only scores from the local catalogue with no misleading local URI; modify the schema and reader guard before enabling this. Download on demand, pin individual scores/folders/setlists for offline use, verify all required files for performance. Evict only verified synced bytes that are neither pinned nor in use. Separate remove download from delete everywhere. On account switch, never leak or silently merge another library. First connect offers upload local, adopt remote, or explicit merge with preview and backup. Disconnect preserves local data and pending edits, clears credentials and isolates old account state.
+
+Trigger sync on foreground, app launch, debounced meaningful changes and manual request; use bounded batches, a single in-flight worker per library, retries with jitter, and explicit cancellation. Background execution is opportunistic, not guaranteed. Respect network/OS constraints and do not add continuous polling or paid notification infrastructure.
+
+## Backup is independent
+
+Reuse existing validated backup format and staged restore/recovery, not the live sync database. A cloud backup is a point-in-time recoverable copy that survives synced deletions. Offer manual backup first, optional scheduled foreground/opportunistic backups later, size/quota check, explicit restore preview and bounded configurable retention (never silently delete the sole good snapshot). Full ZIP backups can duplicate PDFs, so keep a small retention limit and consider content-addressed snapshots only with proven restore integrity. No credentials in archives. Do not restore a backup over a live synced library without explicit pause and reconciliation; avoid propagating mass deletions. Keep local export available.
+
+## Authentication and build boundary
+
+The current app declares expo-linking, expo-crypto, expo-file-system, expo-sqlite and AsyncStorage but not expo-auth-session, expo-web-browser or expo-secure-store as direct dependencies. The provider-independent core, database migrations, domain adapters and Drive REST transport can be developed with existing modules and injected authentication. Do not ship a fake connect action or store tokens in SQLite/AsyncStorage. Real Google authorisation likely requires a new native preview build: choose supported platform SDK/account authorisation (Android Google Identity authorization with Drive scope; iOS supported Google OAuth/SDK); confirm package identifiers, SHA fingerprints, redirect rules and secure credential handling. Generic custom URI OAuth is not automatically supported on Android. Use system browser/native consent, least scope, no embedded client secret or hosted token proxy, secure OS storage if credentials need persistence, account revoke/disconnect. Validate token expiry, cancelled consent, test-mode limitations, production verification and multi-device authorisation. Configure separate clients as needed in one project; client IDs are public, no secrets in source. If native dependencies/config are added, bump runtimeVersion and update native config consistently, build and test preview, then OTA only for compatible changes. No native build or OTA is required for the initial isolated foundation.
+
+## Milestones and acceptance gates
+
+1. Foundation (started): provider and revision contracts, pure conflict/head logic with regression tests. No database migration, UI, credentials, network or deployment.
+2. Identity/outbox and local adapter: transactional stable IDs, migration/backfill tests, durable queue, mock provider, offline replay, crash/restart and account isolation. Test two independently populated devices with colliding integer IDs.
+3. Drive integration spike: verify OAuth and project Standard Tier, least scope, root discovery and cross-platform access, secure credentials; native build if needed. REST pagination, error classification, resumable upload and downloads. No write access to existing user files without explicit consent.
+4. Cloud backup: opt-in upload/download, integrity, retention, storage-full and interrupted-restore tests.
+5. Live cloud catalogue: bootstrap, metadata/domain dependencies, incremental PDF transfer, verified downloads and idempotent reconnect. Test concurrent first connect, duplicate objects and expired cursor.
+6. Annotations and ordering: vector round-trip, distinct additions, concurrent edit/delete, clear-page/score semantics, layer order, duplicate entries, conflict UI and recovery tests.
+7. Offline and storage UX: cloud-only catalogue, pinning, eviction, performance safety, migration/upgrade, quota pressure, large files and interrupted transfer.
+8. Practice sync and optional providers after core protocol stability.
+
+Release gate: two real devices on one account, no app-hosted infrastructure, no billing upgrades, no data loss on interrupted transfers or competing edits, explicit conflicts, local use without network, no secrets in logs, tested restore and account switching. Do not auto-publish any foundation branch. Record decisions and progress here as the architecture evolves.
