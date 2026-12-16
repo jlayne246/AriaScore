@@ -11,6 +11,7 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BackHandler,
   Keyboard,
+  Alert,
   Pressable,
   TextInput,
   ScrollView,
@@ -104,6 +105,8 @@ import MusicalGlyph
 import SymbolDragOverlay
   from "./annotations/SymbolDragOverlay";
 
+import type { LayerOperation } from "../../src/services/annotations/layerOperations";
+
 const { Popover } = renderers;
 
 const isDrawingConfiguration = (
@@ -114,10 +117,11 @@ const isDrawingConfiguration = (
   tool === "eraser";
 
 export interface ReaderAnnotationsMenuProps {
+  layersOnly?: boolean;
   layers?: AnnotationLayer[];
   activeLayerId?: string;
   layerCounts?: Record<string, number>;
-  onChangeLayers?: (layers: AnnotationLayer[], activeId: string) => void | Promise<void>;
+  onChangeLayers?: (layers: AnnotationLayer[], activeId: string, operation?: LayerOperation) => void | Promise<void>;
   disabled?: boolean;
 
   editing?: boolean;
@@ -174,7 +178,7 @@ export interface ReaderAnnotationsMenuProps {
 
 export default function ReaderAnnotationsMenu({
   settings,
-  layers, activeLayerId, layerCounts, onChangeLayers,
+  layersOnly = false, layers, activeLayerId, layerCounts, onChangeLayers,
   onChange,
   onActivate,
 
@@ -264,9 +268,10 @@ export default function ReaderAnnotationsMenu({
     setCategory,
   ] = useState<string>();
 
-  const [managingLayers, setManagingLayers] = useState(false);
+  const [managingLayers, setManagingLayers] = useState(layersOnly);
   const [layerName, setLayerName] = useState("");
   const [renamingId, setRenamingId] = useState<string>();
+  const [movingId, setMovingId] = useState<string>();
   const [
     managingLinks,
     setManagingLinks,
@@ -420,8 +425,8 @@ export default function ReaderAnnotationsMenu({
     handleSymbolPreviewChange(undefined);;
     setCategory(undefined);
     setManagingLinks(false);
-    setManagingLayers(false);
-    setLayerName(""); setRenamingId(undefined);
+    setManagingLayers(layersOnly);
+    setLayerName(""); setRenamingId(undefined); setMovingId(undefined);
 
     setDraft(
       selected
@@ -736,17 +741,25 @@ export default function ReaderAnnotationsMenu({
 
   const renderContent = () => {
     if (managingLayers && layers && onChangeLayers) {
-      const update = (next: AnnotationLayer[], active = activeLayerId ?? next[0].id) => { void onChangeLayers(next, active); };
-      const button = (label: string, action: () => void) => <Pressable accessibilityRole="button" onPress={action} style={{ padding: 10 }}><Text style={{ color: colors.accent }}>{label}</Text></Pressable>;
+      const update = (next: AnnotationLayer[], active = activeLayerId ?? next[0].id, operation?: LayerOperation) => { if (!disabled) void onChangeLayers(next, active, operation); };
+
+      const button = (label: string, action: () => void, unavailable = false) => <Pressable accessibilityRole="button" disabled={disabled || unavailable} accessibilityState={{disabled: disabled || unavailable}} onPress={action} style={{ padding: 8, opacity: disabled || unavailable ? 0.35 : 1 }}><Text style={{ color: colors.accent }}>{label}</Text></Pressable>;
+      const reorder = (index: number, delta: number) => { const next = [...layers]; const target = index + delta; if (target < 0 || target >= next.length) return; [next[index], next[target]] = [next[target], next[index]]; update(next); };
       return <View style={{ padding: 12, gap: 8 }}>
-        {layers.map(layer => <View key={layer.id} style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, paddingBottom: 6 }}>
-          <Pressable accessibilityRole="button" onPress={() => update(layers, layer.id)} style={{ paddingVertical: 8 }}><Text style={{ color: colors.text, fontWeight: layer.id === activeLayerId ? "bold" : "normal" }}>{layer.name}{layer.id === activeLayerId ? "  ✓" : ""}</Text><Text style={{ color: colors.secondaryText }}>{layerCounts?.[layer.id] ?? 0} annotations</Text></Pressable>
+        {layers.map((layer, index) => <View key={layer.id} style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, paddingBottom: 6 }}>
+          <Pressable accessibilityRole="button" disabled={disabled} onPress={() => update(layers, layer.id)} style={{ paddingVertical: 8 }}><Text style={{ color: colors.text, fontWeight: layer.id === activeLayerId ? "bold" : "normal" }}>{layer.name}{layer.id === activeLayerId ? "  ✓" : ""}</Text><Text style={{ color: colors.secondaryText }}>{layerCounts?.[layer.id] ?? 0} annotations</Text></Pressable>
           <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
             {button(layer.visible ? "Hide" : "Show", () => update(layers.map(item => item.id === layer.id ? { ...item, visible: !item.visible } : item)))}
             {button(layer.locked ? "Unlock" : "Lock", () => update(layers.map(item => item.id === layer.id ? { ...item, locked: !item.locked } : item)))}
             {button("Rename", () => { setRenamingId(layer.id); setLayerName(layer.name); })}
+            {button("Duplicate", () => { const id = Date.now() + "-" + Math.random().toString(36).slice(2); const copy = {...layer, id, name: (layer.name.slice(0,70) + " copy"), locked: false}; const next = [...layers]; next.splice(index + 1, 0, copy); update(next, id, {type:"duplicate", sourceId:layer.id, destinationId:id}); })}
+            {button("Up", () => reorder(index, -1), index === 0)}
+            {button("Down", () => reorder(index, 1), index === layers.length - 1)}
+            {button("Move markings", () => setMovingId(layer.id), layer.locked || !layers.some(item => item.id !== layer.id && item.visible && !item.locked))}
+            {button("Delete", () => Alert.alert("Delete layer?", "This removes all markings on this layer and resets the session undo history.", [{text:"Cancel",style:"cancel"},{text:"Delete",style:"destructive",onPress:() => { const next=layers.filter(item=>item.id!==layer.id); update(next, activeLayerId===layer.id ? (next.find(item=>item.visible&&!item.locked)??next[0]).id : activeLayerId, {type:"delete",sourceId:layer.id}); }}]), layers.length === 1 || layer.locked)}
           </View>
         </View>)}
+        {movingId && <View style={{gap:4}}><Text style={{color:colors.text}}>Move all markings to:</Text>{layers.filter(item=>item.id!==movingId && item.visible && !item.locked).map(item=><View key={item.id}>{button(item.name,()=>{update(layers,item.id,{type:"move",sourceId:movingId,destinationId:item.id});setMovingId(undefined);})}</View>)}{button("Cancel move",()=>setMovingId(undefined))}</View>}
         <TextInput accessibilityLabel="Layer name" placeholder="Layer name" placeholderTextColor={colors.secondaryText} value={layerName} onChangeText={setLayerName} maxLength={80} style={{ color: colors.text, borderWidth: 1, borderColor: colors.separator, borderRadius: 6, padding: 10 }}/>
         {button(renamingId ? "Save name" : "Add layer", () => {
           const name = layerName.trim(); if (!name) return;
@@ -911,7 +924,7 @@ export default function ReaderAnnotationsMenu({
   // Menu presentation
 
   const triggerLabel =
-    editingSelected
+    layersOnly ? "Annotation layers" : editingSelected
       ? "Edit selected annotation"
       : editing
         ? `${activeTool.label}, annotation tools`
@@ -925,7 +938,7 @@ export default function ReaderAnnotationsMenu({
         "Annotations";
 
   const canGoBack =
-    managingLayers || !!draft &&
+    (!layersOnly && managingLayers) || !layersOnly && !!draft &&
     (
       !editingSelected ||
       !!category ||
@@ -1001,7 +1014,7 @@ export default function ReaderAnnotationsMenu({
                 },
           }}
         >
-          {editing ? (
+          {layersOnly ? <Ionicons name="layers-outline" size={24} color={colors.accent} accessibilityLabel={triggerLabel}/> : editing ? (
             <AnnotationToolTrigger
               settings={settings}
               editing={editing}
@@ -1081,7 +1094,7 @@ export default function ReaderAnnotationsMenu({
 
               style={styles.scroll}
             >
-              {!managingLayers && !!onChangeLayers && !editingSelected && <Pressable accessibilityRole="button" onPress={() => { pendingDrawingToolRef.current = undefined; setManagingLayers(true); }} style={{ flexDirection: "row", alignItems: "center", padding: 12, gap: 8 }}><Ionicons name="layers-outline" size={22} color={colors.accent}/><Text style={{ color: colors.text, flex: 1 }}>Layers · {layers?.find(layer => layer.id === activeLayerId)?.name ?? "Default"}</Text><Ionicons name="chevron-forward" size={18} color={colors.secondaryText}/></Pressable>}
+              {!layersOnly && !managingLayers && !!onChangeLayers && !editingSelected && <Pressable accessibilityRole="button" onPress={() => { pendingDrawingToolRef.current = undefined; setManagingLayers(true); }} style={{ flexDirection: "row", alignItems: "center", padding: 12, gap: 8 }}><Ionicons name="layers-outline" size={22} color={colors.accent}/><Text style={{ color: colors.text, flex: 1 }}>Layers · {layers?.find(layer => layer.id === activeLayerId)?.name ?? "Default"}</Text><Ionicons name="chevron-forward" size={18} color={colors.secondaryText}/></Pressable>}
               {renderContent()}
             </ScrollView>
           </View>

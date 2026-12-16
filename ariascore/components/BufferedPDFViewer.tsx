@@ -96,6 +96,7 @@ import { AnnotationToolbar }
 import { getContainedPageRect } from '../src/services/annotations/pageGeometry';
 import type { ReaderTapRef } from "../src/services/annotations/AnnotationObjectLayer";
 import { annotationColorSwatches, defaultAnnotationPreferences, loadAnnotationPreferences, saveAnnotationPreferences } from "../src/services/annotations/annotationPreferences";
+import { orderedVisibleAnnotations, applyLayerOperation, type LayerOperation } from "../src/services/annotations/layerOperations";
 import { annotationLayerId, defaultAnnotationLayers, DEFAULT_LAYER_ID, type AnnotationLayer, isAnnotationObject, isDrawingTool, type Annotation, type AnnotationObject, type AnnotationPoint, type DrawingSettings, type LinkAnnotation, type StrokeAnnotation } from '../src/services/annotations/types';
 import {
   loadAnnotationDocument,
@@ -1089,7 +1090,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const activeLayerSnapshotRef = useRef(DEFAULT_LAYER_ID);
   const activeLayer = layers.find(layer => layer.id === activeLayerId);
   const editableLayerId = activeLayer?.visible && !activeLayer.locked ? activeLayerId : undefined;
-  const visibleAnnotations = useMemo(() => annotations.filter(item => layers.some(layer => layer.id === annotationLayerId(item) && layer.visible)), [annotations, layers]);
+  const visibleAnnotations = useMemo(() => orderedVisibleAnnotations(annotations, layers), [annotations, layers]);
   const annotationPageViews = useRef(new Map<number, ViewInstance>());
   const registerAnnotationPage = useCallback((page: number, node: ViewInstance | null) => {
     if (node) annotationPageViews.current.set(page, node);
@@ -3908,14 +3909,17 @@ const handleReaderMenuClose = () => {
     };
   };
 
-  const changeLayers = async (next: AnnotationLayer[], activeId: string) => {
+  const changeLayers = async (next: AnnotationLayer[], activeId: string, operation?: LayerOperation) => {
     if (!annotationsReady || annotationSavingRef.current) return;
+    const updated = applyLayerOperation(annotations, operation, () => Date.now() + "-" + Math.random().toString(36).slice(2));
     if (annotationMode) {
+      if (operation) setAnnotationState({ entries: [updated], index: 0 });
       setLayers(next); setActiveLayerId(activeId); setSelectedAnnotationId(undefined); setPendingLink(undefined); return;
     }
     annotationSavingRef.current = true; setAnnotationSaving(true);
     try {
-      await saveAnnotations(musicId, annotations, next);
+      await saveAnnotations(musicId, updated, next);
+      if (operation) setAnnotationState({ entries: [updated], index: 0 });
       setLayers(next); setActiveLayerId(activeId); setSelectedAnnotationId(undefined); setPendingLink(undefined);
     } catch (error) { Alert.alert("Unable to save layers", String(error)); }
     finally { annotationSavingRef.current = false; setAnnotationSaving(false); }
@@ -4648,6 +4652,7 @@ const handleDeleteBookmark = async (
                 <AnnotationToolbar
                   tool={drawingSettings.tool}
                   toolMenu={<ReaderAnnotationsMenu {...annotationsMenuProps} editing />}
+                  layersMenu={<ReaderAnnotationsMenu {...annotationsMenuProps} editing layersOnly />}
                   selectedToolMenu={selectedAnnotation && <ReaderAnnotationsMenu
                     {...annotationsMenuProps} editing selected={selectedAnnotation} onUpdateSelected={updateSelectedAnnotation}
                   />}

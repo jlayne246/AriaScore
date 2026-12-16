@@ -29,6 +29,7 @@ export interface AnnotationEditingHeaderProps {
   tool: AnnotationTool;
 
   toolMenu: React.ReactNode;
+  layersMenu?: React.ReactNode;
   selectedToolMenu?: React.ReactNode;
 
   onUndo: () => void;
@@ -57,6 +58,7 @@ export default function AnnotationEditingHeader({
   tool,
 
   toolMenu,
+  layersMenu,
   selectedToolMenu,
 
   onUndo,
@@ -278,6 +280,7 @@ export default function AnnotationEditingHeader({
         {/* Right: Contextual tools */}
 
         <View style={styles.group}>
+          {layersMenu}
           {editingObject
             ? selectedToolMenu ??
               toolMenu

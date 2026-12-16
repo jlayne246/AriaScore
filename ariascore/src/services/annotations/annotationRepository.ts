@@ -2,6 +2,7 @@ import * as SQLite from "expo-sqlite";
 
 import { validateAnnotationRecords, type AnnotationRecord } from "./annotationBackup";
 
+import { orderedVisibleAnnotations } from "./layerOperations";
 import { defaultAnnotationLayers, type Annotation, type AnnotationLayer } from "./types";
 
 const DATABASE_NAME = "ariascore-annotations.db";
@@ -100,6 +101,11 @@ export async function loadAnnotationDocument(
 
 export async function loadAnnotations(musicId: number): Promise<Annotation[]> {
   return (await loadAnnotationDocument(musicId)).annotations;
+}
+
+export async function loadVisibleAnnotations(musicId: number): Promise<Annotation[]> {
+  const {annotations, layers} = await loadAnnotationDocument(musicId);
+  return orderedVisibleAnnotations(annotations, layers);
 }
 
 export async function saveAnnotations(
