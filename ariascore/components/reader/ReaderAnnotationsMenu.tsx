@@ -119,6 +119,10 @@ const isDrawingConfiguration = (
 
 export interface ReaderAnnotationsMenuProps {
   layersOnly?: boolean;
+  currentAnnotationPage?: number;
+  clearPageCount?: number;
+  clearScoreCount?: number;
+  onClearAnnotations?: (pageIndex?: number) => Promise<void>;
   layers?: AnnotationLayer[];
   activeLayerId?: string;
   layerCounts?: Record<string, number>;
@@ -179,6 +183,7 @@ export interface ReaderAnnotationsMenuProps {
 
 export default function ReaderAnnotationsMenu({
   settings,
+  currentAnnotationPage, clearPageCount = 0, clearScoreCount = 0, onClearAnnotations,
   layersOnly = false, layers, activeLayerId, layerCounts, onChangeLayers,
   onChange,
   onActivate,
@@ -276,6 +281,7 @@ export default function ReaderAnnotationsMenu({
   const [transferMode, setTransferMode] = useState<"move" | "copy">("move");
   const [layerActionsId, setLayerActionsId] = useState<string>();
   const [deleteLayerId, setDeleteLayerId] = useState<string>();
+  const [clearRequest, setClearRequest] = useState<{pageIndex?: number; count: number}>();
   const deletingLayer = layers?.find(layer => layer.id === deleteLayerId);
   const [editingLayerName, setEditingLayerName] = useState(false);
   const [
@@ -888,6 +894,11 @@ export default function ReaderAnnotationsMenu({
           {layers.map(renderLayer)}
         </ScrollView>
         {actionRow("add-circle-outline","Add layer",()=>beginName())}
+        {!!onClearAnnotations && <View style={{gap:4}}>
+          <View style={[styles.layersEntryDivider,{backgroundColor:colors.separator}]}/>
+          {actionRow("trash-outline","Clear page annotations",()=>setClearRequest({pageIndex:currentAnnotationPage===undefined?undefined:currentAnnotationPage-1,count:clearPageCount}),currentAnnotationPage===undefined||!clearPageCount,true,"Remove unlocked markings on this page")}
+          {actionRow("trash-outline","Clear score annotations",()=>setClearRequest({count:clearScoreCount}),!clearScoreCount,true,"Remove unlocked markings throughout the score")}
+        </View>}
       </View>;
     }
     if (managingLinks) {
@@ -1239,11 +1250,36 @@ export default function ReaderAnnotationsMenu({
                 </View>
               )}
               {renderContent()}
+              {!layersOnly && !editingSelected && !draft && !!onClearAnnotations && (
+                <View style={styles.layersEntryContainer}>
+                  <View style={[styles.layersEntryDivider,{backgroundColor:colors.separator,marginBottom:6}]}/>
+                  {([{label:"Clear page annotations",description:currentAnnotationPage===undefined?"Current page":`Page ${currentAnnotationPage} · ${clearPageCount} removable`,count:clearPageCount,pageIndex:currentAnnotationPage===undefined?undefined:currentAnnotationPage-1,available:currentAnnotationPage!==undefined},{label:"Clear score annotations",description:`Entire score · ${clearScoreCount} removable`,count:clearScoreCount,pageIndex:undefined,available:true}]).map(option=>(
+                    <Pressable key={option.label} accessibilityRole="button" disabled={disabled||!option.available||!option.count}
+                      onPress={()=>setClearRequest({pageIndex:option.pageIndex,count:option.count})}
+                      style={[styles.layersEntry,(disabled||!option.available||!option.count)&&styles.disabledTrigger]}>
+                      <Ionicons name="trash-outline" size={23} color={colors.danger}/>
+                      <View style={styles.layersEntryDetails}>
+                        <Text style={[styles.layersEntryTitle,{color:colors.danger}]}>{option.label}</Text>
+                        <Text style={[styles.layersEntryDescription,{color:colors.secondaryText}]}>{option.description}</Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
             </ScrollView>}
           </View>
         </MenuOptions>
       </Menu>
 
+      {clearRequest && onClearAnnotations && (
+        <SetlistDialog
+          title={clearRequest.pageIndex===undefined?"Clear score annotations?":`Clear page ${clearRequest.pageIndex+1} annotations?`}
+          description={`Remove ${clearRequest.count} ${clearRequest.count===1?"annotation":"annotations"} from ${clearRequest.pageIndex===undefined?"the entire score":"this page"}, including hidden unlocked layers. Locked layers and layer names will be preserved. ${editing?"You can undo this change before saving.":"This cannot be undone."}`}
+          destructive confirmLabel="Clear" confirmDisabled={disabled}
+          onCancel={()=>setClearRequest(undefined)}
+          onConfirm={()=>onClearAnnotations(clearRequest.pageIndex)}
+        >{null}</SetlistDialog>
+      )}
       {deletingLayer && layers && onChangeLayers && (
         <SetlistDialog
           title={`Delete “${deletingLayer.name}”?`}

@@ -96,7 +96,7 @@ import { AnnotationToolbar }
 import { getContainedPageRect } from '../src/services/annotations/pageGeometry';
 import type { ReaderTapRef } from "../src/services/annotations/AnnotationObjectLayer";
 import { annotationColorSwatches, defaultAnnotationPreferences, loadAnnotationPreferences, saveAnnotationPreferences } from "../src/services/annotations/annotationPreferences";
-import { orderedVisibleAnnotations, applyLayerOperation, type LayerOperation } from "../src/services/annotations/layerOperations";
+import { orderedVisibleAnnotations, applyLayerOperation, clearAnnotations, type LayerOperation } from "../src/services/annotations/layerOperations";
 import { annotationLayerId, defaultAnnotationLayers, DEFAULT_LAYER_ID, type AnnotationLayer, isAnnotationObject, isDrawingTool, type Annotation, type AnnotationObject, type AnnotationPoint, type DrawingSettings, type LinkAnnotation, type StrokeAnnotation } from '../src/services/annotations/types';
 import {
   loadAnnotationDocument,
@@ -3929,7 +3929,27 @@ const handleReaderMenuClose = () => {
     finally { annotationSavingRef.current = false; setAnnotationSaving(false); }
   };
 
+  const clearScoreMarkings = async (pageIndex?: number) => {
+    if (!annotationsReady || annotationSavingRef.current) throw new Error("Annotations are not ready.");
+    const updated = clearAnnotations(annotations, layers, pageIndex);
+    if (updated === annotations) return;
+    if (annotationMode) {
+      commitAnnotations(current => clearAnnotations(current, layers, pageIndex));
+      setSelectedAnnotationId(undefined); setPendingLink(undefined);
+      return;
+    }
+    annotationSavingRef.current = true; setAnnotationSaving(true);
+    try {
+      await saveAnnotations(musicId, updated, layers);
+      setAnnotationState({entries:[updated],index:0});
+      setSelectedAnnotationId(undefined); setPendingLink(undefined);
+    } finally { annotationSavingRef.current = false; setAnnotationSaving(false); }
+  };
   const annotationsMenuProps: ReaderAnnotationsMenuProps = {
+    currentAnnotationPage: currentPage,
+    clearPageCount: annotations.length - clearAnnotations(annotations,layers,currentPage-1).length,
+    clearScoreCount: annotations.length - clearAnnotations(annotations,layers).length,
+    onClearAnnotations: clearScoreMarkings,
     layers, activeLayerId,
     onChangeLayers: changeLayers,
     layerCounts: Object.fromEntries(layers.map(layer => [layer.id, annotations.filter(item => annotationLayerId(item) === layer.id).length])),
