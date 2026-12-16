@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, Text, TouchableOpacity, View } from "react-na
 import Constants from "expo-constants";
 import { Ionicons } from "@expo/vector-icons";
 import SettingsSection from "./SettingsSection";
+import BulkCloudUploadModal from "./BulkCloudUploadModal";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { googleDriveAuthAvailable } from "../../src/services/cloud/drive/nativeAuth";
 import { disconnectCloud, getCloudBinding, refreshCloud, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
@@ -12,6 +13,7 @@ export default function CloudLibrarySection() {
   const [binding,setBinding] = useState<CloudBinding|null>(null);
   const [data,setData] = useState<CloudView>();
   const [busy,setBusy] = useState(false);
+  const [bulkOpen,setBulkOpen]=useState(false);
   const [error,setError] = useState<string>();
   useEffect(() => { void getCloudBinding().then(setBinding).catch(() => setError("Cloud connection could not be read.")); }, []);
   if (Constants.expoConfig?.extra?.appVariant !== "preview" || !googleDriveAuthAvailable()) return null;
@@ -38,10 +40,11 @@ export default function CloudLibrarySection() {
           <Text style={{color:colors.secondaryText}}>{binding?.enabled ? binding.account : "Not connected"}</Text>
         </View>
       </View>
-      <Text style={{color:colors.secondaryText,fontSize:13}}>Manage your Google Drive connection here. Score and setlist transfers are managed in Library and Setlists. Synchronisation is manual in this preview.</Text>
+      <Text style={{color:colors.secondaryText,fontSize:13}}>Manage your Google Drive connection here. Score and setlist transfers are managed in Library and Setlists. Synchronisation is manual in this preview; upload the whole library or select individual scores.</Text>
       {!binding?.enabled ? button("Connect cloud library",() => Alert.alert("Connect Google Drive","Creates or opens your separate AriaScore cloud library. No existing scores are uploaded automatically.",[{text:"Cancel",style:"cancel"},{text:"Connect",onPress:()=>{void execute(()=>refreshCloud(true));}}]),"log-in-outline")
-        : <>{button("Refresh / sync pending changes",()=>{void execute(()=>refreshCloud());},"sync-outline")}
+        : <>{button("Sync entire library",()=>setBulkOpen(true),"cloud-upload-outline")}{button("Refresh / sync pending changes",()=>{void execute(()=>refreshCloud());},"sync-outline")}
           {button("Disconnect",()=>Alert.alert("Disconnect?","Local scores and cloud files remain. You may reconnect the same account.",[{text:"Cancel",style:"cancel"},{text:"Disconnect",onPress:()=>{setBusy(true);void disconnectCloud().then(()=>{setData(undefined);return getCloudBinding();}).then(setBinding).catch(()=>setError("Disconnect failed")).finally(()=>setBusy(false));}}]),"log-out-outline")}</>}
+      <BulkCloudUploadModal visible={bulkOpen} onClose={()=>setBulkOpen(false)} onFinished={()=>{void getCloudBinding().then(setBinding).catch(()=>{});}}/>
       {busy && <ActivityIndicator color={colors.accent}/>}
       {error && <Text accessibilityRole="alert" style={{color:colors.text}}>{error}</Text>}
       {data && binding?.enabled && <>

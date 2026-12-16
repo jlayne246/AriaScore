@@ -58,6 +58,7 @@ import {
 } from "../utils/database";
 
 import MusicItemCard from "../components/MusicItemCard";
+import BulkCloudUploadModal from "../components/settings/BulkCloudUploadModal";
 import { readCachedCloudView, refreshCloud, downloadCloudScore, publishLocalScore, publishScoreExtra, downloadScoreExtra, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
 import { mergeCloudCatalogue, filterCloudAvailability, type CloudAvailability } from "../utils/library/cloudCatalogue";
 import type { ExtraKind } from "../src/services/cloud/scoreExtras";
@@ -160,6 +161,10 @@ const LibraryScreen = () => {
 
   const [cloudView,setCloudView]=useState<CloudView|null>(null);
   const [cloudBusy,setCloudBusy]=useState(false);
+  const [bulkSelection,setBulkSelection]=useState(false);
+  const [selectedCloudIds,setSelectedCloudIds]=useState<Set<string>>(new Set());
+  const [bulkOpen,setBulkOpen]=useState(false);
+  const [bulkSnapshot,setBulkSnapshot]=useState<string[]>([]);
   const cloudLock=useRef(false);
   const [availability,setAvailability]=useState<CloudAvailability>("all");
   const [refreshing, setRefreshing] =
@@ -407,6 +412,9 @@ const LibraryScreen = () => {
     [visibleMusic, libraryQuery]
   );
 
+  const selectable=useMemo(()=>filteredMusic.flatMap(item=>item.id!=null&&item.cloud?[item.cloud.cloudId]:[]),[filteredMusic]);
+  useEffect(()=>{if(!cloudView){setBulkSelection(false);setSelectedCloudIds(new Set());}},[cloudView]);
+  const toggleSelected=(id:string)=>setSelectedCloudIds(previous=>{const next=new Set(previous);if(next.has(id))next.delete(id);else next.add(id);return next;});
   const layout = useMemo(
     () => buildLibraryLayout(sections, fontScale),
     [sections, fontScale]
@@ -791,6 +799,7 @@ const LibraryScreen = () => {
     };
     return <MusicItemCard item={item} libraryHeight={layout.cardHeight}
       cloudOnly={cloudOnly} cloudStatus={cloud?statusMap[cloud.state]:undefined} cloudActions={actions}
+      selectionMode={bulkSelection} selected={!!cloud&&selectedCloudIds.has(cloud.cloudId)} onToggleSelection={cloud&&item.id!=null?()=>toggleSelected(cloud.cloudId):undefined}
       onOpen={()=>openPDF(item)}
       onDelete={()=>{if(item.id!=null)handleDelete(item.id);}}
       deleteMessage={r?"This removes the local copy and its local data. The cloud copy remains available; unpublished local changes may be lost.":undefined}
@@ -1028,10 +1037,19 @@ const LibraryScreen = () => {
               <Text style={{color:availability===option.id?colors.accent:colors.secondaryText,fontSize:13}}>{option.label}</Text>
             </TouchableOpacity>)}
         </View>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={bulkSelection?"Exit selection":"Select scores for upload"} disabled={cloudBusy} onPress={()=>{setBulkSelection(v=>!v);setSelectedCloudIds(new Set());}} style={{padding:8}}>
+          <Ionicons name={bulkSelection?"close-outline":"checkbox-outline"} size={22} color={colors.accent}/>
+        </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Refresh cloud library" disabled={cloudBusy} onPress={()=>{void runCloud(()=>refreshCloud());}} style={{padding:8}}>
           {cloudBusy?<ActivityIndicator color={colors.accent}/>:<Ionicons name="sync-outline" size={22} color={colors.accent}/>}
         </TouchableOpacity>
       </View>}
+      {cloudView&&bulkSelection&&<View style={{flexDirection:"row",alignItems:"center",paddingHorizontal:16,paddingVertical:8,gap:10,backgroundColor:colors.surfaceSecondary}}>
+        <Text style={{flex:1,color:colors.text,fontWeight:"600"}}>{selectedCloudIds.size} selected</Text>
+        <TouchableOpacity accessibilityRole="button" onPress={()=>setSelectedCloudIds(prev=>{const all=selectable.length>0&&selectable.every(id=>prev.has(id));const next=new Set(prev);for(const id of selectable)all?next.delete(id):next.add(id);return next;})}><Text style={{color:colors.accent,padding:6}}>{selectable.length>0&&selectable.every(id=>selectedCloudIds.has(id))?"Deselect visible":"Select visible"}</Text></TouchableOpacity>
+        <TouchableOpacity disabled={!selectedCloudIds.size||cloudBusy} accessibilityRole="button" onPress={()=>{setBulkSnapshot([...selectedCloudIds]);setBulkOpen(true);}} style={{backgroundColor:colors.accent,borderRadius:8,padding:9,opacity:!selectedCloudIds.size||cloudBusy?0.5:1}}><Text style={{color:"white",fontWeight:"600"}}>Sync selected</Text></TouchableOpacity>
+      </View>}
+      <BulkCloudUploadModal visible={bulkOpen} selected={bulkSnapshot} onClose={()=>{setBulkOpen(false);setBulkSelection(false);setSelectedCloudIds(new Set());}} onFinished={()=>{void loadMusic();}}/>
       <LibrarySearchBar
         visible={searchOpen}
 
@@ -1128,7 +1146,7 @@ const LibraryScreen = () => {
             <FlatList<LibraryRow>
               ref={listRef}
               data={layout.rows}
-              extraData={{busyFavouriteIds,cloudBusy}}
+              extraData={{busyFavouriteIds,cloudBusy,bulkSelection,selectedCloudIds}}
               keyExtractor={row => row.key}
               getItemLayout={getItemLayout}
               stickyHeaderIndices={layout.stickyHeaderIndices}

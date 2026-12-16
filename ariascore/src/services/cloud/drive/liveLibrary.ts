@@ -15,6 +15,7 @@ import { SyncEngine } from "../syncEngine";
 import { ScoreBlobService } from "../scoreBlob";
 import { decodeScorePayload, sameScoreContent, scoreWireValue, type ScorePayload, type ScoreMetadata } from "../scorePayload";
 import type { CloudRevision, CloudQuota } from "../types";
+import { BulkSkip, makeBulkTasks, runBulkTasks, type BulkOptions, type BulkPlan, type BulkProgress } from "../bulkUpload";
 import { CLOUD_SCORE_TITLE_SQL } from "../scoreTitle";
 import { decodeExtra, emptyExtra, extraValue, sameExtra, type ExtraData, type ExtraKind, type PortableBookmark, type PortableLabel } from "../scoreExtras";
 import { loadAnnotationDocument, replaceAnnotationDocumentIfUnchanged } from "../../annotations/annotationRepository";
@@ -187,7 +188,7 @@ export async function refreshCloud(connect = false): Promise<CloudView> {
 export async function publishLocalScore(id: number, expectedCloudId: string): Promise<CloudView> {
   return exclusive(async () => { const s=await openSession(); await drain(s); await publishScoreInSession(s,id,expectedCloudId); await drain(s); return view(s); });
 }
-async function publishScoreInSession(s:Session,id:number,expectedCloudId:string):Promise<void>{
+async function publishScoreInSession(s:Session,id:number,expectedCloudId:string):Promise<boolean>{
     const row = await s.db.getFirstAsync<Row>(localQuery + " WHERE m.id=?", id);
     if (!row || row.cloudId !== expectedCloudId) throw new Error("Local score changed; refresh first.");
     const store = new RevisionStore(s.db, s.scope);
@@ -202,7 +203,7 @@ async function publishScoreInSession(s:Session,id:number,expectedCloudId:string)
     const blob = prior && prior.blob.sha256 === fingerprint.sha256 && prior.blob.bytes === fingerprint.bytes
       ? prior.blob : await s.blobs.publish(row.uri);
     const payload = await rowPayload(row, blob);
-    if (prior && sameScoreContent(prior, payload) && head.status === "current") return;
+    if (prior && sameScoreContent(prior, payload) && head.status === "current") return false;
     const revision: CloudRevision = { schemaVersion: 1, entity, revisionId: randomUUID(), deviceId: s.device,
       parentRevisionIds: head.status === "current" ? [head.head.revisionId] : [], operation: "put", value: scoreWireValue(payload) };
     await s.db.withExclusiveTransactionAsync(async tx => {
@@ -212,6 +213,7 @@ async function publishScoreInSession(s:Session,id:number,expectedCloudId:string)
       await new RevisionStore(tx, s.scope).recordLocal(revision);
       await saveBaseline(tx, s.scope, revision, payload);
     });
+    return true;
 }
 
 async function writeMetadata(db: SQLiteDatabase, id: number, payload: ScorePayload) {
@@ -307,8 +309,9 @@ async function extraContext(s:Session,id:string) {
   return {row,pdfHash:hash.sha256};
 }
 export async function publishScoreExtra(id:string,kind:ExtraKind):Promise<CloudView>{
-  return exclusive(async()=>{
-    const s=await openSession();await drain(s);
+  return exclusive(async()=>{const s=await openSession();await drain(s);await publishExtraInSession(s,id,kind);await drain(s);return view(s);});
+}
+async function publishExtraInSession(s:Session,id:string,kind:ExtraKind,skipEmpty=false):Promise<boolean>{
     const {row,pdfHash}=await extraContext(s,id);
     const extra=await readExtra(s.db,kind,row.id,pdfHash);
     const entity={kind,id};
@@ -316,7 +319,8 @@ export async function publishScoreExtra(id:string,kind:ExtraKind):Promise<CloudV
     const base=await extraBaseline(s.db,s.scope,kind,id);
     if(head.status==="conflict"||(head.status==="current"&&head.head.revisionId!==base?.revision_id))
       throw new Error("Competing cloud supplement found. Retrieve or reconcile it first.");
-    if(base&&sameExtra(decodeExtra(kind,JSON.parse(base.payload)),extra)&&head.status==="current")return view(s);
+    if(skipEmpty&&head.status==="empty"&&emptyExtra(extra))return false;
+    if(base&&sameExtra(decodeExtra(kind,JSON.parse(base.payload)),extra)&&head.status==="current")return false;
     const rev:CloudRevision={schemaVersion:1,entity,revisionId:randomUUID(),deviceId:s.device,
       parentRevisionIds:head.status==="current"?[head.head.revisionId]:[],operation:"put",value:extraValue(extra)};
     await s.db.withExclusiveTransactionAsync(async tx=>{
@@ -325,8 +329,7 @@ export async function publishScoreExtra(id:string,kind:ExtraKind):Promise<CloudV
       await new RevisionStore(tx,s.scope).recordLocal(rev);
       await saveExtraBaseline(tx,s.scope,rev,extra);
     });
-    await drain(s);return view(s);
-  });
+    return true;
 }
 export async function downloadScoreExtra(id:string,kind:ExtraKind,revisionId:string):Promise<CloudView>{
   return exclusive(async()=>{
@@ -392,8 +395,9 @@ async function saveSetlistBaseline(db:SQLiteDatabase,scope:CloudScope,rev:CloudR
     scopeKey(scope),"setlist",rev.entity.id,rev.revisionId,JSON.stringify(rev.operation==="put"?rev.value:null));
 }
 export async function publishSetlist(localId:number,id:string):Promise<CloudView>{
-  return exclusive(async()=>{
-    const s=await openSession();await drain(s);
+  return exclusive(async()=>{const s=await openSession();await drain(s);await publishSetlistInSession(s,localId,id,true);await drain(s);return view(s);});
+}
+async function publishSetlistInSession(s:Session,localId:number,id:string,allowMissing:boolean):Promise<boolean>{
     const identity=await s.db.getFirstAsync<{id:number}>("SELECT id FROM setlists WHERE cloud_id=?",id);
     if(identity?.id!==localId)throw Error("Local setlist changed; refresh.");
     const initial=await readLocalSetlist(s.db,localId);
@@ -407,11 +411,13 @@ export async function publishSetlist(localId:number,id:string):Promise<CloudView
       const h=await store.resolve({kind:"score",id:scoreId});
       if(h.status==="current"&&h.head.operation==="put")continue;
       if(h.status==="conflict"||h.status==="current")throw Error("Referenced score requires reconciliation.");
+      if(!allowMissing)throw new BulkSkip("Referenced score was not published. Retry after resolving it.");
       const row=await s.db.getFirstAsync<{id:number}>("SELECT id FROM music WHERE cloud_id=?",scoreId);
       if(!row)throw Error("Referenced local score unavailable.");
       await publishScoreInSession(s,row.id,scoreId);
       await drain(s);
     }
+    let changed=false;
     await s.db.withExclusiveTransactionAsync(async tx=>{
       const identity=await tx.getFirstAsync<{id:number}>("SELECT id FROM setlists WHERE cloud_id=?",id);
       if(identity?.id!==localId)throw Error("Local setlist changed; refresh.");
@@ -429,10 +435,9 @@ export async function publishSetlist(localId:number,id:string):Promise<CloudView
       if(h.status==="current"&&h.head.operation==="put"&&sameSetlist(decodeSetlist(h.head.value),payload))return;
       const rev:CloudRevision={schemaVersion:1,entity,revisionId:randomUUID(),deviceId:s.device,
         parentRevisionIds:h.status==="current"?[h.head.revisionId]:[],operation:"put",value:setlistWireValue(payload)};
-      await store.recordLocal(rev);await saveSetlistBaseline(tx,s.scope,rev);
+      await store.recordLocal(rev);await saveSetlistBaseline(tx,s.scope,rev);changed=true;
     });
-    await drain(s);return view(s);
-  });
+    return changed;
 }
 export async function downloadSetlist(id:string,revisionId:string):Promise<CloudView>{
   return exclusive(async()=>{
@@ -478,5 +483,63 @@ export async function chooseScoreVersion(id:string,chosenRevision:string,expecte
       await store.recordLocal(revision);
     });
     await drain(s);return view(s);
+  });
+}
+
+/** Plan from the local database and last known scoped baselines, without uploading.
+ * PDF estimate is conservative: remote deduplication may reduce actual bytes.
+ * New/changed items are rechecked in the foreground session before publication. */
+export async function prepareBulkUpload(options:BulkOptions,selected?:readonly string[],cancel:()=>boolean=()=>false,onScan?:(done:number,total:number)=>void):Promise<BulkPlan>{
+  const binding=await getCloudBinding();
+  if(!binding?.enabled)throw Error("Connect Google Drive first.");
+  await initDB();const db=await getDatabase();
+  const scope:CloudScope={provider:"google-drive",accountId:binding.accountId,libraryId:binding.rootId};
+  const rows=await db.getAllAsync<Row>(localQuery+" ORDER BY title COLLATE NOCASE");
+  const chosen=selected===undefined?rows:rows.filter(r=>selected.includes(r.cloudId));
+  const scores=chosen.map(({id,cloudId,title})=>({id,cloudId,title}));
+  const setlists=options.setlists&&selected===undefined?await db.getAllAsync<LocalSetlist>("SELECT id,cloud_id AS cloudId,name FROM setlists ORDER BY name COLLATE NOCASE"):[];
+  let estimatedPdfBytes=0,pdfCandidates=0,unreadable=0;
+  const unique=new Set<string>();
+  for(let i=0;i<chosen.length;i++){
+    if(cancel())throw Error("Estimate cancelled.");
+    const row=chosen[i];
+    try{
+      const fingerprint=await fingerprintFile(row.uri);
+      const base=await baseline(db,scope,row.cloudId);
+      const old=base?decodeScorePayload(JSON.parse(base.payload)):null;
+      if(!old||old.blob.sha256!==fingerprint.sha256||old.blob.bytes!==fingerprint.bytes){
+        pdfCandidates++;
+        if(!unique.has(fingerprint.sha256)){unique.add(fingerprint.sha256);estimatedPdfBytes+=fingerprint.bytes;}
+      }
+    }catch{unreadable++;}
+    onScan?.(i+1,chosen.length);
+  }
+  return {accountId:binding.accountId,rootId:binding.rootId,scores,setlists,options:{...options},estimatedPdfBytes,pdfCandidates,unreadable};
+}
+function expectedBulkSkip(error:unknown):boolean{
+  const m=error instanceof Error?error.message:"";
+  return /cloud score has changed|competing cloud supplement|cloud setlist has competing|local score (changed|unavailable)|local setlist changed|setlist changed during|referenced score requires reconciliation|referenced local score unavailable|publish every referenced score|resolve the score version|local and cloud PDF versions differ|local cloud file unavailable|invalid score content fingerprint|download the score before/i.test(m);
+}
+export async function uploadBulkLibrary(plan:BulkPlan,cancel:()=>boolean,report:(progress:BulkProgress)=>void):Promise<BulkProgress>{
+  return exclusive(async()=>{
+    const s=await openSession();
+    if(s.binding.accountId!==plan.accountId||s.binding.rootId!==plan.rootId)throw Error("Cloud account changed; prepare a new estimate.");
+    if(cancel())return runBulkTasks(makeBulkTasks(plan),async()=>false,cancel,report);
+    await drain(s);
+    const quota=await s.provider.getQuota();
+    if(quota.limitBytes!==undefined&&quota.usedBytes!==undefined&&quota.limitBytes-quota.usedBytes<plan.estimatedPdfBytes)
+      throw Error("Estimated PDF uploads exceed available Google Drive storage. Free space or select fewer scores.");
+    return runBulkTasks(makeBulkTasks(plan),async task=>{
+      try{
+        // Pull/push between items: every completed item is durable before moving on.
+        await drain(s);
+        let changed:boolean;
+        if(task.kind==="score")changed=await publishScoreInSession(s,task.score.id,task.score.cloudId);
+        else if(task.kind==="extra")changed=await publishExtraInSession(s,task.score.cloudId,task.extra,true);
+        else changed=await publishSetlistInSession(s,task.setlist.id,task.setlist.cloudId,false);
+        await drain(s);
+        return changed;
+      }catch(e){if(e instanceof BulkSkip||expectedBulkSkip(e))throw new BulkSkip(e instanceof Error?e.message:"Item requires reconciliation.");throw e;}
+    },cancel,report);
   });
 }

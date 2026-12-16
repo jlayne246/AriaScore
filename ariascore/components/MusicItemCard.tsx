@@ -62,6 +62,9 @@ type Props = {
   cloudStatus?: {label:string;icon:keyof typeof Ionicons.glyphMap};
   cloudActions?: {label:string;icon:keyof typeof Ionicons.glyphMap;onPress:()=>void;disabled?:boolean}[];
   cloudOnly?:boolean;
+  selectionMode?:boolean;
+  selected?:boolean;
+  onToggleSelection?:()=>void;
 };
 
 
@@ -130,7 +133,7 @@ const MusicItemCard: React.FC<Props> = ({
   onToggleFavourite,
   favouriteBusy = false,
   libraryHeight,
-  cloudStatus, cloudActions, cloudOnly=false,
+  cloudStatus, cloudActions, cloudOnly=false, selectionMode=false, selected=false, onToggleSelection,
   deleteConfirmLabel = "Delete",
 }) => {
   const { colors } = useAppTheme();
@@ -484,7 +487,9 @@ const MusicItemCard: React.FC<Props> = ({
               alignItems: "center",
             }}
 
-            accessibilityRole="button"
+            accessibilityRole={selectionMode?"checkbox":"button"}
+            accessibilityState={selectionMode?{checked:selected,disabled:cloudOnly}:undefined}
+            disabled={selectionMode&&cloudOnly}
 
             accessibilityLabel={[
               resolvedTitle,
@@ -496,13 +501,13 @@ const MusicItemCard: React.FC<Props> = ({
               isFavourite ? "Favourite score" : null,
             ].filter(Boolean).join(", ")}
 
-            onPress={onOpen}
+            onPress={selectionMode?onToggleSelection:onOpen}
             activeOpacity={0.75}
           >
             {scoreContent}
           </TouchableOpacity>
 
-          {menu}
+          {selectionMode?<TouchableOpacity disabled={cloudOnly} accessibilityRole="checkbox" accessibilityState={{checked:selected,disabled:cloudOnly}} accessibilityLabel={"Select "+resolvedTitle} onPress={onToggleSelection} style={{padding:12}}><Ionicons name={selected?"checkbox-outline":"square-outline"} size={23} color={cloudOnly?colors.disabledText:colors.accent}/></TouchableOpacity>:menu}
         </View>
 
         {deleteConfirmation}
