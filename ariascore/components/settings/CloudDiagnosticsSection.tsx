@@ -22,7 +22,7 @@ export default function CloudDiagnosticsSection() {
   };
   return (
     <SettingsSection title="Cloud & Sync (Experimental)">
-      <View style={{ paddingVertical: 12, gap: 8 }}>
+      <View style={{ padding: 16, gap: 8 }}>
         <Text style={{ color: colors.text, fontSize: 16, fontWeight: "500" }}>Google Drive diagnostics</Text>
         <Text style={{ color: colors.secondaryText, fontSize: 13 }}>
           Tests authorization, storage quota, synthetic PDF transfer and revision synchronization in a separate Drive folder. Your existing score library is not accessed or changed.

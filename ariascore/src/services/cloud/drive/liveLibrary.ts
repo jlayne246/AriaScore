@@ -1,0 +1,229 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { SQLiteDatabase } from "expo-sqlite";
+import * as FS from "expo-file-system/legacy";
+import { randomUUID } from "expo-crypto";
+import { getDatabase, initDB } from "../../../../utils/database";
+import { clearCachedCatalogue } from "../../../../utils/library/cache";
+import { GoogleDriveClient, GoogleDriveProvider } from "./GoogleDriveProvider";
+import { authorizeGoogleDrive } from "./nativeAuth";
+import { createDriveLedger, SQLiteDriveLedger } from "./driveLedger";
+import { expoDriveMedia, expoRevisionFiles, fingerprintFile } from "./expoMedia";
+import { migrateCloudIdentities } from "../localIdentity";
+import { createRevisionStore, RevisionStore } from "../revisionStore";
+import { scopeKey, type CloudScope } from "../outbox";
+import { SyncEngine } from "../syncEngine";
+import { ScoreBlobService } from "../scoreBlob";
+import { decodeScorePayload, sameScoreContent, scoreWireValue, type ScorePayload, type ScoreMetadata } from "../scorePayload";
+import type { CloudRevision, CloudQuota } from "../types";
+
+const BINDING = "ariascore.cloud.library.binding.v1";
+const DEVICE = "ariascore.cloud.device.v1";
+export interface CloudBinding { accountId: string; account: string; rootId: string; enabled: boolean }
+export interface LocalCloudScore { id: number; cloudId: string; title: string }
+export interface CloudCatalogueItem { id: string; title: string; revisionId: string; status: "cloud-only" | "on-device" | "update-available" | "conflict" | "unavailable"; versions?: string[] }
+export interface CloudView { binding: CloudBinding; quota: CloudQuota; local: LocalCloudScore[]; remote: CloudCatalogueItem[] }
+type Row = LocalCloudScore & { uri: string; originalFilename: string; favourite: number; metadataId: number | null } & ScoreMetadata;
+type Baseline = { revision_id: string; payload: string };
+const localQuery = `SELECT m.id, m.cloud_id AS cloudId, m.title, m.uri, m.original_filename AS originalFilename,
+  m.is_favourite AS favourite, mm.id AS metadataId, mm.document_type AS documentType,
+  mm.composer, mm.arranger, mm.editor, mm.publisher, mm.genre, mm.key_signature AS keySignature,
+  mm.time_signature AS timeSignature, mm.page_count AS pageCount FROM music m LEFT JOIN music_metadata mm ON m.id=mm.id`;
+
+export async function getCloudBinding(): Promise<CloudBinding | null> {
+  const raw = await AsyncStorage.getItem(BINDING);
+  if (!raw) return null;
+  const b = JSON.parse(raw) as CloudBinding;
+  if (!b.accountId || !b.rootId || typeof b.enabled !== "boolean") throw new Error("Invalid saved cloud association");
+  return b;
+}
+
+let running = false;
+async function exclusive<T>(task: () => Promise<T>): Promise<T> {
+  if (running) throw new Error("Cloud operation already running");
+  running = true;
+  try { return await task(); } finally { running = false; }
+}
+export async function disconnectCloud(): Promise<void> {
+  await exclusive(async () => {
+    const b = await getCloudBinding();
+    if (b) await AsyncStorage.setItem(BINDING, JSON.stringify({ ...b, enabled: false }));
+  });
+}
+async function openSession(connect = false) {
+  const prior = await getCloudBinding();
+  if (!connect && !prior?.enabled) throw new Error("Connect your cloud library first");
+  const token = await authorizeGoogleDrive();
+  const client = new GoogleDriveClient({ accessToken: async () => token });
+  const about = await client.json<{ user?: { permissionId?: string; emailAddress?: string } }>("/about", { fields: "user(permissionId,emailAddress)" });
+  const accountId = about.user?.permissionId;
+  if (!accountId) throw new Error("Could not identify the Google account");
+  if (prior && prior.accountId !== accountId) throw new Error("Different Google account selected. Reconnect the original account; switching libraries is not yet supported.");
+  let roots = await client.findLibraryRoots();
+  if (!roots.length && !prior && connect) {
+    await client.createLibraryRoot();
+    roots = await client.findLibraryRoots();
+  }
+  if (roots.length !== 1 || (prior && prior.rootId !== roots[0]?.id)) throw new Error("Cloud library missing or multiple libraries found. No data changed.");
+  const binding: CloudBinding = { accountId, account: about.user?.emailAddress ?? prior?.account ?? "Google Drive", rootId: roots[0].id, enabled: true };
+  const scope: CloudScope = { provider: "google-drive", accountId, libraryId: binding.rootId };
+  await initDB();
+  const db = await getDatabase();
+  await migrateCloudIdentities(db);
+  await createRevisionStore(db);
+  await createDriveLedger(db);
+  await db.execAsync(`CREATE TABLE IF NOT EXISTS cloud_score_baselines (
+    scope TEXT NOT NULL, cloud_id TEXT NOT NULL, revision_id TEXT NOT NULL, payload TEXT NOT NULL,
+    PRIMARY KEY(scope, cloud_id)
+  );`);
+  if (connect) await AsyncStorage.setItem(BINDING, JSON.stringify(binding));
+  let device = await AsyncStorage.getItem(DEVICE);
+  if (!device) { device = randomUUID(); await AsyncStorage.setItem(DEVICE, device); }
+  const provider = new GoogleDriveProvider(client, binding.rootId, expoDriveMedia, new SQLiteDriveLedger(db, scope));
+  const engine = new SyncEngine(db, scope, provider, expoRevisionFiles);
+  const blobs = new ScoreBlobService(provider, { fingerprint: fingerprintFile, allocate: expoRevisionFiles.allocate, remove: expoRevisionFiles.remove });
+  return { binding, scope, db, provider, engine, blobs, device };
+}
+type Session = Awaited<ReturnType<typeof openSession>>;
+async function drain(s: Session) {
+  for (let i = 0; i < 10; i++) {
+    const result = await s.engine.sync();
+    if (!result.morePull && !result.morePush) return;
+  }
+  throw new Error("More cloud work remains. Refresh to continue.");
+}
+async function baseline(db: SQLiteDatabase, scope: CloudScope, id: string) {
+  return db.getFirstAsync<Baseline>("SELECT revision_id,payload FROM cloud_score_baselines WHERE scope=? AND cloud_id=?", scopeKey(scope), id);
+}
+async function saveBaseline(db: SQLiteDatabase, scope: CloudScope, rev: CloudRevision, payload: ScorePayload) {
+  await db.runAsync(`INSERT INTO cloud_score_baselines(scope,cloud_id,revision_id,payload) VALUES (?,?,?,?)
+    ON CONFLICT(scope,cloud_id) DO UPDATE SET revision_id=excluded.revision_id,payload=excluded.payload`,
+    scopeKey(scope), rev.entity.id, rev.revisionId, JSON.stringify(payload));
+}
+async function rowPayload(row: Row, blob: ScorePayload["blob"]): Promise<ScorePayload> {
+  return decodeScorePayload({ title: row.title, originalFilename: row.originalFilename ?? "score.pdf",
+    favourite: row.favourite === 1, blob, metadata: row.metadataId === null ? null : {
+      documentType: row.documentType, composer: row.composer, arranger: row.arranger, editor: row.editor,
+      publisher: row.publisher, genre: row.genre, keySignature: row.keySignature, timeSignature: row.timeSignature, pageCount: row.pageCount,
+    } });
+}
+async function view(s: Session): Promise<CloudView> {
+  const local = await s.db.getAllAsync<LocalCloudScore>("SELECT id,cloud_id AS cloudId,title FROM music ORDER BY title COLLATE NOCASE");
+  const localIds = new Set(local.map(row => row.cloudId));
+  const ids = await s.db.getAllAsync<{ entity_id: string }>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score'", scopeKey(s.scope));
+  const store = new RevisionStore(s.db, s.scope);
+  const remote: CloudCatalogueItem[] = [];
+  for (const { entity_id: id } of ids) {
+    try {
+      const resolved = await store.resolve({ kind: "score", id });
+      if (resolved.status === "conflict") {
+        const versions = resolved.heads.map(h => h.operation === "delete" ? "Deleted version" : decodeScorePayload(h.value).title);
+        remote.push({ id, title: versions.join(" / "), revisionId: "", status: "conflict", versions });
+      } else if (resolved.status === "current" && resolved.head.operation === "put") {
+        const payload = decodeScorePayload(resolved.head.value);
+        const base = await baseline(s.db, s.scope, id);
+        const status = !localIds.has(id) ? "cloud-only" : base?.revision_id === resolved.head.revisionId ? "on-device" : "update-available";
+        remote.push({ id, title: payload.title, revisionId: resolved.head.revisionId, status });
+      }
+    } catch { remote.push({ id, title: "Unresolved cloud score", revisionId: "", status: "unavailable" }); }
+  }
+  return { binding: s.binding, quota: await s.provider.getQuota(), local, remote: remote.sort((a,b) => a.title.localeCompare(b.title)) };
+}
+export async function refreshCloud(connect = false): Promise<CloudView> {
+  return exclusive(async () => { const s = await openSession(connect); await drain(s); return view(s); });
+}
+
+/** Explicit publish only. A competing remote edit is never overwritten. */
+export async function publishLocalScore(id: number): Promise<CloudView> {
+  return exclusive(async () => {
+    const s = await openSession(); await drain(s);
+    const row = await s.db.getFirstAsync<Row>(localQuery + " WHERE m.id=?", id);
+    if (!row || !row.cloudId) throw new Error("Local score unavailable");
+    const store = new RevisionStore(s.db, s.scope);
+    const entity = { kind: "score" as const, id: row.cloudId };
+    const head = await store.resolve(entity);
+    const base = await baseline(s.db, s.scope, row.cloudId);
+    if (head.status === "conflict" || (head.status === "current" && head.head.revisionId !== base?.revision_id)) {
+      throw new Error("Cloud score has changed. Resolve or download the cloud version before publishing.");
+    }
+    const fingerprint = await fingerprintFile(row.uri);
+    const prior = base ? decodeScorePayload(JSON.parse(base.payload)) : null;
+    const blob = prior && prior.blob.sha256 === fingerprint.sha256 && prior.blob.bytes === fingerprint.bytes
+      ? prior.blob : await s.blobs.publish(row.uri);
+    const payload = await rowPayload(row, blob);
+    if (prior && sameScoreContent(prior, payload) && head.status === "current") return view(s);
+    const revision: CloudRevision = { schemaVersion: 1, entity, revisionId: randomUUID(), deviceId: s.device,
+      parentRevisionIds: head.status === "current" ? [head.head.revisionId] : [], operation: "put", value: scoreWireValue(payload) };
+    await s.db.withExclusiveTransactionAsync(async tx => {
+      const now = await tx.getFirstAsync<Row>(localQuery + " WHERE m.id=?", id);
+      if (!now || now.cloudId !== row.cloudId || now.uri !== row.uri ||
+          !sameScoreContent(await rowPayload(now, blob), payload)) throw new Error("Local score changed during upload; retry.");
+      await new RevisionStore(tx, s.scope).recordLocal(revision);
+      await saveBaseline(tx, s.scope, revision, payload);
+    });
+    await drain(s); return view(s);
+  });
+}
+
+async function writeMetadata(db: SQLiteDatabase, id: number, payload: ScorePayload) {
+  const m = payload.metadata;
+  if (!m) { await db.runAsync("DELETE FROM music_metadata WHERE id=?", id); return; }
+  await db.runAsync(`INSERT INTO music_metadata(id,title,document_type,composer,arranger,editor,publisher,genre,key_signature,time_signature,page_count)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,document_type=excluded.document_type,
+    composer=excluded.composer,arranger=excluded.arranger,editor=excluded.editor,publisher=excluded.publisher,genre=excluded.genre,
+    key_signature=excluded.key_signature,time_signature=excluded.time_signature,page_count=excluded.page_count`,
+    id,payload.title,m.documentType,m.composer,m.arranger,m.editor,m.publisher,m.genre,m.keySignature,m.timeSignature,m.pageCount);
+}
+
+/** Import new scores or apply metadata-only updates to a verified unchanged local score.
+ * Never replace existing PDF bytes, delete a score, or overwrite unsynced metadata. */
+export async function downloadCloudScore(cloudId: string, expectedRevision: string): Promise<CloudView> {
+  return exclusive(async () => {
+    const s = await openSession(); await drain(s);
+    const head = await new RevisionStore(s.db,s.scope).resolve({ kind: "score", id: cloudId });
+    if (head.status !== "current" || head.head.operation !== "put" || head.head.revisionId !== expectedRevision) throw new Error("Cloud score changed. Refresh and review again.");
+    const rev = head.head;
+    const payload = decodeScorePayload(rev.value);
+    const existing = await s.db.getFirstAsync<Row>(localQuery + " WHERE m.cloud_id=?", cloudId);
+    if (existing) {
+      const base = await baseline(s.db,s.scope,cloudId);
+      if (!base) throw new Error("Local score has no sync baseline. No changes applied.");
+      const prior = decodeScorePayload(JSON.parse(base.payload));
+      const actual = await fingerprintFile(existing.uri);
+      if (actual.sha256 !== prior.blob.sha256 || actual.bytes !== prior.blob.bytes ||
+          payload.blob.sha256 !== prior.blob.sha256 || payload.blob.bytes !== prior.blob.bytes ||
+          !sameScoreContent(await rowPayload(existing,prior.blob),prior)) {
+        throw new Error("Local changes or a different PDF require manual reconciliation. Existing score preserved.");
+      }
+      await s.db.withExclusiveTransactionAsync(async tx => {
+        const current = await tx.getFirstAsync<Row>(localQuery+" WHERE m.cloud_id=?",cloudId);
+        if (!current || current.uri !== existing.uri || !sameScoreContent(await rowPayload(current,prior.blob),prior)) throw new Error("Local score changed; retry.");
+        await tx.runAsync("UPDATE music SET title=?,original_filename=?,is_favourite=?,updated_at=datetime('now') WHERE id=?",
+          payload.title,payload.originalFilename,payload.favourite?1:0,current.id);
+        await writeMetadata(tx,current.id,payload);
+        await saveBaseline(tx,s.scope,rev,payload);
+      });
+    } else {
+      if (!FS.documentDirectory) throw new Error("Managed storage unavailable");
+      const dir = FS.documentDirectory+"scores/";
+      await FS.makeDirectoryAsync(dir,{intermediates:true});
+      const temp = await s.blobs.download(payload.blob);
+      const uri = dir+"cloud-"+randomUUID()+".pdf";
+      let committed = false;
+      try {
+        await FS.moveAsync({from:temp,to:uri});
+        await s.db.withExclusiveTransactionAsync(async tx => {
+          const result = await tx.runAsync("INSERT INTO music(title,uri,original_filename,is_favourite,cloud_id) VALUES (?,?,?,?,?)",
+            payload.title,uri,payload.originalFilename,payload.favourite?1:0,cloudId);
+          await writeMetadata(tx,result.lastInsertRowId,payload);
+          await saveBaseline(tx,s.scope,rev,payload);
+        });
+        committed = true;
+      } finally {
+        await FS.deleteAsync(temp,{idempotent:true});
+        if (!committed) await FS.deleteAsync(uri,{idempotent:true});
+      }
+    }
+    clearCachedCatalogue();
+    return view(s);
+  });
+}
