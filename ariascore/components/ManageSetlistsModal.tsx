@@ -1,3 +1,4 @@
+import { AppAlert } from "../utils/appAlert";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import React, {
   useCallback,
@@ -7,7 +8,6 @@ import React, {
 } from "react";
 
 import {
-  Alert,
   FlatList,
   Modal,
   Text,
@@ -180,7 +180,7 @@ const ManageSetlistsModal:
             error
           );
 
-          Alert.alert(
+          AppAlert.alert(
             "Error",
             "Failed to load setlists."
           );
@@ -277,7 +277,7 @@ const ManageSetlistsModal:
             error
           );
 
-          Alert.alert(
+          AppAlert.alert(
             "Error",
             "Failed to create setlist."
           );
@@ -313,7 +313,7 @@ const ManageSetlistsModal:
             error
           );
 
-          Alert.alert(
+          AppAlert.alert(
             "Error",
             "Failed to add score to setlist."
           );
@@ -342,7 +342,7 @@ const ManageSetlistsModal:
           !Number.isInteger(startPage) ||
           startPage < 1
         ) {
-          Alert.alert(
+          AppAlert.alert(
             "Invalid start page",
             "Start page must be a positive whole number."
           );
@@ -364,7 +364,7 @@ const ManageSetlistsModal:
             ) ||
             parsedEndPage < 1
           ) {
-            Alert.alert(
+            AppAlert.alert(
               "Invalid end page",
               "End page must be a positive whole number."
             );
@@ -376,7 +376,7 @@ const ManageSetlistsModal:
         }
 
         if (endPage < startPage) {
-          Alert.alert(
+          AppAlert.alert(
             "Invalid page range",
             "The end page cannot be before the start page."
           );
@@ -422,7 +422,7 @@ const ManageSetlistsModal:
             error
           );
 
-          Alert.alert(
+          AppAlert.alert(
             "Error",
             "Failed to save excerpt."
           );
@@ -434,7 +434,7 @@ const ManageSetlistsModal:
     const handleRemoveEntry = (
       entry: SetlistEntry
     ) => {
-      Alert.alert(
+      AppAlert.alert(
         "Remove occurrence?",
         `Remove "${getEntryLabel(
           entry
@@ -469,7 +469,7 @@ const ManageSetlistsModal:
                   error
                 );
 
-                Alert.alert(
+                AppAlert.alert(
                   "Error",
                   "Failed to remove this occurrence."
                 );

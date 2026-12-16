@@ -1,5 +1,6 @@
+import { AppAlert } from "../utils/appAlert";
 import React, { useState } from 'react';
-import { View, Button, Text, StyleSheet, Modal, TouchableOpacity, Alert } from 'react-native';
+import { View, Button, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
 import { resetDatabase, dropTables, initDB } from '../utils/database'; // Update this path
 
 /**
@@ -20,7 +21,7 @@ const DevToolsButton = () => {
     } catch (error: any) {
       console.error('Error resetting database:', error);
       setLastAction(`Error: ${error.message}`);
-      Alert.alert('Error', 'Failed to reset database');
+      AppAlert.alert('Error', 'Failed to reset database');
     } finally {
       setIsLoading(false);
     }
@@ -35,7 +36,7 @@ const DevToolsButton = () => {
     } catch (error: any) {
       console.error(`Error dropping table ${tableName}:`, error);
       setLastAction(`Error: ${error.message}`);
-      Alert.alert('Error', `Failed to drop table ${tableName}`);
+      AppAlert.alert('Error', `Failed to drop table ${tableName}`);
     } finally {
       setIsLoading(false);
     }
@@ -50,7 +51,7 @@ const DevToolsButton = () => {
     } catch (error: any) {
       console.error('Error initializing database:', error);
       setLastAction(`Error: ${error.message}`);
-      Alert.alert('Error', 'Failed to initialize database');
+      AppAlert.alert('Error', 'Failed to initialize database');
     } finally {
       setIsLoading(false);
     }

@@ -1,5 +1,6 @@
+import { AppAlert } from "../../utils/appAlert";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Switch, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Switch, Text, TouchableOpacity, View } from "react-native";
 import Constants from "expo-constants";
 import { Ionicons } from "@expo/vector-icons";
 import SettingsSection from "./SettingsSection";
@@ -40,7 +41,7 @@ export default function CloudLibrarySection() {
   </TouchableOpacity>;
   const divider=<View style={{height:1,backgroundColor:colors.separator}}/>;
   const enabled=binding?.enabled===true;
-  const toggleAuto=(value:boolean)=>{if(!binding?.enabled)return;const apply=async()=>{try{await setAutomaticSync(binding,value);setAutomatic(value);if(value)resumeAutomaticSync();}catch{setError("Could not save sync preference.");}};if(value)Alert.alert("Enable automatic sync?","AriaScore will periodically upload new scores and supported changes and retrieve safe metadata and annotation updates while the app is open outside the reader. Cloud-only PDFs remain on demand. Google may ask you to authorize again. Competing changes are preserved.",[{text:"Cancel",style:"cancel"},{text:"Enable",onPress:()=>{void apply();}}]);else void apply();};
+  const toggleAuto=(value:boolean)=>{if(!binding?.enabled)return;const apply=async()=>{try{await setAutomaticSync(binding,value);setAutomatic(value);if(value)resumeAutomaticSync();}catch{setError("Could not save sync preference.");}};if(value)AppAlert.alert("Enable automatic sync?","AriaScore will periodically upload new scores and supported changes and retrieve safe metadata and annotation updates while the app is open outside the reader. Cloud-only PDFs remain on demand. Google may ask you to authorize again. Competing changes are preserved.",[{text:"Cancel",style:"cancel"},{text:"Enable",onPress:()=>{void apply();}}]);else void apply();};
   const quota=storage?.quota;
   const ratio=quota?.usedBytes!==undefined&&quota.limitBytes&&quota.limitBytes>0?Math.max(0,Math.min(100,quota.usedBytes/quota.limitBytes*100)):undefined;
   const gb=(value?:number)=>value===undefined?"Unknown":(value/1e9).toFixed(2)+" GB";
@@ -75,14 +76,14 @@ export default function CloudLibrarySection() {
         </View>}
         <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={()=>setBulkOpen(true)} style={{minHeight:48,flexDirection:"row",justifyContent:"center",alignItems:"center",gap:10,backgroundColor:colors.accent,borderRadius:10,padding:12,opacity:busy?0.5:1}}><Ionicons name="cloud-upload-outline" size={22} color={colors.onAccent}/><Text style={{color:colors.onAccent,fontSize:15,fontWeight:"700"}}>Sync entire library</Text></TouchableOpacity>
         {row("Refresh cloud library","Check for remote revisions and send queued changes.","sync-outline",()=>{void execute(()=>refreshCloud());})}
-      </>:<>{row("Connect Google Drive","Use your own cloud storage. No automatic library upload.", "log-in-outline",()=>Alert.alert("Connect Google Drive","Creates or opens your separate AriaScore cloud library. No existing scores are uploaded automatically.",[{text:"Cancel",style:"cancel"},{text:"Connect",onPress:()=>{void execute(()=>refreshCloud(true));}}]))}</>}
+      </>:<>{row("Connect Google Drive","Use your own cloud storage. No automatic library upload.", "log-in-outline",()=>AppAlert.alert("Connect Google Drive","Creates or opens your separate AriaScore cloud library. No existing scores are uploaded automatically.",[{text:"Cancel",style:"cancel"},{text:"Connect",onPress:()=>{void execute(()=>refreshCloud(true));}}]))}</>}
       {divider}
       <TouchableOpacity accessibilityRole="button" accessibilityState={{expanded:advanced}} onPress={()=>setAdvanced(v=>!v)} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:5}}>
         <Ionicons name="settings-outline" size={22} color={colors.secondaryText}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600",fontSize:15}}>Advanced</Text><Text style={{color:colors.secondaryText,fontSize:13}}>Diagnostics and connection management</Text></View><Ionicons name={advanced?"chevron-up":"chevron-down"} size={20} color={colors.secondaryText}/>
       </TouchableOpacity>
       {advanced&&<View style={{backgroundColor:colors.surfaceSecondary,borderRadius:12,padding:12,gap:8}}>
         <CloudDiagnosticsSection embedded/>
-        {enabled&&<>{divider}{row("Disconnect","Keep local scores and cloud files; stop using this connection.","log-out-outline",()=>Alert.alert("Disconnect?","Local scores and cloud files remain. You may reconnect the same account.",[{text:"Cancel",style:"cancel"},{text:"Disconnect",onPress:()=>{setBusy(true);void disconnectCloud().then(loadActivity).catch(()=>setError("Disconnect failed")).finally(()=>setBusy(false));}}]),true)}</>}
+        {enabled&&<>{divider}{row("Disconnect","Keep local scores and cloud files; stop using this connection.","log-out-outline",()=>AppAlert.alert("Disconnect?","Local scores and cloud files remain. You may reconnect the same account.",[{text:"Cancel",style:"cancel"},{text:"Disconnect",onPress:()=>{setBusy(true);void disconnectCloud().then(loadActivity).catch(()=>setError("Disconnect failed")).finally(()=>setBusy(false));}}]),true)}</>}
       </View>}
       {busy&&!enabled&&<ActivityIndicator color={colors.accent}/>}
       {error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}

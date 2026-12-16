@@ -1,5 +1,6 @@
+import { AppAlert } from "../../utils/appAlert";
 import React, { useRef, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as Updates from "expo-updates";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
@@ -72,7 +73,7 @@ export default function SoftwareUpdatesCard() {
 
   function confirmRestart() {
     if (!enabled || busy || !pending || inFlight.current) return;
-    Alert.alert(
+    AppAlert.alert(
       "Restart AriaScore?",
       "The downloaded update will be applied when AriaScore restarts. Make sure you have finished any work in the reader.",
       [

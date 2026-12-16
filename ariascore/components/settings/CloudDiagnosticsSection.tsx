@@ -1,5 +1,6 @@
+import { AppAlert } from "../../utils/appAlert";
 import React, { useState } from "react";
-import { Alert, ActivityIndicator, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Text, TouchableOpacity, View } from "react-native";
 import Constants from "expo-constants";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import SettingsSection from "./SettingsSection";
@@ -26,7 +27,7 @@ export default function CloudDiagnosticsSection({embedded=false}:{embedded?:bool
         <Text style={{ color: colors.secondaryText, fontSize: 13 }}>
           Tests authorization, storage quota, synthetic PDF transfer and revision synchronization in a separate Drive folder. Your existing score library is not accessed or changed.
         </Text>
-        <TouchableOpacity disabled={busy || !available} onPress={() => Alert.alert(
+        <TouchableOpacity disabled={busy || !available} onPress={() => AppAlert.alert(
           "Run cloud diagnostics?",
           "This creates or reuses AriaScore Cloud Diagnostics in your Google Drive and uploads a small synthetic PDF and revision. No personal scores are uploaded.",
           [{ text: "Cancel", style: "cancel" }, { text: "Run test", onPress: () => { void run(); } }],
