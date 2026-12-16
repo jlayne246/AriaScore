@@ -61,9 +61,16 @@ export interface ChangePage {
  * and never infer deletion of an entity from a removed transport object.
  * Authentication and streaming file I/O are separate concerns.
  */
+export interface ObjectPage {
+  readonly objects: readonly RemoteObject[];
+  readonly nextPageToken?: string;
+}
+
 export interface CloudStorageProvider {
   getQuota(): Promise<CloudQuota>;
   getStartCursor(): Promise<string>;
+  /** Enumerate the selected library; capture a changes cursor before starting. */
+  listObjects(pageToken?: string): Promise<ObjectPage>;
   listChanges(cursor: string): Promise<ChangePage>;
   createImmutableObject(
     logicalKey: string,

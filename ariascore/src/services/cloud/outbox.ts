@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import type { CloudRevision } from "./types";
+import { canonicalJson, decodeRevision } from "./revisionCodec";
 
 export interface CloudScope {
   readonly provider: string;
@@ -49,7 +50,7 @@ export class CloudOutbox {
   }
 
   async enqueue(revision: CloudRevision): Promise<void> {
-    if (!revision.revisionId) throw new Error("Missing revision ID");
+    decodeRevision(canonicalJson(revision));
     // Canonicalise JSON object keys for idempotency across serialisation order.
     const payload = canonicalJson(revision);
     await this.db.runAsync(
@@ -77,7 +78,7 @@ export class CloudOutbox {
     );
     // Stored payloads originate from typed local producers. Remote wire data
     // still requires an independent runtime decoder before reaching this store.
-    return rows.map((row) => ({ sequence: row.sequence, revision: JSON.parse(row.payload) as CloudRevision }));
+    return rows.map((row) => ({ sequence: row.sequence, revision: decodeRevision(row.payload) }));
   }
 
   async acknowledge(revisionId: string): Promise<boolean> {
@@ -89,17 +90,3 @@ export class CloudOutbox {
   }
 }
 
-function canonicalJson(value: unknown): string {
-  if (value === null || typeof value === "string" || typeof value === "boolean") {
-    return JSON.stringify(value);
-  }
-  if (typeof value === "number" && Number.isFinite(value)) return JSON.stringify(value);
-  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
-  if (typeof value === "object" && value !== null) {
-    const record = value as Record<string, unknown>;
-    return "{" + Object.keys(record).sort().map((key) =>
-      JSON.stringify(key) + ":" + canonicalJson(record[key]),
-    ).join(",") + "}";
-  }
-  throw new Error("Non-JSON cloud revision value");
-}

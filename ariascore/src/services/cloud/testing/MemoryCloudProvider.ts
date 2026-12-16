@@ -1,4 +1,4 @@
-import type { CloudStorageProvider, RemoteObject, RemoteChange, ChangePage, CloudQuota } from "../types";
+import type { CloudStorageProvider, RemoteObject, RemoteChange, ChangePage, CloudQuota, ObjectPage } from "../types";
 
 /** Shared simulated cloud account. No production filesystem or credentials. */
 export class MemoryCloudLibrary {
@@ -32,6 +32,15 @@ export class MemoryCloudProvider implements CloudStorageProvider {
   async getStartCursor(): Promise<string> {
     this.requireOnline();
     return String(this.library.changes.length);
+  }
+
+  async listObjects(pageToken?: string): Promise<ObjectPage> {
+    this.requireOnline();
+    const start = pageToken === undefined ? 0 : Number(pageToken);
+    if (!Number.isSafeInteger(start) || start < 0) throw new Error("Invalid page token");
+    const objects = [...this.library.objects.values()].map((item) => item.object);
+    const next = start + this.pageSize;
+    return { objects: objects.slice(start, next), nextPageToken: next < objects.length ? String(next) : undefined };
   }
 
   async listChanges(cursor: string): Promise<ChangePage> {
