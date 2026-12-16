@@ -12,6 +12,7 @@ import {
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -44,6 +45,15 @@ interface AddScoreToSetlistModalProps {
   ) => Promise<void> | void;
 }
 
+const scoreTitle = (score: MusicItemWithAllData) =>
+  score.metadata?.title?.trim() || score.title?.trim() || "Untitled Score";
+
+const alphabet = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const titleGroup = (score: MusicItemWithAllData) => {
+  const initial = scoreTitle(score).normalize("NFD").replace(/[\u0300-\u036f]/g, "").charAt(0).toUpperCase();
+  return /^[A-Z]$/.test(initial) ? initial : "#";
+};
+
 type ExcerptDraft = {
   musicId: number;
   scoreTitle: string;
@@ -61,6 +71,9 @@ const AddScoreToSetlistModal = ({
   onAddExcerpt,
 }: AddScoreToSetlistModalProps) => {
   const { colors } = useAppTheme();
+  const listRef = useRef<FlatList<MusicItemWithAllData & { id: number }>>(null);
+  const indexHeight = useRef(1);
+  const lastLetter = useRef<string | null>(null);
   const [
     searchText,
     setSearchText,
@@ -132,11 +145,42 @@ const AddScoreToSetlistModal = ({
             title.includes(query) ||
             creator.includes(query)
           );
-        });
+        })
+        .sort((a, b) =>
+          alphabet.indexOf(titleGroup(a)) - alphabet.indexOf(titleGroup(b)) ||
+          scoreTitle(a).localeCompare(scoreTitle(b), undefined, { sensitivity: "base", numeric: true }) ||
+          a.id - b.id
+        );
     }, [
       scores,
       searchText,
     ]);
+
+  const letterOffsets = useMemo(() => {
+    const offsets = new Map<string, number>();
+    availableScores.forEach((score, index) => {
+      const letter = titleGroup(score);
+      if (!offsets.has(letter)) offsets.set(letter, index);
+    });
+    return offsets;
+  }, [availableScores]);
+
+  const jumpToLetter = (letter: string) => {
+    const index = letterOffsets.get(letter);
+    if (index === undefined || lastLetter.current === letter) return;
+    lastLetter.current = letter;
+    listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
+  };
+
+  const scrubIndex = (y: number) => {
+    const i = Math.max(0, Math.min(alphabet.length - 1, Math.floor(y / indexHeight.current * alphabet.length)));
+    jumpToLetter(alphabet[i]);
+  };
+
+  useEffect(() => {
+    lastLetter.current = null;
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [searchText, visible]);
 
   const toggleScore = (
     id: number
@@ -438,8 +482,12 @@ const AddScoreToSetlistModal = ({
             }}
           />
 
-          {/* Score list */}
+          {/* Score list and independent alphabet index */}
+          <View style={{ flexDirection: "row", flexShrink: 1, height: excerptEditor ? 260 : 420 }}>
           <FlatList
+            ref={listRef}
+            showsVerticalScrollIndicator
+            getItemLayout={(_, index) => ({ length: 64, offset: 64 * index, index })}
             data={
               availableScores
             }
@@ -447,12 +495,7 @@ const AddScoreToSetlistModal = ({
               item.id.toString()
             }
             keyboardShouldPersistTaps="handled"
-            style={{
-              maxHeight:
-                excerptEditor
-                  ? 260
-                  : 420,
-            }}
+            style={{ flex: 1 }}
             renderItem={({
               item,
             }) => {
@@ -494,8 +537,8 @@ const AddScoreToSetlistModal = ({
                       "row",
                     alignItems:
                       "center",
-                    paddingVertical:
-                      10,
+                    height: 64,
+                    paddingVertical: 8,
                     borderBottomWidth:
                       1,
                     borderBottomColor:
@@ -648,6 +691,25 @@ const AddScoreToSetlistModal = ({
               </Text>
             }
           />
+          <View
+            style={{ width: 30, marginLeft: 4, justifyContent: "space-between" }}
+            onLayout={event => { indexHeight.current = event.nativeEvent.layout.height || 1; }}
+            onStartShouldSetResponder={() => true}
+            onMoveShouldSetResponder={() => true}
+            onResponderGrant={event => { lastLetter.current = null; scrubIndex(event.nativeEvent.locationY); }}
+            onResponderMove={event => scrubIndex(event.nativeEvent.locationY)}
+            onResponderRelease={() => { lastLetter.current = null; }}
+            onResponderTerminate={() => { lastLetter.current = null; }}
+          >
+            {alphabet.map(letter => (
+              <View key={letter} pointerEvents="none" style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                <Text allowFontScaling={false} style={{ fontSize: excerptEditor ? 9 : 11, color: letterOffsets.has(letter) ? colors.accent : colors.tertiaryText }}>
+                  {letter}
+                </Text>
+              </View>
+            ))}
+          </View>
+          </View>
 
           {/* Excerpt editor */}
           {excerptEditor && (
