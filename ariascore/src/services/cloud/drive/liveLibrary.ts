@@ -16,6 +16,7 @@ import { ScoreBlobService } from "../scoreBlob";
 import { decodeScorePayload, sameScoreContent, scoreWireValue, type ScorePayload, type ScoreMetadata } from "../scorePayload";
 import type { CloudRevision, CloudQuota } from "../types";
 import { exactIdentityMatches, fingerprintKey, type LocalCandidate, type RemoteCandidate } from "../identityReconciliation";
+import { automaticSyncEnabled,saveAutoStatus,type AutoStatus } from "../autoPreferences";
 import { rememberQuota } from "../cloudActivity";
 import { BulkSkip, makeBulkTasks, runBulkTasks, type BulkOptions, type BulkPlan, type BulkProgress } from "../bulkUpload";
 import { CLOUD_SCORE_TITLE_SQL } from "../scoreTitle";
@@ -47,6 +48,13 @@ export async function getCloudBinding(): Promise<CloudBinding | null> {
 }
 
 let running = false;
+let autoPaused=false;
+let cachedAuthorization:{token:string;accountId:string;expires:number}|undefined;
+const autoListeners=new Set<()=>void>();
+export function subscribeCloudChanges(listener:()=>void){autoListeners.add(listener);return ()=>{autoListeners.delete(listener);};}
+function notifyCloudChanges(){for(const listener of autoListeners)try{listener();}catch{}}
+export function resumeAutomaticSync(){autoPaused=false;}
+
 async function exclusive<T>(task: () => Promise<T>): Promise<T> {
   if (running) throw new Error("Cloud operation already running");
   running = true;
@@ -56,23 +64,26 @@ export async function disconnectCloud(): Promise<void> {
   await exclusive(async () => {
     const b = await getCloudBinding();
     if (b) await AsyncStorage.setItem(BINDING, JSON.stringify({ ...b, enabled: false }));
+    cachedAuthorization=undefined;autoPaused=false;
   });
 }
-async function openSession(connect = false) {
+async function openSession(connect = false, automatic=false) {
   const prior = await getCloudBinding();
   if (!connect && !prior?.enabled) throw new Error("Connect your cloud library first");
-  const token = await authorizeGoogleDrive();
+  const token = automatic&&cachedAuthorization&&cachedAuthorization.accountId===prior?.accountId&&cachedAuthorization.expires>Date.now()?cachedAuthorization.token:await authorizeGoogleDrive();
   const client = new GoogleDriveClient({ accessToken: async () => token });
   const about = await client.json<{ user?: { permissionId?: string; emailAddress?: string } }>("/about", { fields: "user(permissionId,emailAddress)" });
   const accountId = about.user?.permissionId;
   if (!accountId) throw new Error("Could not identify the Google account");
-  if (prior && prior.accountId !== accountId) throw new Error("Different Google account selected. Reconnect the original account; switching libraries is not yet supported.");
+  if (prior && prior.accountId !== accountId) {cachedAuthorization=undefined;throw new Error("Different Google account selected. Reconnect the original account; switching libraries is not yet supported.");}
   let roots = await client.findLibraryRoots();
   if (!roots.length && !prior && connect) {
     await client.createLibraryRoot();
     roots = await client.findLibraryRoots();
   }
   if (roots.length !== 1 || (prior && prior.rootId !== roots[0]?.id)) throw new Error("Cloud library missing or multiple libraries found. No data changed.");
+  if(!automatic||cachedAuthorization?.token!==token)cachedAuthorization={token,accountId,expires:Date.now()+40*60*1000};
+  if(!automatic)autoPaused=false;
   const binding: CloudBinding = { accountId, account: about.user?.emailAddress ?? prior?.account ?? "Google Drive", rootId: roots[0].id, enabled: true };
   const scope: CloudScope = { provider: "google-drive", accountId, libraryId: binding.rootId };
   await initDB();
@@ -123,19 +134,22 @@ async function rowPayload(row: Row, blob: ScorePayload["blob"]): Promise<ScorePa
 /** Adopt only a unique byte-identical and metadata-identical remote identity.
  * An unpublished local row keeps its integer ID, file URI and dependent rows.
  * Existing published identities are never rewritten. No network calls here. */
-async function reconcileExistingScores(db:SQLiteDatabase,scope:CloudScope):Promise<number>{
+const reconciliationScans=new Map<string,string>();
+async function reconcileExistingScores(db:SQLiteDatabase,scope:CloudScope,force=false):Promise<number>{
   const store=new RevisionStore(db,scope);
   const rows=await db.getAllAsync<Row>(localQuery);
   const occupied=new Set(rows.map(r=>r.cloudId));
   const known=await db.getAllAsync<{entity_id:string}>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score'",scopeKey(scope));
   const knownIds=new Set(known.map(r=>r.entity_id));
+  const marker=JSON.stringify([rows.map(r=>[r.id,r.cloudId,r.title,r.uri,r.favourite]),known.map(r=>r.entity_id).sort()]);
+  if(!force&&reconciliationScans.get(scopeKey(scope))===marker)return 0;
   const remote:RemoteCandidate[]=[];
   const revisions=new Map<string,CloudRevision>();
   for(const {entity_id:id} of known){
     if(occupied.has(id))continue;
     try{const h=await store.resolve({kind:"score",id});if(h.status==="current"&&h.head.operation==="put"){remote.push({id,payload:decodeScorePayload(h.head.value)});revisions.set(id,h.head);}}catch{}
   }
-  if(!remote.length)return 0;
+  if(!remote.length){reconciliationScans.set(scopeKey(scope),marker);return 0;}
   const remoteHashes=new Set(remote.map(r=>fingerprintKey(r.payload.blob)));
   const candidates:LocalCandidate[]=[];
   const byId=new Map(rows.map(r=>[r.id,r]));
@@ -169,6 +183,7 @@ async function reconcileExistingScores(db:SQLiteDatabase,scope:CloudScope):Promi
     });
   }
   if(linked)clearCachedCatalogue();
+  reconciliationScans.set(scopeKey(scope),marker);
   return linked;
 }
 async function guardDuplicateScore(s:Session,cloudId:string,fingerprint:{sha256:string;bytes:number}){
@@ -250,7 +265,7 @@ export async function readCachedCloudView():Promise<CloudView|null>{
   return view({binding,db,scope});
 }
 export async function refreshCloud(connect = false): Promise<CloudView> {
-  return exclusive(async () => { const s = await openSession(connect); await drain(s); await reconcileExistingScores(s.db,s.scope); return view(s); });
+  return exclusive(async () => { const s = await openSession(connect); await drain(s); await reconcileExistingScores(s.db,s.scope,true); return view(s); });
 }
 
 /** Explicit publish only. A competing remote edit is never overwritten. */
@@ -402,8 +417,9 @@ async function publishExtraInSession(s:Session,id:string,kind:ExtraKind,skipEmpt
     return true;
 }
 export async function downloadScoreExtra(id:string,kind:ExtraKind,revisionId:string):Promise<CloudView>{
-  return exclusive(async()=>{
-    const s=await openSession();await drain(s);
+  return exclusive(async()=>{const s=await openSession();await drain(s);await downloadExtraInSession(s,id,kind,revisionId);return view(s);});
+}
+async function downloadExtraInSession(s:Session,id:string,kind:ExtraKind,revisionId:string):Promise<void>{
     const {row,pdfHash}=await extraContext(s,id);
     const head=await new RevisionStore(s.db,s.scope).resolve({kind,id});
     if(head.status!=="current"||head.head.operation!=="put"||head.head.revisionId!==revisionId)throw new Error("Cloud supplement changed; refresh first.");
@@ -455,8 +471,7 @@ export async function downloadScoreExtra(id:string,kind:ExtraKind,revisionId:str
         await saveExtraBaseline(tx,s.scope,rev,incoming);
       });
     }
-    clearCachedCatalogue();return view(s);
-  });
+    clearCachedCatalogue();
 }
 
 async function saveSetlistBaseline(db:SQLiteDatabase,scope:CloudScope,rev:CloudRevision){
@@ -614,4 +629,81 @@ export async function uploadBulkLibrary(plan:BulkPlan,cancel:()=>boolean,report:
       }catch(e){if(e instanceof BulkSkip||expectedBulkSkip(e))throw new BulkSkip(e instanceof Error?e.message:"Item requires reconciliation.");throw e;}
     },cancel,report);
   });
+}
+
+/** Foreground-only, opt-in incremental pass. New PDFs may be uploaded; remote-only
+ * PDFs are never downloaded automatically. Existing setlists are published only
+ * if previously linked, because independent folder/entry identities need review.
+ * Rotate local scores across bounded passes to avoid monopolizing the UI. */
+const autoOffsets=new Map<string,number>();
+export async function runAutomaticSync(canContinue:()=>boolean):Promise<void>{
+ if(running||autoPaused||!canContinue())return;
+ const binding=await getCloudBinding();
+ if(!binding?.enabled||!await automaticSyncEnabled(binding)||running||!canContinue())return;
+ const status:AutoStatus={at:Date.now(),checked:0,changed:0,needsReview:0,message:"Up to date"};
+ try{
+  await exclusive(async()=>{
+    if(!canContinue())return;
+    const s=await openSession(false,true);
+    await drain(s);
+    status.changed+=await reconcileExistingScores(s.db,s.scope);
+    const rows=await s.db.getAllAsync<LocalCloudScore>("SELECT id,cloud_id AS cloudId,title FROM music ORDER BY id");
+    const key=scopeKey(s.scope),offset=(autoOffsets.get(key)??0)%Math.max(1,rows.length);
+    const ordered=[...rows.slice(offset),...rows.slice(0,offset)].slice(0,12);
+    const store=new RevisionStore(s.db,s.scope);
+    const review=(error:unknown)=>{
+      const m=error instanceof Error?error.message:"";
+      if(error instanceof BulkSkip||expectedBulkSkip(error)||/unsynced changes|manual reconciliation|no sync baseline|competing|different identity|local annotations changed|local bookmarks changed|local labels changed|cloud supplement is for a different PDF/i.test(m)){status.needsReview++;return;}
+      throw error;
+    };
+    for(const row of ordered){
+      if(!canContinue()||!await automaticSyncEnabled(binding))break;
+      try{
+        const head=await store.resolve({kind:"score",id:row.cloudId});
+        const base=await baseline(s.db,s.scope,row.cloudId);
+        if(head.status==="conflict"||(head.status==="current"&&head.head.operation==="delete"))throw new BulkSkip("Score requires review");
+        if(head.status==="current"&&base?.revision_id!==head.head.revisionId){
+          if(!base)throw new BulkSkip("Score identity requires review");
+          await downloadScoreInSession(s,row.cloudId,head.head.revisionId);status.changed++;
+        }else if(await publishScoreInSession(s,row.id,row.cloudId))status.changed++;
+        for(const kind of ["annotation-document","score-bookmarks","score-labels"] as const){
+          if(!canContinue())break;
+          try{
+            const h=await store.resolve({kind,id:row.cloudId});
+            const prior=await extraBaseline(s.db,s.scope,kind,row.cloudId);
+            if(h.status==="conflict"||(h.status==="current"&&h.head.operation==="delete"))throw new BulkSkip("Supplement requires review");
+            if(h.status==="current"&&h.head.revisionId!==prior?.revision_id){await downloadExtraInSession(s,row.cloudId,kind,h.head.revisionId);status.changed++;}
+            else if(await publishExtraInSession(s,row.cloudId,kind,true))status.changed++;
+          }catch(error){review(error);}
+        }
+      }catch(error){review(error);}
+      status.checked++;
+      // Durable journal before continuing. Publish newly recorded revisions in one
+      // bounded batch, rather than repeated full catalogue refreshes per extra.
+      await drain(s);
+      autoOffsets.set(key,(offset+status.checked)%Math.max(1,rows.length));
+    }
+    if(canContinue()&&await automaticSyncEnabled(binding)){
+      const setlists=await s.db.getAllAsync<LocalSetlist>("SELECT id,cloud_id AS cloudId,name FROM setlists ORDER BY id");
+      const skey=key+":setlists",start=(autoOffsets.get(skey)??0)%Math.max(1,setlists.length);
+      const batch=[...setlists.slice(start),...setlists.slice(0,start)].slice(0,3);
+      let count=0;
+      for(const row of batch){
+        if(!canContinue())break;
+        try{
+          const base=await extraBaseline(s.db,s.scope,"setlist",row.cloudId);
+          if(base&&await publishSetlistInSession(s,row.id,row.cloudId,false))status.changed++;
+        }catch(error){review(error);}
+        count++;await drain(s);
+        autoOffsets.set(skey,(start+count)%Math.max(1,setlists.length));
+      }
+    }
+    status.message=status.needsReview?"Some items need review":"Foreground sync pass complete";
+  });
+ }catch{
+   autoPaused=true;cachedAuthorization=undefined;
+   status.message="Automatic sync paused. Refresh cloud library to reconnect.";
+ }finally{
+   status.at=Date.now();await saveAutoStatus(binding,status).catch(()=>{});notifyCloudChanges();
+ }
 }

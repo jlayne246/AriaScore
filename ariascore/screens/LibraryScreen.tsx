@@ -59,7 +59,7 @@ import {
 
 import MusicItemCard from "../components/MusicItemCard";
 import BulkCloudUploadModal from "../components/settings/BulkCloudUploadModal";
-import { readCachedCloudView, refreshCloud, downloadCloudScore, publishLocalScore, publishScoreExtra, downloadScoreExtra, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
+import { subscribeCloudChanges, readCachedCloudView, refreshCloud, downloadCloudScore, publishLocalScore, publishScoreExtra, downloadScoreExtra, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
 import { mergeCloudCatalogue, filterCloudAvailability, type CloudAvailability } from "../utils/library/cloudCatalogue";
 import type { ExtraKind } from "../src/services/cloud/scoreExtras";
 import LibraryScoreExportModal from "../components/library/LibraryScoreExportModal";
@@ -280,6 +280,7 @@ const LibraryScreen = () => {
   useFocusEffect(
     useCallback(() => {
       void loadMusic();
+      return subscribeCloudChanges(()=>{void loadMusic();});
     }, [loadMusic])
   );
 

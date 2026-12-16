@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, StyleSheet, Text, View } from 'react-native';
 
 // Imports the navigation capabilitiies
 import {
@@ -38,6 +38,7 @@ import { MenuProvider } from 'react-native-popup-menu';
 
 import { RootStackParamList } from './types';
 import { useEffect, useState, useMemo } from 'react';
+import { runAutomaticSync } from "./src/services/cloud/drive/liveLibrary";
 import { initDB } from './utils/database';
 import { importPdfFromUri } from './utils/fileUtils';
 import { importPdfNative } from "./native/AriaScorePdfImport";
@@ -100,6 +101,16 @@ function AppContent(){
 
     const [dbReady, setDbReady] = useState(false);
     const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent();
+    useEffect(()=>{
+      if(!dbReady)return;
+      let alive=true;
+      const safe=()=>alive&&AppState.currentState==="active"&&navigationRef.isReady()&&["Dashboard","Library","Setlists"].includes(navigationRef.getCurrentRoute()?.name??"");
+      const tick=()=>{if(safe())void runAutomaticSync(safe).catch(()=>{});};
+      const timer=setInterval(tick,60000);
+      const first=setTimeout(tick,5000);
+      const listener=AppState.addEventListener("change",state=>{if(state==="active")tick();});
+      return()=>{alive=false;clearInterval(timer);clearTimeout(first);listener.remove();};
+    },[dbReady]);
 
     console.log("Share intent state:", {
         hasShareIntent,

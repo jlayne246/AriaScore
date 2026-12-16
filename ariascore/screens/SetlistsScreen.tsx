@@ -85,7 +85,7 @@ import SetlistFolderCard from "../components/setlists/SetlistFolderCard";
 import SetlistCard from "../components/setlists/SetlistCard";
 import CloudSetlistCard from "../components/setlists/CloudSetlistCard";
 import {Ionicons} from "@expo/vector-icons";
-import {readCachedCloudView,refreshCloud,publishSetlist,downloadSetlist,type CloudView,type CloudSetlist} from "../src/services/cloud/drive/liveLibrary";
+import {subscribeCloudChanges,readCachedCloudView,refreshCloud,publishSetlist,downloadSetlist,type CloudView,type CloudSetlist} from "../src/services/cloud/drive/liveLibrary";
 import {buildCloudBrowser,visibleCloudSetlists,sortUnifiedSetlists,type CloudSetlistRow,type CloudFolder} from "../utils/setlists/cloudBrowser";
 import AllSetlistsCard from "../components/setlists/AllSetlistsCard";
 import SetlistsEmptyState from "../components/setlists/SetlistsEmptyState";
@@ -360,6 +360,7 @@ export default function SetlistsScreen() {
   useFocusEffect(
     useCallback(() => {
       void loadCollections();
+      return subscribeCloudChanges(()=>{void loadCollections();});
     }, [loadCollections])
   );
 

@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Switch, Text, TouchableOpacity, View } from "react-native";
 import Constants from "expo-constants";
 import { Ionicons } from "@expo/vector-icons";
 import SettingsSection from "./SettingsSection";
 import BulkCloudUploadModal from "./BulkCloudUploadModal";
 import CloudDiagnosticsSection from "./CloudDiagnosticsSection";
+import {automaticSyncEnabled,setAutomaticSync,readAutoStatus,type AutoStatus} from "../../src/services/cloud/autoPreferences";
 import {readCloudActivity,type UploadReceipt,type CachedQuota} from "../../src/services/cloud/cloudActivity";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { googleDriveAuthAvailable } from "../../src/services/cloud/drive/nativeAuth";
-import { disconnectCloud, getCloudBinding, refreshCloud, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
+import { disconnectCloud, getCloudBinding, refreshCloud, resumeAutomaticSync, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
 
 export default function CloudLibrarySection() {
   const { colors } = useAppTheme();
@@ -16,10 +17,12 @@ export default function CloudLibrarySection() {
   const [upload,setUpload]=useState<UploadReceipt>();
   const [storage,setStorage]=useState<CachedQuota>();
   const [advanced,setAdvanced]=useState(false);
+  const [automatic,setAutomatic]=useState(false);
+  const [autoStatus,setAutoStatus]=useState<AutoStatus>();
   const [busy,setBusy] = useState(false);
   const [bulkOpen,setBulkOpen]=useState(false);
   const [error,setError] = useState<string>();
-  const loadActivity=async()=>{const current=await getCloudBinding();setBinding(current);if(current?.enabled){const activity=await readCloudActivity(current);setUpload(activity.upload);setStorage(activity.storage);}else{setUpload(undefined);setStorage(undefined);}};
+  const loadActivity=async()=>{const current=await getCloudBinding();setBinding(current);if(current?.enabled){const activity=await readCloudActivity(current);setUpload(activity.upload);setStorage(activity.storage);setAutomatic(await automaticSyncEnabled(current));setAutoStatus(await readAutoStatus(current));}else{setUpload(undefined);setStorage(undefined);setAutomatic(false);setAutoStatus(undefined);}};
   useEffect(() => { void loadActivity().catch(() => setError("Cloud connection could not be read.")); }, []);
   if (Constants.expoConfig?.extra?.appVariant !== "preview") return null;
   if(!googleDriveAuthAvailable())return <CloudDiagnosticsSection/>;
@@ -37,6 +40,7 @@ export default function CloudLibrarySection() {
   </TouchableOpacity>;
   const divider=<View style={{height:1,backgroundColor:colors.separator}}/>;
   const enabled=binding?.enabled===true;
+  const toggleAuto=(value:boolean)=>{if(!binding?.enabled)return;const apply=async()=>{try{await setAutomaticSync(binding,value);setAutomatic(value);if(value)resumeAutomaticSync();}catch{setError("Could not save sync preference.");}};if(value)Alert.alert("Enable automatic sync?","AriaScore will periodically upload new scores and supported changes and retrieve safe metadata and annotation updates while the app is open outside the reader. Cloud-only PDFs remain on demand. Google may ask you to authorize again. Competing changes are preserved.",[{text:"Cancel",style:"cancel"},{text:"Enable",onPress:()=>{void apply();}}]);else void apply();};
   const quota=storage?.quota;
   const ratio=quota?.usedBytes!==undefined&&quota.limitBytes&&quota.limitBytes>0?Math.max(0,Math.min(100,quota.usedBytes/quota.limitBytes*100)):undefined;
   const gb=(value?:number)=>value===undefined?"Unknown":(value/1e9).toFixed(2)+" GB";
@@ -60,8 +64,9 @@ export default function CloudLibrarySection() {
         </View>
         <View style={{gap:5}}>
           <Text style={{fontSize:12,fontWeight:"600",color:colors.secondaryText}}>SYNCHRONISATION</Text>
-          <View style={{flexDirection:"row",alignItems:"center",gap:7}}><Ionicons name="hand-left-outline" size={17} color={colors.secondaryText}/><Text style={{color:colors.text,fontWeight:"500"}}>Manual</Text></View>
-          <Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>Upload all supported local data or sync selected scores and setlists from their own screens.</Text>
+          <View style={{flexDirection:"row",alignItems:"center",gap:10}}><Ionicons name="sync-outline" size={21} color={colors.accent}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Automatic sync</Text><Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>{automatic?"Checks changes in foreground batches while browsing. Cloud-only PDFs remain on demand.":"Off · use manual upload and refresh."}</Text></View><Switch accessibilityLabel="Automatic sync" value={automatic} disabled={busy} onValueChange={toggleAuto} trackColor={{true:colors.trackActive,false:colors.trackInactive}} thumbColor={automatic?colors.accent:colors.thumbInactive}/></View>
+          {automatic&&autoStatus&&<Text style={{color:colors.secondaryText,fontSize:12}}>{autoStatus.message} · {new Date(autoStatus.at).toLocaleString()}</Text>}
+          <Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>Manual bulk upload remains available. Existing setlist updates and ambiguous copies may need review.</Text>
         </View>
         {upload&&<View style={{borderWidth:1,borderColor:colors.border,borderRadius:12,padding:12,gap:6}}>
           <View style={{flexDirection:"row",alignItems:"center",gap:8}}><Ionicons name={upload.outcome==="success"?"checkmark-circle-outline":"alert-circle-outline"} size={20} color={upload.outcome==="success"?colors.success:colors.warning}/><Text style={{flex:1,color:colors.text,fontWeight:"600"}}>{uploadTitle}</Text></View>
