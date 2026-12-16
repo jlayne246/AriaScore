@@ -131,3 +131,7 @@ Score supplements now use distinct revision entities bound to the original PDF S
 ### Manual setlist and folder transfer
 
 Selected setlists can be published once all referenced scores have cloud revisions. Portable entries retain stable IDs, repeated score occurrences, order, titles, notes and page ranges. Included folder ancestors are topologically validated and membership identities preserved. New cloud setlists can be imported transactionally once all referenced scores are downloaded; existing folders must match UUID/name/parent or the operation fails closed. Existing setlist replacements, independent empty folders, folder renames/moves, progress, labels and fine-grained concurrent edits remain deferred. No automatic deletes or replacement of existing setlists. Test same-named independently created setlists and folder collisions before broader rollout.
+
+### Labels and score conflict selection
+
+Manual score label publication/retrieval preserves shared label UUIDs and colour, and transactional membership changes; label name/identity collisions or competing label edits fail closed. Unused local labels are never deleted. Score conflict UI lists non-deleted competing versions and can publish an explicit reconciliation revision with all current heads as parents. This retains historical revisions and does not automatically overwrite local scores; unresolved local edits/PDF replacement still block applying remote data. Annotation, bookmark, label and setlist conflicts are detected but their full merge/selection UI remains pending.

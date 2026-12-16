@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import SettingsSection from "./SettingsSection";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { googleDriveAuthAvailable } from "../../src/services/cloud/drive/nativeAuth";
-import { disconnectCloud, downloadCloudScore, downloadScoreExtra, getCloudBinding, publishLocalScore, publishScoreExtra, publishSetlist, downloadSetlist, refreshCloud, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
+import { chooseScoreVersion, disconnectCloud, downloadCloudScore, downloadScoreExtra, getCloudBinding, publishLocalScore, publishScoreExtra, publishSetlist, downloadSetlist, refreshCloud, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
 
 export default function CloudLibrarySection() {
   const { colors } = useAppTheme();
@@ -30,7 +30,7 @@ export default function CloudLibrarySection() {
     } finally { setBusy(false); }
   };
   const button = (label: string, action: () => void, icon: keyof typeof Ionicons.glyphMap) => (
-    <TouchableOpacity disabled={busy} onPress={action} style={{flexDirection:"row",alignItems:"center",gap:10,paddingVertical:12,opacity:busy?.5:1}}>
+    <TouchableOpacity disabled={busy} onPress={action} style={{flexDirection:"row",alignItems:"center",gap:10,paddingVertical:12,opacity:busy?0.5:1}}>
       <Ionicons name={icon} size={21} color={colors.accent}/><Text style={{color:colors.accent,fontWeight:"600",flex:1}}>{label}</Text>
     </TouchableOpacity>
   );
@@ -46,7 +46,7 @@ export default function CloudLibrarySection() {
           <Text style={{color:colors.secondaryText}}>{binding?.enabled ? binding.account : "Not connected"}</Text>
         </View>
       </View>
-      <Text style={{color:colors.secondaryText,fontSize:13}}>Preview: manually publish individual scores and retrieve cloud copies. No automatic uploads or deletions. Annotations and bookmarks are transferred only on request.</Text>
+      <Text style={{color:colors.secondaryText,fontSize:13}}>Preview: manually publish individual scores and retrieve cloud copies. No automatic uploads or deletions. Annotations, bookmarks and labels are transferred only on request.</Text>
       {!binding?.enabled ? button("Connect cloud library",() => Alert.alert("Connect Google Drive","Creates or opens your separate AriaScore cloud library. No existing scores are uploaded automatically.",[{text:"Cancel",style:"cancel"},{text:"Connect",onPress:()=>{void execute(()=>refreshCloud(true));}}]),"log-in-outline")
         : <>{button("Refresh / sync pending changes",()=>{void execute(()=>refreshCloud());},"sync-outline")}
           {button("Disconnect",()=>Alert.alert("Disconnect?","Local scores and cloud files remain. You may reconnect the same account.",[{text:"Cancel",style:"cancel"},{text:"Disconnect",onPress:()=>{setBusy(true);void disconnectCloud().then(()=>{setData(undefined);return getCloudBinding();}).then(setBinding).catch(()=>setError("Disconnect failed")).finally(()=>setBusy(false));}}]),"log-out-outline")}</>}
@@ -60,10 +60,13 @@ export default function CloudLibrarySection() {
           <Text style={{color:colors.text,fontWeight:"500"}}>{item.title}</Text>
           <Text style={{color:colors.secondaryText,fontSize:13}}>{item.status.replace(/-/g," ")}</Text>
           {item.versions && <Text style={{color:colors.secondaryText}}>Competing versions: {item.versions.join(" · ")}</Text>}
+          {item.choices?.map(choice=><View key={choice.revisionId}>
+            {button("Choose "+choice.label,()=>Alert.alert("Resolve cloud score conflict?","This selects the specified cloud version. Both previous versions remain in history; local scores are not overwritten.",[{text:"Cancel",style:"cancel"},{text:"Choose version",onPress:()=>{void execute(()=>chooseScoreVersion(item.id,choice.revisionId,item.headIds??[]));}}]),"git-merge-outline")}
+          </View>)}
           {(item.status==="cloud-only"||item.status==="update-available")&&button(item.status==="cloud-only"?"Download to library":"Apply safe metadata update",()=>{void execute(()=>downloadCloudScore(item.id,item.revisionId));},"cloud-download-outline")}
           {item.status==="on-device"&&item.extras?.map(extra=><View key={extra.kind}>
-            <Text style={{color:colors.secondaryText,fontSize:13}}>{extra.kind==="annotation-document"?"Annotations & layers":"Bookmarks"}: {extra.status}</Text>
-            {extra.status==="available"&&button(extra.kind==="annotation-document"?"Retrieve annotations & layers":"Retrieve bookmarks",()=>Alert.alert("Retrieve cloud data?","Unchanged local data can be updated; competing edits are preserved.",[{text:"Cancel",style:"cancel"},{text:"Retrieve",onPress:()=>{void execute(()=>downloadScoreExtra(item.id,extra.kind,extra.revisionId));}}]),"cloud-download-outline")}
+            <Text style={{color:colors.secondaryText,fontSize:13}}>{extra.kind==="annotation-document"?"Annotations & layers":extra.kind==="score-labels"?"Labels":"Bookmarks"}: {extra.status}</Text>
+            {extra.status==="available"&&button(extra.kind==="annotation-document"?"Retrieve annotations & layers":extra.kind==="score-labels"?"Retrieve labels":"Retrieve bookmarks",()=>Alert.alert("Retrieve cloud data?","Unchanged local data can be updated; competing edits are preserved.",[{text:"Cancel",style:"cancel"},{text:"Retrieve",onPress:()=>{void execute(()=>downloadScoreExtra(item.id,extra.kind,extra.revisionId));}}]),"cloud-download-outline")}
           </View>)}
         </View>)}
         {button("Publish local scores ("+data.local.length+")",()=>setShowLocal(!showLocal),showLocal?"chevron-up":"chevron-down")}
@@ -73,6 +76,7 @@ export default function CloudLibrarySection() {
           {data.remote.some(r=>r.id===item.cloudId&&r.status==="on-device")&&<>
             {button("Publish annotations & layers",()=>Alert.alert("Publish annotations?",item.title+" vector annotations and layers will be uploaded.",[{text:"Cancel",style:"cancel"},{text:"Publish",onPress:()=>{void execute(()=>publishScoreExtra(item.cloudId,"annotation-document"));}}]),"cloud-upload-outline")}
             {button("Publish bookmarks",()=>Alert.alert("Publish bookmarks?",item.title+" bookmarks will be uploaded.",[{text:"Cancel",style:"cancel"},{text:"Publish",onPress:()=>{void execute(()=>publishScoreExtra(item.cloudId,"score-bookmarks"));}}]),"cloud-upload-outline")}
+            {button("Publish labels",()=>Alert.alert("Publish labels?",item.title+" labels will be uploaded.",[{text:"Cancel",style:"cancel"},{text:"Publish",onPress:()=>{void execute(()=>publishScoreExtra(item.cloudId,"score-labels"));}}]),"cloud-upload-outline")}
           </>}
         </View>)}
         {button("Setlists & folders",()=>setShowSetlists(!showSetlists),showSetlists?"chevron-up":"chevron-down")}

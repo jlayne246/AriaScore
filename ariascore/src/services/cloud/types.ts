@@ -11,7 +11,7 @@ export type CloudEntityKind =
   | "setlist" | "setlist-folder" | "setlist-folder-membership"
   | "setlist-entry" | "bookmark" | "annotation" | "annotation-layer"
   | "annotation-layer-order" | "reader-progress" | "setlist-progress"
-  | "practice-record" | "annotation-document" | "score-bookmarks";
+  | "practice-record" | "annotation-document" | "score-bookmarks" | "score-labels";
 
 export interface EntityKey {
   readonly kind: CloudEntityKind;

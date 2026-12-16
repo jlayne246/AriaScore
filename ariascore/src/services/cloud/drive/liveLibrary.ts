@@ -15,7 +15,7 @@ import { SyncEngine } from "../syncEngine";
 import { ScoreBlobService } from "../scoreBlob";
 import { decodeScorePayload, sameScoreContent, scoreWireValue, type ScorePayload, type ScoreMetadata } from "../scorePayload";
 import type { CloudRevision, CloudQuota } from "../types";
-import { decodeExtra, emptyExtra, extraValue, sameExtra, type ExtraData, type ExtraKind, type PortableBookmark } from "../scoreExtras";
+import { decodeExtra, emptyExtra, extraValue, sameExtra, type ExtraData, type ExtraKind, type PortableBookmark, type PortableLabel } from "../scoreExtras";
 import { loadAnnotationDocument, replaceAnnotationDocumentIfUnchanged } from "../../annotations/annotationRepository";
 import { decodeSetlist, readLocalSetlist, importNewSetlist, sameSetlist, setlistWireValue, type LocalSetlist } from "../setlistPayload";
 
@@ -24,7 +24,7 @@ const DEVICE = "ariascore.cloud.device.v1";
 export interface CloudBinding { accountId: string; account: string; rootId: string; enabled: boolean }
 export interface LocalCloudScore { id: number; cloudId: string; title: string }
 export interface ExtraStatus { kind: ExtraKind; status: "available" | "conflict" | "unavailable"; revisionId: string }
-export interface CloudCatalogueItem { id: string; title: string; revisionId: string; status: "cloud-only" | "on-device" | "update-available" | "conflict" | "unavailable"; versions?: string[]; extras?: ExtraStatus[] }
+export interface CloudCatalogueItem { id: string; title: string; revisionId: string; status: "cloud-only" | "on-device" | "update-available" | "conflict" | "unavailable"; versions?: string[]; choices?: {revisionId:string;label:string}[]; headIds?:string[]; extras?: ExtraStatus[] }
 export interface CloudSetlist {id:string;name:string;revisionId:string;status:"cloud-only"|"on-device"|"update-available"|"conflict";entryCount:number}
 export interface CloudView { binding: CloudBinding; quota: CloudQuota; local: LocalCloudScore[]; remote: CloudCatalogueItem[]; localSetlists:LocalSetlist[]; remoteSetlists:CloudSetlist[] }
 type Row = LocalCloudScore & { uri: string; originalFilename: string; favourite: number; metadataId: number | null } & ScoreMetadata;
@@ -126,13 +126,15 @@ async function view(s: Session): Promise<CloudView> {
       const resolved = await store.resolve({ kind: "score", id });
       if (resolved.status === "conflict") {
         const versions = resolved.heads.map(h => h.operation === "delete" ? "Deleted version" : decodeScorePayload(h.value).title);
-        remote.push({ id, title: versions.join(" / "), revisionId: "", status: "conflict", versions });
+        const choices = resolved.heads.flatMap(h => h.operation === "put" ? [{ revisionId:h.revisionId,
+          label:decodeScorePayload(h.value).title+" · "+h.revisionId.slice(0,8) }] : []);
+        remote.push({ id, title: versions.join(" / "), revisionId: "", status: "conflict", versions, choices, headIds:resolved.heads.map(h=>h.revisionId) });
       } else if (resolved.status === "current" && resolved.head.operation === "put") {
         const payload = decodeScorePayload(resolved.head.value);
         const base = await baseline(s.db, s.scope, id);
         const status = !localIds.has(id) ? "cloud-only" : base?.revision_id === resolved.head.revisionId ? "on-device" : "update-available";
         const extras: ExtraStatus[] = [];
-        for (const kind of ["annotation-document","score-bookmarks"] as const) {
+        for (const kind of ["annotation-document","score-bookmarks","score-labels"] as const) {
           try {
             const extra = await store.resolve({ kind, id });
             if (extra.status === "conflict") extras.push({kind,status:"conflict",revisionId:""});
@@ -273,6 +275,11 @@ async function saveExtraBaseline(db:SQLiteDatabase,scope:CloudScope,rev:CloudRev
 }
 async function readExtra(db:SQLiteDatabase,kind:ExtraKind,localId:number,pdfHash:string):Promise<ExtraData> {
   if(kind==="annotation-document")return decodeExtra(kind,{pdfHash,document:await loadAnnotationDocument(localId)});
+  if(kind==="score-labels"){
+    const labels=await db.getAllAsync<PortableLabel>(`SELECT l.cloud_id AS id,l.name,l.colour
+      FROM labels l JOIN music_labels ml ON ml.label_id=l.id WHERE ml.music_id=? ORDER BY l.cloud_id`,localId);
+    return decodeExtra(kind,{pdfHash,labels});
+  }
   const bookmarks=await db.getAllAsync<PortableBookmark>(
     "SELECT cloud_id AS id,page_number AS page,label,created_at AS createdAt FROM music_bookmarks WHERE music_id=? ORDER BY cloud_id",localId);
   return decodeExtra(kind,{pdfHash,bookmarks});
@@ -321,7 +328,7 @@ export async function downloadScoreExtra(id:string,kind:ExtraKind,revisionId:str
     const base=await extraBaseline(s.db,s.scope,kind,id);
     const current=await readExtra(s.db,kind,row.id,pdfHash);
     const unchanged=base&&sameExtra(decodeExtra(kind,JSON.parse(base.payload)),current);
-    if(!sameExtra(current,incoming)&&!unchanged&&!(!base&&emptyExtra(current)))throw new Error("Local annotations or bookmarks have unsynced changes. Both versions are preserved.");
+    if(!sameExtra(current,incoming)&&!unchanged&&!(!base&&emptyExtra(current)))throw new Error("Local annotations, labels or bookmarks have unsynced changes. Both versions are preserved.");
     if(incoming.kind==="annotation-document"&&current.kind==="annotation-document"){
       // Annotation storage has a separate DB. CAS serializes with editor writes.
       // If interrupted after applying, the identical-value check makes retry safe.
@@ -336,6 +343,29 @@ export async function downloadScoreExtra(id:string,kind:ExtraKind,revisionId:str
         if(!sameExtra(current,incoming)){
           await tx.runAsync("DELETE FROM music_bookmarks WHERE music_id=?",row.id);
           for(const b of incoming.bookmarks)await tx.runAsync("INSERT INTO music_bookmarks(music_id,page_number,label,created_at,cloud_id) VALUES (?,?,?,?,?)",row.id,b.page,b.label,b.createdAt,b.id);
+        }
+        await saveExtraBaseline(tx,s.scope,rev,incoming);
+      });
+    }else if(incoming.kind==="score-labels"){
+      await s.db.withExclusiveTransactionAsync(async tx=>{
+        const identity=await tx.getFirstAsync<{id:number}>("SELECT id FROM music WHERE cloud_id=?",id);
+        if(identity?.id!==row.id||!sameExtra(await readExtra(tx,kind,row.id,pdfHash),current))throw Error("Local labels changed");
+        if(!sameExtra(current,incoming)){
+          const labelIds:number[]=[];
+          for(const label of incoming.labels){
+            const existing=await tx.getFirstAsync<{id:number;name:string;colour:string|null}>("SELECT id,name,colour FROM labels WHERE cloud_id=?",label.id);
+            if(existing){
+              if(existing.name!==label.name||existing.colour!==label.colour)throw Error("A shared label has competing local changes");
+              labelIds.push(existing.id);
+            }else{
+              const sameName=await tx.getFirstAsync<{id:number}>("SELECT id FROM labels WHERE name=? COLLATE NOCASE",label.name);
+              if(sameName)throw Error("A local label already has this name with a different identity; reconcile before importing.");
+              const created=await tx.runAsync("INSERT INTO labels(name,colour,cloud_id) VALUES (?,?,?)",label.name,label.colour,label.id);
+              labelIds.push(created.lastInsertRowId);
+            }
+          }
+          await tx.runAsync("DELETE FROM music_labels WHERE music_id=?",row.id);
+          for(const labelId of labelIds)await tx.runAsync("INSERT INTO music_labels(music_id,label_id) VALUES (?,?)",row.id,labelId);
         }
         await saveExtraBaseline(tx,s.scope,rev,incoming);
       });
@@ -384,5 +414,27 @@ export async function downloadSetlist(id:string,revisionId:string):Promise<Cloud
       await saveSetlistBaseline(tx,s.scope,h.head);
     });
     clearCachedCatalogue();return view(s);
+  });
+}
+
+/** Select a non-deleted score head explicitly; all competing revisions remain
+ * in history. This does not overwrite any local score or delete remote bytes. */
+export async function chooseScoreVersion(id:string,chosenRevision:string,expectedHeads:string[]):Promise<CloudView>{
+  return exclusive(async()=>{
+    const s=await openSession();await drain(s);
+    await s.db.withExclusiveTransactionAsync(async tx=>{
+      const store=new RevisionStore(tx,s.scope);
+      const entity={kind:"score" as const,id};
+      const current=await store.resolve(entity);
+      if(current.status!=="conflict"||JSON.stringify(current.heads.map(h=>h.revisionId).sort())!==JSON.stringify([...expectedHeads].sort()))
+        throw Error("Conflicting versions changed; refresh and review.");
+      const chosen=current.heads.find(h=>h.revisionId===chosenRevision);
+      if(!chosen||chosen.operation!=="put")throw Error("Select an existing score version.");
+      const payload=decodeScorePayload(chosen.value);
+      const revision:CloudRevision={schemaVersion:1,entity,revisionId:randomUUID(),deviceId:s.device,
+        parentRevisionIds:current.heads.map(h=>h.revisionId),operation:"put",value:scoreWireValue(payload)};
+      await store.recordLocal(revision);
+    });
+    await drain(s);return view(s);
   });
 }

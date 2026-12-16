@@ -3,7 +3,7 @@ import { CLOUD_PROTOCOL_VERSION, type CloudEntityKind, type CloudRevision, type 
 const kinds = new Set<CloudEntityKind>([
   "score", "metadata", "label", "score-label", "setlist", "setlist-folder",
   "setlist-folder-membership", "setlist-entry", "bookmark", "annotation",
-  "annotation-layer", "annotation-layer-order", "reader-progress", "setlist-progress", "practice-record", "annotation-document", "score-bookmarks",
+  "annotation-layer", "annotation-layer-order", "reader-progress", "setlist-progress", "practice-record", "annotation-document", "score-bookmarks", "score-labels",
 ]);
 
 // Bound JSON parsing and recursion before accepting data from the cloud.

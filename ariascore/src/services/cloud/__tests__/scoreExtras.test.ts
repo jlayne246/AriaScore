@@ -7,6 +7,13 @@ describe("portable score supplements",()=>{
     if(a.kind!=="annotation-document")throw Error("wrong kind");
     expect(sameExtra(a,{...a,document:{...a.document,layers:[...a.document.layers].reverse()}})).toBe(false);
   });
+  it("validates label identity, name and colour",()=>{
+    const label={id:"label-a",name:"Organ",colour:"#123456"};
+    const a=decodeExtra("score-labels",{pdfHash,labels:[label]});
+    expect(emptyExtra(a)).toBe(false);
+    expect(()=>decodeExtra("score-labels",{pdfHash,labels:[label,label]})).toThrow();
+    expect(()=>decodeExtra("score-labels",{pdfHash,labels:[{...label,name:""}]})).toThrow();
+  });
   it("validates bookmark identities and ignores list ordering",()=>{
     const b={id:"a",page:1,label:null,createdAt:"2026-12-16"};
     const a=decodeExtra("score-bookmarks",{pdfHash,bookmarks:[b,{...b,id:"b"}]});
