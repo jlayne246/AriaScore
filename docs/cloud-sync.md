@@ -95,3 +95,17 @@ Added a Drive v3 REST client/provider, explicit root discovery/creation, scoped 
 ### Manual OAuth setup gate
 
 Use a Google Cloud project dedicated to AriaScore; enable Google Drive API, keep the no-cost quota tier, do not enable paid scaling. Configure Google Auth Platform branding, External audience/testing and test Google accounts. Register Android OAuth clients for com.jlayne246.ariascore.preview and the exact SHA-1 of the certificate that signs the installed EAS preview APK; separate dev/production clients later, in the same project. Register iOS clients when needed. Use only drive.file (plus minimal identity scopes if needed to identify account); do not request unrestricted Drive access. Android supported authorization API: https://developers.google.com/identity/authorization/overview . Client IDs are public configuration, never put client secrets or access tokens in source/chat. Verify actual account access, root discovery across devices and quota policy before allowing writes to real user libraries. A native authorization implementation and build are still needed; no new build has been requested here.
+
+### Score media and device I/O
+
+Added Expo SDK 58 file digest and native raw-byte upload/download adapters, unique temporary paths and bounded revision reads. Added a content-addressed score blob service with SHA-256/size validation and verified temporary downloads; publishing bytes precedes revision publication. Simulated transfer tests exercise deduplication, corruption cleanup and offline failures. No application catalogue writes yet: a domain adapter must promote verified files into managed storage, validate metadata, preserve UUIDs, handle missing content, and coordinate backup/reset. Resumable session initiation currently retries whole byte transfers rather than continuing from a recorded partial offset.
+
+### First real-device test (after OAuth setup)
+
+1. Create a dedicated Google Cloud project, enable Drive API, configure External testing and add your test account. Use the preview package and the SHA-1 of the EAS preview signing certificate (not the local debug certificate unless testing that exact build). Keep the project on the no-cost tier.
+2. Register Android OAuth client; retain the public client ID and project identifier. Do not share private signing keys, secrets or tokens. If using the same project as other apps, verify client/project isolation and consent branding before proceeding.
+3. Implement the supported native Android authorization bridge, with account identification and drive.file consent. No generic custom URI redirect flow on Android. Use in-memory access tokens and OS-supported account authorization/renewal. Bump native runtime when introducing bridge/dependency changes and test a new preview APK.
+4. In an explicitly isolated smoke-test folder and local database, query quota, discover/create test root, upload a synthetic revision and a small non-sensitive PDF, download and verify hashes, retry after disconnect, then connect a second device and verify bootstrap. Do not upload actual library or enable live writes until that succeeds. A diagnostic UI must clearly distinguish test data from live data.
+5. Only after the real transport is validated, wire the score/metadata domain adapters and cloud-only catalogue, account switching and backup/reset protection, before allowing normal sync. No automatic deletion of Drive data.
+
+Current gate: manual OAuth configuration and native authorization integration. The cloud branch is not merged; no OTA or native build was triggered.
