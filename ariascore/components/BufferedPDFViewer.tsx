@@ -223,6 +223,7 @@ type RenderedPageProps = {
 
   annotationMode: boolean;
   editableLayerId?: string;
+  layerPaintOrder?: string[];
   strokes: Annotation[];
   selectedId?: string;
   pendingLink?: LinkAnnotation;
@@ -252,6 +253,7 @@ const RenderedPage = React.memo(
 
     annotationMode,
     editableLayerId,
+    layerPaintOrder,
     strokes,
 
     selectedId,
@@ -425,6 +427,7 @@ const RenderedPage = React.memo(
                 height={pageRect.height}
 
                 editableLayerId={editableLayerId}
+                layerPaintOrder={layerPaintOrder}
                 strokes={ink}
                 objects={objects}
 
@@ -1090,6 +1093,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const activeLayerSnapshotRef = useRef(DEFAULT_LAYER_ID);
   const activeLayer = layers.find(layer => layer.id === activeLayerId);
   const editableLayerId = activeLayer?.visible && !activeLayer.locked ? activeLayerId : undefined;
+  const layerPaintOrder = useMemo(() => [...layers].reverse().map(layer => layer.id), [layers]);
   const visibleAnnotations = useMemo(() => orderedVisibleAnnotations(annotations, layers), [annotations, layers]);
   const annotationPageViews = useRef(new Map<number, ViewInstance>());
   const registerAnnotationPage = useCallback((page: number, node: ViewInstance | null) => {
@@ -4869,6 +4873,7 @@ const handleDeleteBookmark = async (
 
                       drawingSettings,
                       editableLayerId,
+                      layerPaintOrder,
 
                       selectedId:
                         selectedAnnotationId,

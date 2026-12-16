@@ -5,7 +5,19 @@ export type LayerOperation = { type: "duplicate"; sourceId: string; destinationI
 export function orderedVisibleAnnotations(annotations: Annotation[], layers: AnnotationLayer[]): Annotation[] {
   const order = new Map(layers.map((layer, index) => [layer.id, index]));
   const visible = new Set(layers.filter(layer => layer.visible).map(layer => layer.id));
-  return annotations.filter(item => visible.has(annotationLayerId(item))).sort((a,b) => order.get(annotationLayerId(a))! - order.get(annotationLayerId(b))!);
+  return annotations.filter(item => visible.has(annotationLayerId(item))).sort((a,b) => order.get(annotationLayerId(b))! - order.get(annotationLayerId(a))!);
+}
+
+// Input is back-to-front paint order. Preserve order within each layer.
+export function groupAnnotationsByLayer<T extends {layerId?: string}>(annotations: T[]): T[][] {
+  const groups = new Map<string,T[]>();
+  for (const annotation of annotations) {
+    const id = annotationLayerId(annotation);
+    const group = groups.get(id) ?? [];
+    group.push(annotation);
+    groups.set(id,group);
+  }
+  return [...groups.values()];
 }
 
 export function applyLayerOperation(annotations: Annotation[], operation: LayerOperation | undefined, idFactory: () => string): Annotation[] {
