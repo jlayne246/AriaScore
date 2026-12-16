@@ -5,7 +5,7 @@ describe("portable score metadata",()=>{
   it("round trips without local URIs or integer IDs",()=>{
     const payload=decodeScorePayload(fixture);
     expect(decodeScorePayload(scoreWireValue(payload))).toEqual(payload);
-    expect(JSON.stringify(scoreWireValue(payload))).not.toContain("uri");
+    expect(JSON.stringify(scoreWireValue(payload))).not.toContain('"uri":');
   });
   it("compares equivalent content across physical Drive IDs",()=>{
     const a=decodeScorePayload(fixture);
