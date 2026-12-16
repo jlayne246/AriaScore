@@ -15,6 +15,7 @@ import { SyncEngine } from "../syncEngine";
 import { ScoreBlobService } from "../scoreBlob";
 import { decodeScorePayload, sameScoreContent, scoreWireValue, type ScorePayload, type ScoreMetadata } from "../scorePayload";
 import type { CloudRevision, CloudQuota } from "../types";
+import { exactIdentityMatches, fingerprintKey, type LocalCandidate, type RemoteCandidate } from "../identityReconciliation";
 import { rememberQuota } from "../cloudActivity";
 import { BulkSkip, makeBulkTasks, runBulkTasks, type BulkOptions, type BulkPlan, type BulkProgress } from "../bulkUpload";
 import { CLOUD_SCORE_TITLE_SQL } from "../scoreTitle";
@@ -118,6 +119,69 @@ async function rowPayload(row: Row, blob: ScorePayload["blob"]): Promise<ScorePa
       publisher: row.publisher, genre: row.genre, keySignature: row.keySignature, timeSignature: row.timeSignature, pageCount: row.pageCount,
     } });
 }
+
+/** Adopt only a unique byte-identical and metadata-identical remote identity.
+ * An unpublished local row keeps its integer ID, file URI and dependent rows.
+ * Existing published identities are never rewritten. No network calls here. */
+async function reconcileExistingScores(db:SQLiteDatabase,scope:CloudScope):Promise<number>{
+  const store=new RevisionStore(db,scope);
+  const rows=await db.getAllAsync<Row>(localQuery);
+  const occupied=new Set(rows.map(r=>r.cloudId));
+  const known=await db.getAllAsync<{entity_id:string}>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score'",scopeKey(scope));
+  const knownIds=new Set(known.map(r=>r.entity_id));
+  const remote:RemoteCandidate[]=[];
+  const revisions=new Map<string,CloudRevision>();
+  for(const {entity_id:id} of known){
+    if(occupied.has(id))continue;
+    try{const h=await store.resolve({kind:"score",id});if(h.status==="current"&&h.head.operation==="put"){remote.push({id,payload:decodeScorePayload(h.head.value)});revisions.set(id,h.head);}}catch{}
+  }
+  if(!remote.length)return 0;
+  const remoteHashes=new Set(remote.map(r=>fingerprintKey(r.payload.blob)));
+  const candidates:LocalCandidate[]=[];
+  const byId=new Map(rows.map(r=>[r.id,r]));
+  for(const row of rows){
+    // Exclude identities with any previously published revision or baseline.
+    if(knownIds.has(row.cloudId)||await baseline(db,scope,row.cloudId))continue;
+    try{
+      const fp=await fingerprintFile(row.uri);
+      const blob={...fp,objectId:"local-fingerprint"};
+      if(!remoteHashes.has(fingerprintKey(blob)))continue;
+      candidates.push({id:row.id,cloudId:row.cloudId,payload:await rowPayload(row,blob)});
+    }catch{}
+  }
+  let linked=0;
+  for(const match of exactIdentityMatches(candidates,remote)){
+    const row=byId.get(match.local.id)!;
+    const rev=revisions.get(match.remote.id)!;
+    // Check bytes again immediately before acquiring the write transaction.
+    const fp=await fingerprintFile(row.uri).catch(()=>null);
+    if(!fp||fingerprintKey({...fp,objectId:"local"})!==fingerprintKey(match.remote.payload.blob))continue;
+    await db.withExclusiveTransactionAsync(async tx=>{
+      const now=await tx.getFirstAsync<Row>(localQuery+" WHERE m.id=?",row.id);
+      if(!now||now.cloudId!==row.cloudId||now.uri!==row.uri||!sameScoreContent(await rowPayload(now,match.remote.payload.blob),match.remote.payload))return;
+      const currentStore=new RevisionStore(tx,scope);
+      if((await currentStore.resolve({kind:"score",id:row.cloudId})).status!=="empty"||await baseline(tx,scope,row.cloudId))return;
+      const target=await currentStore.resolve({kind:"score",id:match.remote.id});
+      if(target.status!=="current"||target.head.revisionId!==rev.revisionId||await tx.getFirstAsync("SELECT id FROM music WHERE cloud_id=?",match.remote.id))return;
+      await tx.runAsync("UPDATE music SET cloud_id=? WHERE id=? AND cloud_id=?",match.remote.id,row.id,row.cloudId);
+      await saveBaseline(tx,scope,rev,match.remote.payload);
+      linked++;
+    });
+  }
+  if(linked)clearCachedCatalogue();
+  return linked;
+}
+async function guardDuplicateScore(s:Session,cloudId:string,fingerprint:{sha256:string;bytes:number}){
+  const ids=await s.db.getAllAsync<{entity_id:string}>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score' AND entity_id<>?",scopeKey(s.scope),cloudId);
+  const store=new RevisionStore(s.db,s.scope);
+  for(const {entity_id:id} of ids){
+    const h=await store.resolve({kind:"score",id});
+    const heads=h.status==="current"?[h.head]:h.status==="conflict"?h.heads:[];
+    if(heads.some(r=>r.operation==="put"&&fingerprintKey(decodeScorePayload(r.value).blob)===fingerprintKey({...fingerprint,objectId:"local"})))
+      throw new BulkSkip("Identical PDF already exists under another cloud identity. Refresh and reconcile this score before publishing.");
+  }
+}
+
 async function view(s: Pick<Session,"binding"|"scope"|"db"> & {provider?:Session["provider"]}): Promise<CloudView> {
   const local = await s.db.getAllAsync<LocalCloudScore>(`SELECT m.id,m.cloud_id AS cloudId,${CLOUD_SCORE_TITLE_SQL} AS title FROM music m LEFT JOIN music_metadata mm ON m.id=mm.id ORDER BY title COLLATE NOCASE`);
   const localIds = new Set(local.map(row => row.cloudId));
@@ -181,10 +245,12 @@ export async function readCachedCloudView():Promise<CloudView|null>{
   if(!binding?.enabled)return null;
   await initDB();
   const db=await getDatabase();
-  return view({binding,db,scope:{provider:"google-drive",accountId:binding.accountId,libraryId:binding.rootId}});
+  const scope:CloudScope={provider:"google-drive",accountId:binding.accountId,libraryId:binding.rootId};
+  if(!running)await exclusive(()=>reconcileExistingScores(db,scope));
+  return view({binding,db,scope});
 }
 export async function refreshCloud(connect = false): Promise<CloudView> {
-  return exclusive(async () => { const s = await openSession(connect); await drain(s); return view(s); });
+  return exclusive(async () => { const s = await openSession(connect); await drain(s); await reconcileExistingScores(s.db,s.scope); return view(s); });
 }
 
 /** Explicit publish only. A competing remote edit is never overwritten. */
@@ -202,6 +268,7 @@ async function publishScoreInSession(s:Session,id:number,expectedCloudId:string)
       throw new Error("Cloud score has changed. Resolve or download the cloud version before publishing.");
     }
     const fingerprint = await fingerprintFile(row.uri);
+    if(head.status==="empty")await guardDuplicateScore(s,row.cloudId,fingerprint);
     const prior = base ? decodeScorePayload(JSON.parse(base.payload)) : null;
     const blob = prior && prior.blob.sha256 === fingerprint.sha256 && prior.blob.bytes === fingerprint.bytes
       ? prior.blob : await s.blobs.publish(row.uri);
@@ -497,6 +564,7 @@ export async function prepareBulkUpload(options:BulkOptions,selected?:readonly s
   if(!binding?.enabled)throw Error("Connect Google Drive first.");
   await initDB();const db=await getDatabase();
   const scope:CloudScope={provider:"google-drive",accountId:binding.accountId,libraryId:binding.rootId};
+  if(selected===undefined&&!running)await exclusive(()=>reconcileExistingScores(db,scope));
   const rows=await db.getAllAsync<Row>(localQuery+" ORDER BY title COLLATE NOCASE");
   const chosen=selected===undefined?rows:rows.filter(r=>selected.includes(r.cloudId));
   const scores=chosen.map(({id,cloudId,title})=>({id,cloudId,title}));
