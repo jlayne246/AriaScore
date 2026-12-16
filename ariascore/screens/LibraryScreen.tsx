@@ -59,7 +59,7 @@ import {
 
 import MusicItemCard from "../components/MusicItemCard";
 import BulkCloudUploadModal from "../components/settings/BulkCloudUploadModal";
-import { subscribeCloudChanges, readCachedCloudView, refreshCloud, downloadCloudScore, publishLocalScore, publishScoreExtra, downloadScoreExtra, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
+import { subscribeCloudChanges, readCachedCloudView, refreshCloud, downloadCloudScore, resolveScoreIdentityDetails, publishLocalScore, publishScoreExtra, downloadScoreExtra, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
 import { mergeCloudCatalogue, filterCloudAvailability, type CloudAvailability } from "../utils/library/cloudCatalogue";
 import type { ExtraKind } from "../src/services/cloud/scoreExtras";
 import LibraryScoreExportModal from "../components/library/LibraryScoreExportModal";
@@ -780,7 +780,10 @@ const LibraryScreen = () => {
       add(r?"Publish score changes":"Sync score to cloud","cloud-upload-outline",()=>publishLocalScore(id,cloud.cloudId),"Upload this score and its metadata to your Google Drive?");
     }
     if(r?.status==="cloud-only")add("Download to library","cloud-download-outline",()=>downloadCloudScore(r.id,r.revisionId));
-    if(r?.status==="update-available")add("Retrieve score update","cloud-download-outline",()=>downloadCloudScore(r.id,r.revisionId),"Apply the cloud metadata update if local data is unchanged?");
+    if(r?.status==="update-available"&&r.needsIdentityReview){
+      add("Keep local details","cloud-upload-outline",()=>resolveScoreIdentityDetails(r.id,r.revisionId,"local"),"These PDFs are identical but their metadata differs. Publish the local title, details and favourite state? The previous cloud revision is retained.");
+      add("Use cloud details","cloud-download-outline",()=>resolveScoreIdentityDetails(r.id,r.revisionId,"cloud"),"Replace local score metadata with the cloud version? The PDF, annotations, labels, bookmarks and setlist entries remain.");
+    }else if(r?.status==="update-available")add("Retrieve score update","cloud-download-outline",()=>downloadCloudScore(r.id,r.revisionId),"Apply the cloud metadata update if local data is unchanged?");
     if(r?.status==="conflict")for(const choice of r.choices??[])add("Choose "+choice.label,"git-merge-outline",()=>chooseScoreVersion(r.id,choice.revisionId,r.headIds??[]),"Select this version? Prior versions remain in history.");
     if(r?.status==="on-device"&&item.id!=null){
       const extras:{kind:ExtraKind;label:string}[]=[{kind:"annotation-document",label:"annotations & layers"},{kind:"score-bookmarks",label:"bookmarks"},{kind:"score-labels",label:"labels"}];
@@ -799,7 +802,7 @@ const LibraryScreen = () => {
       "unavailable":{label:"Cloud unavailable",icon:"cloud-offline-outline"},
     };
     return <MusicItemCard item={item} libraryHeight={layout.cardHeight}
-      cloudOnly={cloudOnly} cloudStatus={cloud?statusMap[cloud.state]:undefined} cloudActions={actions}
+      cloudOnly={cloudOnly} cloudStatus={r?.needsIdentityReview?{label:"Review score details",icon:"alert-circle-outline"}:cloud?statusMap[cloud.state]:undefined} cloudActions={actions}
       selectionMode={bulkSelection} selected={!!cloud&&selectedCloudIds.has(cloud.cloudId)} onToggleSelection={cloud&&item.id!=null?()=>toggleSelected(cloud.cloudId):undefined}
       onOpen={()=>openPDF(item)}
       onDelete={()=>{if(item.id!=null)handleDelete(item.id);}}

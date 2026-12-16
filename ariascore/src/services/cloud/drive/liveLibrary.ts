@@ -15,7 +15,7 @@ import { SyncEngine } from "../syncEngine";
 import { ScoreBlobService } from "../scoreBlob";
 import { decodeScorePayload, sameScoreContent, scoreWireValue, type ScorePayload, type ScoreMetadata } from "../scorePayload";
 import type { CloudRevision, CloudQuota } from "../types";
-import { exactIdentityMatches, fingerprintKey, type LocalCandidate, type RemoteCandidate } from "../identityReconciliation";
+import { uniqueIdentityMatches, fingerprintKey, type LocalCandidate, type RemoteCandidate } from "../identityReconciliation";
 import { automaticSyncEnabled,saveAutoStatus,type AutoStatus } from "../autoPreferences";
 import { rememberQuota } from "../cloudActivity";
 import { BulkSkip, makeBulkTasks, runBulkTasks, type BulkOptions, type BulkPlan, type BulkProgress } from "../bulkUpload";
@@ -29,7 +29,7 @@ const DEVICE = "ariascore.cloud.device.v1";
 export interface CloudBinding { accountId: string; account: string; rootId: string; enabled: boolean }
 export interface LocalCloudScore { id: number; cloudId: string; title: string }
 export interface ExtraStatus { kind: ExtraKind; status: "available" | "conflict" | "unavailable"; revisionId: string }
-export interface CloudCatalogueItem { id: string; title: string; revisionId: string; status: "cloud-only" | "on-device" | "update-available" | "conflict" | "unavailable"; versions?: string[]; choices?: {revisionId:string;label:string}[]; headIds?:string[]; extras?: ExtraStatus[]; payload?:ScorePayload; labels?:string[]; setlists?:string[] }
+export interface CloudCatalogueItem { id: string; title: string; revisionId: string; status: "cloud-only" | "on-device" | "update-available" | "conflict" | "unavailable"; versions?: string[]; choices?: {revisionId:string;label:string}[]; headIds?:string[]; extras?: ExtraStatus[]; payload?:ScorePayload; needsIdentityReview?:boolean; labels?:string[]; setlists?:string[] }
 export interface CloudSetlist {id:string;name:string;revisionId:string;status:"cloud-only"|"on-device"|"update-available"|"conflict";entryCount:number;payload?:SetlistPayload}
 export interface CloudView { binding: CloudBinding; quota: CloudQuota; local: LocalCloudScore[]; remote: CloudCatalogueItem[]; localSetlists:LocalSetlist[]; remoteSetlists:CloudSetlist[]; localFolders?:{id:number;cloudId:string}[] }
 type Row = LocalCloudScore & { uri: string; originalFilename: string; favourite: number; metadataId: number | null } & ScoreMetadata;
@@ -133,7 +133,8 @@ async function rowPayload(row: Row, blob: ScorePayload["blob"]): Promise<ScorePa
 
 /** Adopt only a unique byte-identical and metadata-identical remote identity.
  * An unpublished local row keeps its integer ID, file URI and dependent rows.
- * Existing published identities are never rewritten. No network calls here. */
+ * Same-title, byte-identical matches with differing metadata are linked without
+ * a baseline and require an explicit choice. No network calls here. */
 const reconciliationScans=new Map<string,string>();
 async function reconcileExistingScores(db:SQLiteDatabase,scope:CloudScope,force=false):Promise<number>{
   const store=new RevisionStore(db,scope);
@@ -164,7 +165,7 @@ async function reconcileExistingScores(db:SQLiteDatabase,scope:CloudScope,force=
     }catch{}
   }
   let linked=0;
-  for(const match of exactIdentityMatches(candidates,remote)){
+  for(const match of uniqueIdentityMatches(candidates,remote)){
     const row=byId.get(match.local.id)!;
     const rev=revisions.get(match.remote.id)!;
     // Check bytes again immediately before acquiring the write transaction.
@@ -172,13 +173,15 @@ async function reconcileExistingScores(db:SQLiteDatabase,scope:CloudScope,force=
     if(!fp||fingerprintKey({...fp,objectId:"local"})!==fingerprintKey(match.remote.payload.blob))continue;
     await db.withExclusiveTransactionAsync(async tx=>{
       const now=await tx.getFirstAsync<Row>(localQuery+" WHERE m.id=?",row.id);
-      if(!now||now.cloudId!==row.cloudId||now.uri!==row.uri||!sameScoreContent(await rowPayload(now,match.remote.payload.blob),match.remote.payload))return;
+      if(!now||now.cloudId!==row.cloudId||now.uri!==row.uri||!sameScoreContent(await rowPayload(now,match.remote.payload.blob),match.local.payload))return;
       const currentStore=new RevisionStore(tx,scope);
       if((await currentStore.resolve({kind:"score",id:row.cloudId})).status!=="empty"||await baseline(tx,scope,row.cloudId))return;
       const target=await currentStore.resolve({kind:"score",id:match.remote.id});
       if(target.status!=="current"||target.head.revisionId!==rev.revisionId||await tx.getFirstAsync("SELECT id FROM music WHERE cloud_id=?",match.remote.id))return;
       await tx.runAsync("UPDATE music SET cloud_id=? WHERE id=? AND cloud_id=?",match.remote.id,row.id,row.cloudId);
-      await saveBaseline(tx,scope,rev,match.remote.payload);
+      // A missing baseline explicitly marks metadata review. Neither side is
+      // authoritative until the user chooses; preserve both payloads.
+      if(match.identical)await saveBaseline(tx,scope,rev,match.remote.payload);
       linked++;
     });
   }
@@ -228,7 +231,7 @@ async function view(s: Pick<Session,"binding"|"scope"|"db"> & {provider?:Session
             }
           } catch { extras.push({kind,status:"unavailable",revisionId:""}); }
         }
-        remote.push({ id, title: payload.title, revisionId: resolved.head.revisionId, status, extras, payload, labels });
+        remote.push({ id, title: payload.title, revisionId: resolved.head.revisionId, status, extras, payload, labels, needsIdentityReview:localIds.has(id)&&!base });
       }
     } catch { remote.push({ id, title: "Unresolved cloud score", revisionId: "", status: "unavailable" }); }
   }
@@ -706,4 +709,33 @@ export async function runAutomaticSync(canContinue:()=>boolean):Promise<void>{
  }finally{
    status.at=Date.now();await saveAutoStatus(binding,status).catch(()=>{});notifyCloudChanges();
  }
+}
+
+/** Explicitly reconcile details for a verified, linked copy that has no
+ * baseline. The local PDF, numeric ID and all score supplements stay intact. */
+export async function resolveScoreIdentityDetails(id:string,expectedRevision:string,choice:"local"|"cloud"):Promise<CloudView>{
+ return exclusive(async()=>{
+  const s=await openSession();await drain(s);
+  const row=await s.db.getFirstAsync<Row>(localQuery+" WHERE m.cloud_id=?",id);
+  const h=await new RevisionStore(s.db,s.scope).resolve({kind:"score",id});
+  if(!row||h.status!=="current"||h.head.operation!=="put"||h.head.revisionId!==expectedRevision||await baseline(s.db,s.scope,id))throw Error("Score review changed; refresh.");
+  const remote=decodeScorePayload(h.head.value);
+  const fp=await fingerprintFile(row.uri);
+  if(fingerprintKey({...fp,objectId:"local"})!==fingerprintKey(remote.blob))throw Error("The local and cloud PDFs differ.");
+  const local=await rowPayload(row,remote.blob);
+  await s.db.withExclusiveTransactionAsync(async tx=>{
+    const now=await tx.getFirstAsync<Row>(localQuery+" WHERE m.cloud_id=?",id);
+    const current=await new RevisionStore(tx,s.scope).resolve({kind:"score",id});
+    if(!now||now.id!==row.id||now.uri!==row.uri||!sameScoreContent(await rowPayload(now,remote.blob),local)||current.status!=="current"||current.head.revisionId!==expectedRevision||await baseline(tx,s.scope,id))throw Error("Score changed during review.");
+    if(choice==="cloud"){
+      await tx.runAsync("UPDATE music SET title=?,original_filename=?,is_favourite=?,updated_at=datetime('now') WHERE id=?",remote.title,remote.originalFilename,remote.favourite?1:0,now.id);
+      await writeMetadata(tx,now.id,remote);
+      await saveBaseline(tx,s.scope,h.head,remote);
+    }else{
+      const rev:CloudRevision={schemaVersion:1,entity:{kind:"score",id},revisionId:randomUUID(),deviceId:s.device,parentRevisionIds:[expectedRevision],operation:"put",value:scoreWireValue(local)};
+      await new RevisionStore(tx,s.scope).recordLocal(rev);await saveBaseline(tx,s.scope,rev,local);
+    }
+  });
+  await drain(s);clearCachedCatalogue();return view(s);
+ });
 }
