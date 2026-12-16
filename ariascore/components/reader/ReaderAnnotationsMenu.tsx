@@ -1178,7 +1178,26 @@ export default function ReaderAnnotationsMenu({
 
               style={styles.scroll}
             >
-              {!layersOnly && !managingLayers && !!onChangeLayers && !editingSelected && <Pressable accessibilityRole="button" onPress={() => { pendingDrawingToolRef.current = undefined; setManagingLayers(true); }} style={{ flexDirection: "row", alignItems: "center", padding: 12, gap: 8 }}><Ionicons name="layers-outline" size={22} color={colors.accent}/><Text style={{ color: colors.text, flex: 1 }}>Layers · {layers?.find(layer => layer.id === activeLayerId)?.name ?? "Default"}</Text><Ionicons name="chevron-forward" size={18} color={colors.secondaryText}/></Pressable>}
+              {!layersOnly && !managingLayers && !!onChangeLayers && !editingSelected && (
+                <View style={styles.layersEntryContainer}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Layers, active layer: ${layers?.find(layer => layer.id === activeLayerId)?.name ?? "Default"}`}
+                    onPress={() => { pendingDrawingToolRef.current = undefined; setManagingLayers(true); }}
+                    style={styles.layersEntry}
+                  >
+                    <Ionicons name="layers-outline" size={23} color={colors.accent}/>
+                    <View style={styles.layersEntryDetails}>
+                      <Text style={[styles.layersEntryTitle, {color: colors.text}]}>Layers</Text>
+                      <Text numberOfLines={2} style={[styles.layersEntryDescription, {color: colors.secondaryText}]}>
+                        Active layer: {layers?.find(layer => layer.id === activeLayerId)?.name ?? "Default"}
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={colors.secondaryText}/>
+                  </Pressable>
+                  <View style={[styles.layersEntryDivider, {backgroundColor: colors.separator}]}/>
+                </View>
+              )}
               {renderContent()}
             </ScrollView>}
           </View>
@@ -1195,6 +1214,12 @@ export default function ReaderAnnotationsMenu({
 }
 
 const styles = StyleSheet.create({
+  layersEntryContainer: {paddingHorizontal:8,paddingTop:8},
+  layersEntry: {width:"100%",flexDirection:"row",alignItems:"center",minHeight:56,paddingHorizontal:10,paddingVertical:8,borderRadius:8,gap:10},
+  layersEntryDetails: {flex:1,gap:3},
+  layersEntryTitle: {fontSize:14,fontWeight:"600"},
+  layersEntryDescription: {fontSize:11,lineHeight:15},
+  layersEntryDivider: {height:StyleSheet.hairlineWidth,marginHorizontal:10,marginTop:6},
   layerPanel: {padding:8,gap:6},
   layerRow: {flexDirection:"row",alignItems:"center",minHeight:58,borderRadius:9,borderBottomWidth:StyleSheet.hairlineWidth,paddingHorizontal:2},
   layerIcon: {width:38,height:44,alignItems:"center",justifyContent:"center"},
