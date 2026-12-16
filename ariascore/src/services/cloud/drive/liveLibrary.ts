@@ -774,7 +774,9 @@ export async function syncEntireLibrary(cancel:()=>boolean,report:(progress:Bulk
   for(const row of initial.remoteSetlists.filter(x=>!initial.localSetlists.some(y=>y.cloudId===x.id))){
     if(cancel())break;p.current=row.name;emit();
     try{const h=await store.resolve({kind:"setlist",id:row.id});if(h.status!=="current"||h.head.operation!=="put")throw new BulkSkip("Setlist requires review");
-      await s.db.withExclusiveTransactionAsync(async tx=>{await importNewSetlist(tx,row.id,decodeSetlist(h.head.value));await saveSetlistBaseline(tx,s.scope,h.head);});p.published++;
+      const revision=h.head;
+      const payload=decodeSetlist(revision.value);
+      await s.db.withExclusiveTransactionAsync(async tx=>{await importNewSetlist(tx,row.id,payload);await saveSetlistBaseline(tx,s.scope,revision);});p.published++;
     }catch(e){issue(row.name,e);}p.done++;emit();
   }
   p.cancelled=cancel();p.current=p.cancelled?"Cancelled — completed transfers retained":"Finished";clearCachedCatalogue();notifyCloudChanges();emit();return p;
