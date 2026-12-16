@@ -18,7 +18,7 @@ import type { CloudRevision, CloudQuota } from "../types";
 import { CLOUD_SCORE_TITLE_SQL } from "../scoreTitle";
 import { decodeExtra, emptyExtra, extraValue, sameExtra, type ExtraData, type ExtraKind, type PortableBookmark, type PortableLabel } from "../scoreExtras";
 import { loadAnnotationDocument, replaceAnnotationDocumentIfUnchanged } from "../../annotations/annotationRepository";
-import { decodeSetlist, readLocalSetlist, importNewSetlist, sameSetlist, setlistWireValue, type LocalSetlist } from "../setlistPayload";
+import { decodeSetlist, readLocalSetlist, importNewSetlist, sameSetlist, setlistWireValue, type LocalSetlist, type SetlistPayload } from "../setlistPayload";
 
 const BINDING = "ariascore.cloud.library.binding.v1";
 const DEVICE = "ariascore.cloud.device.v1";
@@ -26,8 +26,8 @@ export interface CloudBinding { accountId: string; account: string; rootId: stri
 export interface LocalCloudScore { id: number; cloudId: string; title: string }
 export interface ExtraStatus { kind: ExtraKind; status: "available" | "conflict" | "unavailable"; revisionId: string }
 export interface CloudCatalogueItem { id: string; title: string; revisionId: string; status: "cloud-only" | "on-device" | "update-available" | "conflict" | "unavailable"; versions?: string[]; choices?: {revisionId:string;label:string}[]; headIds?:string[]; extras?: ExtraStatus[]; payload?:ScorePayload; labels?:string[]; setlists?:string[] }
-export interface CloudSetlist {id:string;name:string;revisionId:string;status:"cloud-only"|"on-device"|"update-available"|"conflict";entryCount:number}
-export interface CloudView { binding: CloudBinding; quota: CloudQuota; local: LocalCloudScore[]; remote: CloudCatalogueItem[]; localSetlists:LocalSetlist[]; remoteSetlists:CloudSetlist[] }
+export interface CloudSetlist {id:string;name:string;revisionId:string;status:"cloud-only"|"on-device"|"update-available"|"conflict";entryCount:number;payload?:SetlistPayload}
+export interface CloudView { binding: CloudBinding; quota: CloudQuota; local: LocalCloudScore[]; remote: CloudCatalogueItem[]; localSetlists:LocalSetlist[]; remoteSetlists:CloudSetlist[]; localFolders?:{id:number;cloudId:string}[] }
 type Row = LocalCloudScore & { uri: string; originalFilename: string; favourite: number; metadataId: number | null } & ScoreMetadata;
 type Baseline = { revision_id: string; payload: string };
 const localQuery = `SELECT m.id, m.cloud_id AS cloudId, ${CLOUD_SCORE_TITLE_SQL} AS title, m.uri, m.original_filename AS originalFilename,
@@ -163,11 +163,12 @@ async function view(s: Pick<Session,"binding"|"scope"|"db"> & {provider?:Session
       const payload=decodeSetlist(h.head.value);
       for(const score of remote)if(payload.entries.some(e=>e.scoreId===score.id))score.setlists=[...(score.setlists??[]),payload.name];
       const base=await extraBaseline(s.db,s.scope,"setlist",id);
-      remoteSetlists.push({id,name:payload.name,revisionId:h.head.revisionId,entryCount:payload.entries.length,
+      remoteSetlists.push({id,name:payload.name,revisionId:h.head.revisionId,entryCount:payload.entries.length,payload,
         status:!localSetlistIds.has(id)?"cloud-only":base?.revision_id===h.head.revisionId?"on-device":"update-available"});
     }catch{remoteSetlists.push({id,name:"Unresolved setlist",revisionId:"",status:"conflict",entryCount:0});}
   }
-  return { binding: s.binding, quota: s.provider?await s.provider.getQuota():{}, local, remote: remote.sort((a,b) => a.title.localeCompare(b.title)),localSetlists,remoteSetlists:remoteSetlists.sort((a,b)=>a.name.localeCompare(b.name)) };
+  const localFolders=await s.db.getAllAsync<{id:number;cloudId:string}>("SELECT id,cloud_id AS cloudId FROM setlist_folders");
+  return { localFolders, binding: s.binding, quota: s.provider?await s.provider.getQuota():{}, local, remote: remote.sort((a,b) => a.title.localeCompare(b.title)),localSetlists,remoteSetlists:remoteSetlists.sort((a,b)=>a.name.localeCompare(b.name)) };
 }
 /** Read the durable scoped journal without contacting Google or mutating rows.
  * Library navigation must remain usable offline and never prompt for consent. */
@@ -184,8 +185,9 @@ export async function refreshCloud(connect = false): Promise<CloudView> {
 
 /** Explicit publish only. A competing remote edit is never overwritten. */
 export async function publishLocalScore(id: number, expectedCloudId: string): Promise<CloudView> {
-  return exclusive(async () => {
-    const s = await openSession(); await drain(s);
+  return exclusive(async () => { const s=await openSession(); await drain(s); await publishScoreInSession(s,id,expectedCloudId); await drain(s); return view(s); });
+}
+async function publishScoreInSession(s:Session,id:number,expectedCloudId:string):Promise<void>{
     const row = await s.db.getFirstAsync<Row>(localQuery + " WHERE m.id=?", id);
     if (!row || row.cloudId !== expectedCloudId) throw new Error("Local score changed; refresh first.");
     const store = new RevisionStore(s.db, s.scope);
@@ -200,7 +202,7 @@ export async function publishLocalScore(id: number, expectedCloudId: string): Pr
     const blob = prior && prior.blob.sha256 === fingerprint.sha256 && prior.blob.bytes === fingerprint.bytes
       ? prior.blob : await s.blobs.publish(row.uri);
     const payload = await rowPayload(row, blob);
-    if (prior && sameScoreContent(prior, payload) && head.status === "current") return view(s);
+    if (prior && sameScoreContent(prior, payload) && head.status === "current") return;
     const revision: CloudRevision = { schemaVersion: 1, entity, revisionId: randomUUID(), deviceId: s.device,
       parentRevisionIds: head.status === "current" ? [head.head.revisionId] : [], operation: "put", value: scoreWireValue(payload) };
     await s.db.withExclusiveTransactionAsync(async tx => {
@@ -210,8 +212,6 @@ export async function publishLocalScore(id: number, expectedCloudId: string): Pr
       await new RevisionStore(tx, s.scope).recordLocal(revision);
       await saveBaseline(tx, s.scope, revision, payload);
     });
-    await drain(s); return view(s);
-  });
 }
 
 async function writeMetadata(db: SQLiteDatabase, id: number, payload: ScorePayload) {
@@ -227,8 +227,9 @@ async function writeMetadata(db: SQLiteDatabase, id: number, payload: ScorePaylo
 /** Import new scores or apply metadata-only updates to a verified unchanged local score.
  * Never replace existing PDF bytes, delete a score, or overwrite unsynced metadata. */
 export async function downloadCloudScore(cloudId: string, expectedRevision: string): Promise<CloudView> {
-  return exclusive(async () => {
-    const s = await openSession(); await drain(s);
+  return exclusive(async () => { const s=await openSession(); await drain(s); await downloadScoreInSession(s,cloudId,expectedRevision); return view(s); });
+}
+async function downloadScoreInSession(s:Session,cloudId:string,expectedRevision:string):Promise<void>{
     const head = await new RevisionStore(s.db,s.scope).resolve({ kind: "score", id: cloudId });
     if (head.status !== "current" || head.head.operation !== "put" || head.head.revisionId !== expectedRevision) throw new Error("Cloud score changed. Refresh and review again.");
     const rev = head.head;
@@ -274,8 +275,6 @@ export async function downloadCloudScore(cloudId: string, expectedRevision: stri
       }
     }
     clearCachedCatalogue();
-    return view(s);
-  });
 }
 
 async function extraBaseline(db:SQLiteDatabase,scope:CloudScope,kind:ExtraKind|"setlist",id:string) {
@@ -395,10 +394,29 @@ async function saveSetlistBaseline(db:SQLiteDatabase,scope:CloudScope,rev:CloudR
 export async function publishSetlist(localId:number,id:string):Promise<CloudView>{
   return exclusive(async()=>{
     const s=await openSession();await drain(s);
+    const identity=await s.db.getFirstAsync<{id:number}>("SELECT id FROM setlists WHERE cloud_id=?",id);
+    if(identity?.id!==localId)throw Error("Local setlist changed; refresh.");
+    const initial=await readLocalSetlist(s.db,localId);
+    const store=new RevisionStore(s.db,s.scope);
+    const head=await store.resolve({kind:"setlist",id});
+    const base=await extraBaseline(s.db,s.scope,"setlist",id);
+    if(head.status==="conflict"||(head.status==="current"&&head.head.revisionId!==base?.revision_id))throw Error("Cloud setlist has competing changes.");
+    // The explicit setlist publish also permits upload of its missing scores.
+    // Already published scores are not modified or re-uploaded.
+    for(const scoreId of new Set(initial.entries.map(e=>e.scoreId))){
+      const h=await store.resolve({kind:"score",id:scoreId});
+      if(h.status==="current"&&h.head.operation==="put")continue;
+      if(h.status==="conflict"||h.status==="current")throw Error("Referenced score requires reconciliation.");
+      const row=await s.db.getFirstAsync<{id:number}>("SELECT id FROM music WHERE cloud_id=?",scoreId);
+      if(!row)throw Error("Referenced local score unavailable.");
+      await publishScoreInSession(s,row.id,scoreId);
+      await drain(s);
+    }
     await s.db.withExclusiveTransactionAsync(async tx=>{
       const identity=await tx.getFirstAsync<{id:number}>("SELECT id FROM setlists WHERE cloud_id=?",id);
       if(identity?.id!==localId)throw Error("Local setlist changed; refresh.");
       const payload=await readLocalSetlist(tx,localId);
+      if(!sameSetlist(initial,payload))throw Error("Setlist changed during transfer; retry. Previously uploaded scores are retained.");
       const store=new RevisionStore(tx,s.scope);
       for(const scoreId of new Set(payload.entries.map(e=>e.scoreId))){
         const score=await store.resolve({kind:"score",id:scoreId});
@@ -419,6 +437,17 @@ export async function publishSetlist(localId:number,id:string):Promise<CloudView
 export async function downloadSetlist(id:string,revisionId:string):Promise<CloudView>{
   return exclusive(async()=>{
     const s=await openSession();await drain(s);
+    const store=new RevisionStore(s.db,s.scope);
+    const initial=await store.resolve({kind:"setlist",id});
+    if(initial.status!=="current"||initial.head.operation!=="put"||initial.head.revisionId!==revisionId)throw Error("Cloud setlist changed; refresh.");
+    const payload=decodeSetlist(initial.head.value);
+    for(const scoreId of new Set(payload.entries.map(e=>e.scoreId))){
+      const row=await s.db.getFirstAsync<{uri:string}>("SELECT uri FROM music WHERE cloud_id=?",scoreId);
+      if(row){const info=await FS.getInfoAsync(row.uri);if(!info.exists||info.isDirectory)throw Error("A referenced local PDF is missing; reconcile the score first.");continue;}
+      const h=await store.resolve({kind:"score",id:scoreId});
+      if(h.status!=="current"||h.head.operation!=="put")throw Error("Referenced cloud score is unavailable or conflicted.");
+      await downloadScoreInSession(s,scoreId,h.head.revisionId);
+    }
     await s.db.withExclusiveTransactionAsync(async tx=>{
       const h=await new RevisionStore(tx,s.scope).resolve({kind:"setlist",id});
       if(h.status!=="current"||h.head.operation!=="put"||h.head.revisionId!==revisionId)throw Error("Cloud setlist changed; refresh.");

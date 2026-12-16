@@ -16,6 +16,7 @@ import {
   Keyboard,
   ActivityIndicator,
   StyleSheet,
+  TouchableOpacity,
 } from "react-native";
 
 import {
@@ -82,6 +83,10 @@ import SetlistsSearchBar from "../components/setlists/SetlistsSearchBar";
 
 import SetlistFolderCard from "../components/setlists/SetlistFolderCard";
 import SetlistCard from "../components/setlists/SetlistCard";
+import CloudSetlistCard from "../components/setlists/CloudSetlistCard";
+import {Ionicons} from "@expo/vector-icons";
+import {readCachedCloudView,refreshCloud,publishSetlist,downloadSetlist,type CloudView,type CloudSetlist} from "../src/services/cloud/drive/liveLibrary";
+import {buildCloudBrowser,visibleCloudSetlists,sortUnifiedSetlists,type CloudSetlistRow,type CloudFolder} from "../utils/setlists/cloudBrowser";
 import AllSetlistsCard from "../components/setlists/AllSetlistsCard";
 import SetlistsEmptyState from "../components/setlists/SetlistsEmptyState";
 
@@ -168,8 +173,9 @@ type BrowserRow =
   | {
       type: "folder";
       key: string;
-      folder: SetlistFolderSummary;
+      folder: CloudFolder;
     }
+  | {type:"cloud-setlist";key:string;item:CloudSetlistRow}
   | {
       type: "setlist";
       key: string;
@@ -189,6 +195,10 @@ export default function SetlistsScreen() {
   const [folders, setFolders] =
     useState<SetlistFolderSummary[]>([]);
 
+  const [cloudView,setCloudView]=useState<CloudView|null>(null);
+  const [cloudBusy,setCloudBusy]=useState(false);
+  const cloudLock=useRef(false);
+  const virtualIds=useRef(new Map<string,number>());
   const [loading, setLoading] = useState(false);
   const [initialised, setInitialised] = useState(false);
 
@@ -290,12 +300,13 @@ export default function SetlistsScreen() {
 
           setSetlists(organisedSetlists);
           setFolders(folderResults);
+          try{setCloudView(await readCachedCloudView());}catch{setCloudView(null);}
 
           // Recover if the current folder
           // no longer exists.
           setLocation(previous => {
             if (
-              previous.type === "folder" &&
+              previous.type === "folder" && previous.folderId>0 &&
               !folderResults.some(
                 folder =>
                   folder.id === previous.folderId
@@ -361,15 +372,19 @@ export default function SetlistsScreen() {
       ? location.folderId
       : null;
 
+  const cloudBrowser=useMemo(()=>buildCloudBrowser(folders,setlists,cloudView,id=>{const existing=virtualIds.current.get(id);if(existing!==undefined)return existing;const next=-virtualIds.current.size-1;virtualIds.current.set(id,next);return next;}),[folders,setlists,cloudView]);
+  const browseFolders=cloudBrowser.folders;
+  const virtualFolder=currentFolderId!==null&&currentFolderId<0;
+  useEffect(()=>{if(virtualFolder&&!browseFolders.some(f=>f.id===currentFolderId))setLocation({type:"root"});},[virtualFolder,browseFolders,currentFolderId]);
   const folderMap = useMemo(
     () =>
       new Map(
-        folders.map(folder => [
+        browseFolders.map(folder => [
           folder.id,
           folder,
         ])
       ),
-    [folders]
+    [browseFolders]
   );
 
   const currentFolder =
@@ -387,10 +402,10 @@ export default function SetlistsScreen() {
       currentFolderId !== null
         ? getFolderBreadcrumbs(
             currentFolderId,
-            folders
+            browseFolders
           )
         : [],
-    [currentFolderId, folders]
+    [currentFolderId, browseFolders]
   );
 
   const exitSelectionMode = useCallback(() => {
@@ -458,7 +473,7 @@ export default function SetlistsScreen() {
 
     const parent = getParentLocation(
       location,
-      folders
+      browseFolders
     );
 
     if (parent !== null) {
@@ -471,7 +486,7 @@ export default function SetlistsScreen() {
     searchOpen,
     closeSearch,
     location,
-    folders,
+    browseFolders,
     navigateToLocation,
     navigation,
   ]);
@@ -519,17 +534,17 @@ export default function SetlistsScreen() {
 
   const visibleFolders = useMemo(() => {
     const results = searching
-      ? folders.filter(folder =>
+      ? browseFolders.filter(folder =>
           folder.name.toLowerCase().includes(query)
         )
       : getVisibleFolders(
-          folders,
+          browseFolders,
           location
         );
 
     return sortSetlistFolders(results);
   }, [
-    folders,
+    browseFolders,
     searching,
     query,
     location,
@@ -562,6 +577,8 @@ export default function SetlistsScreen() {
     sortMode,
   ]);
 
+  const visibleRemote=useMemo(()=>visibleCloudSetlists(cloudBrowser.remoteOnly,location,query),[cloudBrowser,location,query]);
+  const unifiedSetlists=useMemo(()=>sortUnifiedSetlists(visibleSetlists,visibleRemote,sortMode),[visibleSetlists,visibleRemote,sortMode]);
   const selectedSetlists = useMemo(
     () =>
       visibleSetlists.filter(
@@ -622,12 +639,12 @@ export default function SetlistsScreen() {
     (folderId: number) => {
       return getFolderBreadcrumbs(
         folderId,
-        folders
+        browseFolders
       )
         .map(folder => folder.name)
         .join(" / ");
     },
-    [folders]
+    [browseFolders]
   );
 
   const getSetlistFolderSubtitle = useCallback(
@@ -732,7 +749,7 @@ export default function SetlistsScreen() {
     if (
       !searching &&
       location.type === "root" &&
-      setlists.length > 0
+      setlists.length+cloudBrowser.remoteOnly.length > 0
     ) {
       result.push({
         type: "all",
@@ -756,19 +773,16 @@ export default function SetlistsScreen() {
       }
     }
 
-    if (visibleSetlists.length > 0) {
+    if (unifiedSetlists.length > 0) {
       result.push({
         type: "heading",
         key: "setlists-heading",
         title: "Setlists",
       });
 
-      for (const setlist of visibleSetlists) {
-        result.push({
-          type: "setlist",
-          key: `setlist-${setlist.id}`,
-          setlist,
-        });
+      for(const row of unifiedSetlists){
+        if(row.kind==="local")result.push({type:"setlist",key:`setlist-${row.item.id}`,setlist:row.item});
+        else result.push({type:"cloud-setlist",key:`cloud-setlist-${row.item.remote.id}`,item:row.item});
       }
     }
 
@@ -778,7 +792,7 @@ export default function SetlistsScreen() {
     location,
     setlists.length,
     visibleFolders,
-    visibleSetlists,
+    visibleSetlists, unifiedSetlists, cloudBrowser.remoteOnly.length, selectionMode,
   ]);
 
   // ----------------------------------
@@ -790,6 +804,7 @@ export default function SetlistsScreen() {
   }, []);
 
   const openCreateSetlist = () => {
+    if(virtualFolder)return;
     Keyboard.dismiss();
 
     setDialog({
@@ -799,12 +814,13 @@ export default function SetlistsScreen() {
   };
 
   const openInsertSetlists = () => {
-    if (currentFolderId === null) return;
+    if (currentFolderId === null || virtualFolder) return;
     Keyboard.dismiss();
     setDialog({ type: "insert-setlists", folderId: currentFolderId });
   };
 
   const openCreateFolder = () => {
+    if(virtualFolder)return;
     Keyboard.dismiss();
 
     setDialog({
@@ -894,6 +910,18 @@ export default function SetlistsScreen() {
   // Render browser rows.
   // ----------------------------------
 
+  const runCloud=async(action:()=>Promise<CloudView>,openId?:string)=>{
+    if(cloudLock.current)return;
+    cloudLock.current=true;setCloudBusy(true);
+    try{
+      const result=await action();setCloudView(result);await refreshCollections();
+      if(openId){const row=result.localSetlists.find(x=>x.cloudId===openId);if(row){Keyboard.dismiss();navigation.navigate("SetlistDetail",{setlistId:row.id});}}
+    }catch(e){const message=e instanceof Error?e.message:"Cloud operation failed";Alert.alert("Cloud & Sync",/https?:|Bearer |access_token|upload_id/i.test(message)?"Cloud operation failed. Check connectivity and authorization.":message);await refreshCollections();}
+    finally{cloudLock.current=false;setCloudBusy(false);}
+  };
+  const retrieveCloudSetlist=(remote:CloudSetlist,open=false)=>{
+    Alert.alert(open?"Download & open?":"Download setlist?",remote.name+" and its missing scores will be downloaded. Existing local scores are not overwritten.",[{text:"Cancel",style:"cancel"},{text:"Download",onPress:()=>{void runCloud(()=>downloadSetlist(remote.id,remote.revisionId),open?remote.id:undefined);}}]);
+  };
   const renderRow = ({
     item,
   }: {
@@ -903,7 +931,7 @@ export default function SetlistsScreen() {
       case "all":
         return (
           <AllSetlistsCard
-            count={setlists.length}
+            count={setlists.length+cloudBrowser.remoteOnly.length}
             onPress={() =>
               navigateToLocation({
                 type: "all",
@@ -932,6 +960,7 @@ export default function SetlistsScreen() {
         return (
           <SetlistFolderCard
             folder={folder}
+            cloudOnly={folder.cloudOnly}
             subtitle={
               searching
                 ? folder.parent_id === null
@@ -969,8 +998,12 @@ export default function SetlistsScreen() {
         );
       }
 
+      case "cloud-setlist":
+        return <CloudSetlistCard item={item.item.remote} busy={cloudBusy} subtitle={searching?item.item.folderIds.map(getFolderPath).join(" · "):undefined} onDownload={()=>retrieveCloudSetlist(item.item.remote)} onOpen={()=>retrieveCloudSetlist(item.item.remote,true)}/>;
       case "setlist": {
         const setlist = item.setlist;
+        const remote=cloudBrowser.matched.get(setlist.id);
+        const local=cloudView?.localSetlists.find(s=>s.id===setlist.id);
 
         const canRemoveMembership =
           !searching &&
@@ -982,6 +1015,8 @@ export default function SetlistsScreen() {
         return (
           <SetlistCard
             item={setlist}
+            cloudStatus={local?(remote?.status==="conflict"?"Cloud conflict":remote?.status==="update-available"?"Cloud update available":remote?"On device · cloud copy":"Local only"):undefined}
+            cloudActions={local&&(!remote||remote.status==="on-device")?[{id:"publish-cloud",label:remote?"Publish setlist changes":"Sync setlist to cloud",icon:"cloud-upload-outline",disabled:cloudBusy,afterClose:true,onPress:()=>Alert.alert("Publish setlist?",setlist.name+" and any missing referenced scores will be uploaded to Google Drive. Previously uploaded scores are not replaced.",[{text:"Cancel",style:"cancel"},{text:"Publish",onPress:()=>{void runCloud(()=>publishSetlist(setlist.id,local.cloudId));}}])}]:undefined}
             subtitle={
               searching
                 ? getSetlistFolderSubtitle(
@@ -1326,23 +1361,24 @@ export default function SetlistsScreen() {
             />
           }
           addMenu={
-            <SetlistsAddMenu
+            !virtualFolder?<SetlistsAddMenu
               onCreateSetlist={openCreateSetlist}
               onAddExisting={currentFolderId !== null ? openInsertSetlists : undefined}
               onCreateFolder={openCreateFolder}
               allowCreateFolder={
                 location.type !== "all"
               }
-            />
+            />:undefined
           }
         />
       )}
 
+      {cloudView&&!selectionMode&&<View style={{flexDirection:"row",alignItems:"center",paddingHorizontal:16,paddingVertical:5}}><Text style={{flex:1,color:colors.secondaryText,fontSize:13}}>{cloudBrowser.remoteOnly.length} cloud-only setlists</Text><TouchableOpacity disabled={cloudBusy} accessibilityRole="button" accessibilityLabel="Refresh cloud setlists" onPress={()=>{void runCloud(()=>refreshCloud());}} style={{padding:8}}>{cloudBusy?<ActivityIndicator color={colors.accent}/>:<Ionicons name="sync-outline" size={22} color={colors.accent}/>}</TouchableOpacity></View>}
       <SetlistsSearchBar
         visible={searchOpen && !selectionMode}
         value={search}
         onChangeText={setSearch}
-        setlistCount={visibleSetlists.length}
+        setlistCount={unifiedSetlists.length}
         folderCount={visibleFolders.length}
       />
 
@@ -1412,11 +1448,11 @@ export default function SetlistsScreen() {
             ) : undefined
           }
           ListEmptyComponent={
-            !loading && !loadError ? (
+            !loading && !loadError && virtualFolder ? <Text style={{color:colors.secondaryText,padding:16}}>No setlists in this cloud folder.</Text> : !loading && !loadError ? (
               <SetlistsEmptyState
                 location={location}
                 searching={searching}
-                onAddExisting={currentFolderId !== null ? openInsertSetlists : undefined}
+                onAddExisting={currentFolderId !== null && !virtualFolder ? openInsertSetlists : undefined}
                 onCreateSetlist={
                   openCreateSetlist
                 }
@@ -1431,7 +1467,7 @@ export default function SetlistsScreen() {
               />
             ) : undefined
           }
-          extraData={selectedIds}
+          extraData={{selectedIds,cloudBusy}}
         />
       )}
 

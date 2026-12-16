@@ -38,6 +38,8 @@ interface Props {
     onToggleSelection?: () => void;
 
   subtitle?: string;
+  cloudStatus?:string;
+  cloudActions?:SetlistMenuAction[];
 }
 
 function formatRelativeDate(
@@ -161,7 +163,7 @@ function SetlistCard({
     onToggleSelection,
 
   onRemoveFromFolder,
-  subtitle,
+  subtitle, cloudStatus, cloudActions,
 }: Props) {
   const { colors } = useAppTheme();
 
@@ -232,6 +234,7 @@ function SetlistCard({
     },
   ];
 
+  if(cloudActions?.length)actions.push(...cloudActions);
   if (onRemoveFromFolder) {
     actions.push({
       id: "remove",
@@ -351,6 +354,7 @@ function SetlistCard({
             </Text>
           )}
 
+          {cloudStatus&&<DateMeta icon="cloud-outline" label={cloudStatus}/>}
           <View style={styles.stats}>
             <StatChip
               label={
