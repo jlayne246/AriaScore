@@ -795,7 +795,7 @@ const LibraryScreen = () => {
     return <MusicItemCard item={item} libraryHeight={layout.cardHeight}
       onCompleteMetadata={!item.metadata&&!bulkSelection&&((item.id!=null&&item.uri)||(r?.status==="cloud-only"&&r.revisionId))?()=>{
         if(item.id!=null&&item.uri){navigation.navigate("Metadata",{mode:"edit",musicId:item.id,pdfUri:item.uri});return;}
-        if(r)void runCloud(async()=>{const result=await downloadCloudScore(r.id,r.revisionId);const id=result.local.find(x=>x.cloudId===r.id)?.id;const local=await loadMusic();const score=local.find(x=>x.id===id);if(score?.id!=null&&score.uri)navigation.navigate("Metadata",{mode:"edit",musicId:score.id,pdfUri:score.uri});return result;});
+        if(r)void runCloud(async()=>{const result=await downloadCloudScore(r.id,r.revisionId);const id=result.local.find(x=>x.cloudId===r.id)?.id;const local=await getMusicWithAllData();const score=local.find(x=>x.id===id);if(score?.id!=null&&score.uri)navigation.navigate("Metadata",{mode:"edit",musicId:score.id,pdfUri:score.uri});return result;});
       }:undefined}
       cloudOnly={cloudOnly} cloudStatus={r?.needsIdentityReview?{label:"Review score details",icon:"alert-circle-outline"}:cloud?statusMap[cloud.state]:undefined} cloudActions={actions}
       selectionMode={bulkSelection} selected={!!cloud&&selectedCloudIds.has(cloud.cloudId)} onToggleSelection={cloud&&item.id!=null?()=>toggleSelected(cloud.cloudId):undefined}

@@ -64,7 +64,7 @@ export async function disconnectCloud(): Promise<void> {
   await exclusive(async () => {
     const b = await getCloudBinding();
     if (b) await AsyncStorage.setItem(BINDING, JSON.stringify({ ...b, enabled: false }));
-    cachedAuthorization=undefined;autoPaused=false;
+    cachedAuthorization=undefined;discoveryAuthorization=undefined;autoPaused=false;
   });
 }
 async function openSession(connect = false, automatic=false) {
