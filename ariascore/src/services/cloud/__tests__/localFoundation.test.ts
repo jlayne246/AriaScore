@@ -120,7 +120,7 @@ describe("isolated local cloud foundation", () => {
     await outbox.enqueue(revision());
     await outbox.enqueue(revision());
     await outbox.enqueue(revision("revision-b"));
-    await expect(outbox.enqueue({ ...revision(), operation: "delete" })).rejects.toThrow("Divergent duplicate");
+    await expect(outbox.enqueue({ ...revision(), operation: "put", value: { title: "Different" } })).rejects.toThrow("Divergent duplicate");
     expect((await outbox.pending(1))[0].revision).toEqual(revision());
     await outbox.acknowledge("revision-a");
     expect((await outbox.pending())[0].revision).toEqual(revision("revision-b"));
