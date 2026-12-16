@@ -59,9 +59,8 @@ import {
 
 import MusicItemCard from "../components/MusicItemCard";
 import BulkCloudUploadModal from "../components/settings/BulkCloudUploadModal";
-import { subscribeCloudChanges, readCachedCloudView, refreshCloud, downloadCloudScore, resolveScoreIdentityDetails, publishLocalScore, publishScoreExtra, downloadScoreExtra, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
+import { subscribeCloudChanges, readCachedCloudView, refreshCloud, downloadCloudScore, resolveScoreIdentityDetails, publishLocalScore, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
 import { mergeCloudCatalogue, filterCloudAvailability, type CloudAvailability } from "../utils/library/cloudCatalogue";
-import type { ExtraKind } from "../src/services/cloud/scoreExtras";
 import LibraryScoreExportModal from "../components/library/LibraryScoreExportModal";
 import DeleteModal from "../components/DeleteModal";
 
@@ -775,9 +774,9 @@ const LibraryScreen = () => {
     const add=(label:string,icon:Action["icon"],action:()=>Promise<CloudView>,confirm?:string)=>{
       actions.push({label,icon,disabled:cloudBusy,onPress:()=>confirm?AppAlert.alert(label,confirm,[{text:"Cancel",style:"cancel"},{text:"Continue",onPress:()=>{void runCloud(action);}}]):void runCloud(action)});
     };
-    if(cloud&&item.id!=null&&(!r||r.status==="on-device")){
+    if(cloud&&item.id!=null&&!r){
       const id=item.id;
-      add(r?"Publish score changes":"Sync score to cloud","cloud-upload-outline",()=>publishLocalScore(id,cloud.cloudId),"Upload this score and its metadata to your Google Drive?");
+      add("Sync score to cloud","cloud-upload-outline",()=>publishLocalScore(id,cloud.cloudId),"Upload this score and its metadata to your Google Drive?");
     }
     if(r?.status==="cloud-only")add("Download to library","cloud-download-outline",()=>downloadCloudScore(r.id,r.revisionId));
     if(r?.status==="update-available"&&r.needsIdentityReview){
@@ -785,14 +784,6 @@ const LibraryScreen = () => {
       add("Use cloud details","cloud-download-outline",()=>resolveScoreIdentityDetails(r.id,r.revisionId,"cloud"),"Replace local score metadata with the cloud version? The PDF, annotations, labels, bookmarks and setlist entries remain.");
     }else if(r?.status==="update-available")add("Retrieve score update","cloud-download-outline",()=>downloadCloudScore(r.id,r.revisionId),"Apply the cloud metadata update if local data is unchanged?");
     if(r?.status==="conflict")for(const choice of r.choices??[])add("Choose "+choice.label,"git-merge-outline",()=>chooseScoreVersion(r.id,choice.revisionId,r.headIds??[]),"Select this version? Prior versions remain in history.");
-    if(r?.status==="on-device"&&item.id!=null){
-      const extras:{kind:ExtraKind;label:string}[]=[{kind:"annotation-document",label:"annotations & layers"},{kind:"score-bookmarks",label:"bookmarks"},{kind:"score-labels",label:"labels"}];
-      for(const extra of extras){
-        const remoteExtra=r.extras?.find(e=>e.kind===extra.kind);
-        if(remoteExtra?.status!=="conflict"&&remoteExtra?.status!=="unavailable")add("Publish "+extra.label,"cloud-upload-outline",()=>publishScoreExtra(r.id,extra.kind));
-        if(remoteExtra?.status==="available")add("Retrieve "+extra.label,"cloud-download-outline",()=>downloadScoreExtra(r.id,extra.kind,remoteExtra.revisionId),"Only unchanged or empty local data will be updated.");
-      }
-    }
     const statusMap:{[key:string]:{label:string;icon:keyof typeof Ionicons.glyphMap}}={
       "local-only":{label:"Local only",icon:"phone-portrait-outline"},
       "cloud-copy":{label:"On device · On cloud",icon:"cloud-done-outline"},
