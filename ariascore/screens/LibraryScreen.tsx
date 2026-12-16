@@ -9,6 +9,7 @@ import React, {
 
 import {
   Alert,
+  ActivityIndicator,
   Keyboard,
   RefreshControl,
   FlatList,
@@ -57,6 +58,9 @@ import {
 } from "../utils/database";
 
 import MusicItemCard from "../components/MusicItemCard";
+import { readCachedCloudView, refreshCloud, downloadCloudScore, publishLocalScore, publishScoreExtra, downloadScoreExtra, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
+import { mergeCloudCatalogue, filterCloudAvailability, type CloudAvailability } from "../utils/library/cloudCatalogue";
+import type { ExtraKind } from "../src/services/cloud/scoreExtras";
 import LibraryScoreExportModal from "../components/library/LibraryScoreExportModal";
 import DeleteModal from "../components/DeleteModal";
 
@@ -154,6 +158,10 @@ const LibraryScreen = () => {
       () => getCachedCatalogue() === null
     );
 
+  const [cloudView,setCloudView]=useState<CloudView|null>(null);
+  const [cloudBusy,setCloudBusy]=useState(false);
+  const cloudLock=useRef(false);
+  const [availability,setAvailability]=useState<CloudAvailability>("all");
   const [refreshing, setRefreshing] =
     useState(false);
 
@@ -246,6 +254,7 @@ const LibraryScreen = () => {
         );
 
         setMusicList(results);
+        try { setCloudView(await readCachedCloudView()); } catch { setCloudView(null); }
       } catch (error) {
         console.error(
           "Failed to load music:",
@@ -268,6 +277,18 @@ const LibraryScreen = () => {
       void loadMusic();
     }, [loadMusic])
   );
+
+  const runCloud=async (action:()=>Promise<CloudView>,openId?:string)=>{
+    if(cloudLock.current)return;
+    cloudLock.current=true;setCloudBusy(true);
+    try{
+      const result=await action();
+      setCloudView(result);
+      const local=await getMusicWithAllData();setMusicList(local);
+      if(openId){const id=result.local.find(x=>x.cloudId===openId)?.id;const item=local.find(x=>x.id===id);if(item?.uri&&item.id!=null){Keyboard.dismiss();navigation.navigate("Reader",{uri:item.uri,musicId:item.id,origin:"library"});}}
+    }catch(e){const message=e instanceof Error?e.message:"Cloud operation failed";Alert.alert("Cloud & Sync",/https?:\\/\\/|Bearer |access_token|upload_id/i.test(message)?"Cloud operation failed. Check connectivity and authorization.":message);}
+    finally{cloudLock.current=false;setCloudBusy(false);}
+  };
 
   const refreshMusicList =
     useCallback(async () => {
@@ -342,14 +363,17 @@ const LibraryScreen = () => {
   // Derived catalogue data
   // -----------------------------
 
+  const unifiedMusic=useMemo(()=>mergeCloudCatalogue(musicList,cloudView),[musicList,cloudView]);
+  const visibleMusic=useMemo(()=>filterCloudAvailability(unifiedMusic,cloudView?availability:"all"),[unifiedMusic,cloudView,availability]);
+
   const collectionMusic = useMemo(
     () =>
       filterByCollection(
-        musicList,
+        visibleMusic,
         libraryQuery.collection
       ),
     [
-      musicList,
+      visibleMusic,
       libraryQuery.collection,
     ]
   );
@@ -365,9 +389,9 @@ const LibraryScreen = () => {
   const filterCategories = useMemo(
     () =>
       buildAllLibraryCategories(
-        musicList
+        visibleMusic
       ),
-    [musicList]
+    [visibleMusic]
   );
 
   const {
@@ -377,10 +401,10 @@ const LibraryScreen = () => {
   } = useMemo(
     () =>
       processLibraryMusic(
-        musicList,
+        visibleMusic,
         libraryQuery
       ),
-    [musicList, libraryQuery]
+    [visibleMusic, libraryQuery]
   );
 
   const layout = useMemo(
@@ -568,6 +592,11 @@ const LibraryScreen = () => {
   const openPDF = (
     item: MusicItemWithAllData
   ) => {
+    if(item.id==null&&item.cloud?.remote){
+      const r=item.cloud.remote;
+      if(r.status!=="cloud-only"||!r.revisionId){Alert.alert("Cloud score","Resolve the cloud version before downloading.");return;}
+      void runCloud(()=>downloadCloudScore(r.id,r.revisionId),r.id);return;
+    }
     if (!item.uri || item.id == null) {
       return;
     }
@@ -730,38 +759,45 @@ const LibraryScreen = () => {
   // Render score
   // -----------------------------
 
-  const renderMusicItem = (item: MusicItemWithAllData) => (
-    <MusicItemCard
-      item={item}
-      libraryHeight={layout.cardHeight}
-
-      onOpen={() => openPDF(item)}
-
-      onDelete={() => {
-        if (item.id != null) {
-          handleDelete(item.id);
-        }
-      }}
-
-      onShare={() => setExportItem(item)}
-
-      onToggleFavourite={
-        item.id != null
-          ? () =>
-              handleToggleFavourite(
-                item.id
-              )
-          : undefined
+  const renderMusicItem = (item:MusicItemWithAllData) => {
+    const cloud=item.cloud,r=cloud?.remote,cloudOnly=item.id==null&&!!cloud;
+    type Action={label:string;icon:keyof typeof Ionicons.glyphMap;onPress:()=>void;disabled?:boolean};
+    const actions:Action[]=[];
+    const add=(label:string,icon:Action["icon"],action:()=>Promise<CloudView>,confirm?:string)=>{
+      actions.push({label,icon,disabled:cloudBusy,onPress:()=>confirm?Alert.alert(label,confirm,[{text:"Cancel",style:"cancel"},{text:"Continue",onPress:()=>{void runCloud(action);}}]):void runCloud(action)});
+    };
+    if(cloud&&item.id!=null&&(!r||r.status==="on-device")){
+      const id=item.id;
+      add(r?"Publish score changes":"Sync score to cloud","cloud-upload-outline",()=>publishLocalScore(id,cloud.cloudId),"Upload this score and its metadata to your Google Drive?");
+    }
+    if(r?.status==="cloud-only")add("Download to library","cloud-download-outline",()=>downloadCloudScore(r.id,r.revisionId));
+    if(r?.status==="update-available")add("Retrieve score update","cloud-download-outline",()=>downloadCloudScore(r.id,r.revisionId),"Apply the cloud metadata update if local data is unchanged?");
+    if(r?.status==="conflict")for(const choice of r.choices??[])add("Choose "+choice.label,"git-merge-outline",()=>chooseScoreVersion(r.id,choice.revisionId,r.headIds??[]),"Select this version? Prior versions remain in history.");
+    if(r?.status==="on-device"&&item.id!=null){
+      const extras:{kind:ExtraKind;label:string}[]=[{kind:"annotation-document",label:"annotations & layers"},{kind:"score-bookmarks",label:"bookmarks"},{kind:"score-labels",label:"labels"}];
+      for(const extra of extras){
+        const remoteExtra=r.extras?.find(e=>e.kind===extra.kind);
+        if(remoteExtra?.status!=="conflict"&&remoteExtra?.status!=="unavailable")add("Publish "+extra.label,"cloud-upload-outline",()=>publishScoreExtra(r.id,extra.kind));
+        if(remoteExtra?.status==="available")add("Retrieve "+extra.label,"cloud-download-outline",()=>downloadScoreExtra(r.id,extra.kind,remoteExtra.revisionId),"Only unchanged or empty local data will be updated.");
       }
-
-      favouriteBusy={
-        item.id != null &&
-        busyFavouriteIds.includes(
-          item.id
-        )
-      }
-    />
-  );
+    }
+    const statusMap:{[key:string]:{label:string;icon:keyof typeof Ionicons.glyphMap}}={
+      "local-only":{label:"Local only",icon:"phone-portrait-outline"},
+      "cloud-copy":{label:"On device · cloud copy",icon:"cloud-done-outline"},
+      "cloud-only":{label:"Cloud only",icon:"cloud-download-outline"},
+      "update-available":{label:"Cloud update available",icon:"sync-outline"},
+      "conflict":{label:"Cloud conflict",icon:"alert-circle-outline"},
+      "unavailable":{label:"Cloud unavailable",icon:"cloud-offline-outline"},
+    };
+    return <MusicItemCard item={item} libraryHeight={layout.cardHeight}
+      cloudOnly={cloudOnly} cloudStatus={cloud?statusMap[cloud.state]:undefined} cloudActions={actions}
+      onOpen={()=>openPDF(item)}
+      onDelete={()=>{if(item.id!=null)handleDelete(item.id);}}
+      deleteMessage={r?"This removes the local copy and its local data. The cloud copy remains available; unpublished local changes may be lost.":undefined}
+      onShare={cloudOnly?undefined:()=>setExportItem(item)}
+      onToggleFavourite={item.id!=null?()=>handleToggleFavourite(item.id):undefined}
+      favouriteBusy={item.id!=null&&busyFavouriteIds.includes(item.id)}/>;
+  };
 
   // -----------------------------
   // Active browsing/filter summary
@@ -985,6 +1021,17 @@ const LibraryScreen = () => {
         }
       />
 
+      {cloudView&&<View style={{flexDirection:"row",alignItems:"center",paddingHorizontal:16,paddingVertical:6,gap:6}}>
+        <View style={{flex:1,flexDirection:"row",flexWrap:"wrap",gap:6}}>
+          {([{id:"all",label:"All locations"},{id:"on-device",label:"On device"},{id:"cloud-only",label:"Cloud only"}] as const).map(option=>
+            <TouchableOpacity key={option.id} onPress={()=>setAvailability(option.id)} accessibilityRole="button" accessibilityState={{selected:availability===option.id}} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:8,backgroundColor:availability===option.id?colors.selectedBackground:colors.surfaceSecondary}}>
+              <Text style={{color:availability===option.id?colors.accent:colors.secondaryText,fontSize:13}}>{option.label}</Text>
+            </TouchableOpacity>)}
+        </View>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Refresh cloud library" disabled={cloudBusy} onPress={()=>{void runCloud(()=>refreshCloud());}} style={{padding:8}}>
+          {cloudBusy?<ActivityIndicator color={colors.accent}/>:<Ionicons name="sync-outline" size={22} color={colors.accent}/>}
+        </TouchableOpacity>
+      </View>}
       <LibrarySearchBar
         visible={searchOpen}
 
@@ -1081,7 +1128,7 @@ const LibraryScreen = () => {
             <FlatList<LibraryRow>
               ref={listRef}
               data={layout.rows}
-              extraData={busyFavouriteIds}
+              extraData={{busyFavouriteIds,cloudBusy}}
               keyExtractor={row => row.key}
               getItemLayout={getItemLayout}
               stickyHeaderIndices={layout.stickyHeaderIndices}
@@ -1165,7 +1212,7 @@ const LibraryScreen = () => {
                     }
 
                     totalScores={
-                      musicList.length
+                      unifiedMusic.length
                     }
 
                     searchQuery={

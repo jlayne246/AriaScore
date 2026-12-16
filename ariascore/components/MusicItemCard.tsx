@@ -59,6 +59,9 @@ type Props = {
   onToggleFavourite?: () => void;
   favouriteBusy?: boolean;
   libraryHeight?: number;
+  cloudStatus?: {label:string;icon:keyof typeof Ionicons.glyphMap};
+  cloudActions?: {label:string;icon:keyof typeof Ionicons.glyphMap;onPress:()=>void;disabled?:boolean}[];
+  cloudOnly?:boolean;
 };
 
 
@@ -127,6 +130,7 @@ const MusicItemCard: React.FC<Props> = ({
   onToggleFavourite,
   favouriteBusy = false,
   libraryHeight,
+  cloudStatus, cloudActions, cloudOnly=false,
   deleteConfirmLabel = "Delete",
 }) => {
   const { colors } = useAppTheme();
@@ -160,7 +164,7 @@ const MusicItemCard: React.FC<Props> = ({
 
   useEffect(() => {
     const loadDocumentData = async () => {
-      if (!item.uri) return;
+      if (!item.uri || cloudOnly) { setThumbnailUri(""); return; }
 
       try {
         const result = await AriaScorePdfRenderer.renderPage({
@@ -177,7 +181,7 @@ const MusicItemCard: React.FC<Props> = ({
     };
 
     loadDocumentData();
-  }, [item.uri]);
+  }, [item.uri, cloudOnly]);
 
   const metadata = item.metadata;
 
@@ -258,7 +262,7 @@ const MusicItemCard: React.FC<Props> = ({
             justifyContent: "center",
           }}
         >
-          <Ionicons name="document-outline" size={26} color={colors.tertiaryText} />
+          <Ionicons name={cloudOnly?"cloud-download-outline":"document-outline"} size={26} color={cloudOnly?colors.accent:colors.tertiaryText} />
         </View>
       )}
 
@@ -273,9 +277,12 @@ const MusicItemCard: React.FC<Props> = ({
           </Text>
         )}
 
-        <Text numberOfLines={libraryLayout ? 1 : undefined} style={{ fontSize: 13, color: colors.secondaryText, marginTop: 4 }}>
-          {detailParts.join(" • ")}
-        </Text>
+        <View style={{flexDirection:"row",alignItems:"center",gap:6,marginTop:4}}>
+          {cloudStatus&&<Ionicons name={cloudStatus.icon} size={16} color={colors.accent} accessibilityLabel={cloudStatus.label}/>}
+          <Text numberOfLines={libraryLayout?1:undefined} style={{flex:1,fontSize:13,color:colors.secondaryText}}>
+            {[cloudStatus?.label,...detailParts].filter(Boolean).join(" • ")}
+          </Text>
+        </View>
 
         <View style={{
             flexDirection: 'row',
@@ -371,13 +378,14 @@ const MusicItemCard: React.FC<Props> = ({
           }}
         >
           <MusicMenuItem
-            icon="open-outline"
-            label="Open"
+            icon={cloudOnly?"cloud-download-outline":"open-outline"}
+            label={cloudOnly?"Download & open":"Open"}
             onPress={() => onOpen?.()}
           />
 
 
-          {onToggleFavourite && (
+          {cloudActions?.map(action=><MusicMenuItem key={action.label} icon={action.icon} label={action.label} onPress={action.onPress} disabled={action.disabled}/>)}
+          {onToggleFavourite && !cloudOnly && (
             <MusicMenuItem
               icon={isFavourite ? "star" : "star-outline"}
               iconColor={
@@ -395,6 +403,7 @@ const MusicItemCard: React.FC<Props> = ({
             />
           )}
 
+          {!cloudOnly&&<>
           <MusicMenuItem
             icon="create-outline"
             label="Edit Details"
@@ -430,6 +439,7 @@ const MusicItemCard: React.FC<Props> = ({
               }
             }}
           />
+          </>}
         </MenuOptions>
       </Menu>
   );
@@ -479,6 +489,7 @@ const MusicItemCard: React.FC<Props> = ({
             accessibilityLabel={[
               resolvedTitle,
               resolvedSubtitle,
+              cloudStatus?.label,
               ...detailParts,
               item.metadata?.genre,
               ...(item.metadata?.labels?.slice(0, 3) ?? []),

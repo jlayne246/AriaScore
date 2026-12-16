@@ -25,7 +25,7 @@ const DEVICE = "ariascore.cloud.device.v1";
 export interface CloudBinding { accountId: string; account: string; rootId: string; enabled: boolean }
 export interface LocalCloudScore { id: number; cloudId: string; title: string }
 export interface ExtraStatus { kind: ExtraKind; status: "available" | "conflict" | "unavailable"; revisionId: string }
-export interface CloudCatalogueItem { id: string; title: string; revisionId: string; status: "cloud-only" | "on-device" | "update-available" | "conflict" | "unavailable"; versions?: string[]; choices?: {revisionId:string;label:string}[]; headIds?:string[]; extras?: ExtraStatus[] }
+export interface CloudCatalogueItem { id: string; title: string; revisionId: string; status: "cloud-only" | "on-device" | "update-available" | "conflict" | "unavailable"; versions?: string[]; choices?: {revisionId:string;label:string}[]; headIds?:string[]; extras?: ExtraStatus[]; payload?:ScorePayload; labels?:string[]; setlists?:string[] }
 export interface CloudSetlist {id:string;name:string;revisionId:string;status:"cloud-only"|"on-device"|"update-available"|"conflict";entryCount:number}
 export interface CloudView { binding: CloudBinding; quota: CloudQuota; local: LocalCloudScore[]; remote: CloudCatalogueItem[]; localSetlists:LocalSetlist[]; remoteSetlists:CloudSetlist[] }
 type Row = LocalCloudScore & { uri: string; originalFilename: string; favourite: number; metadataId: number | null } & ScoreMetadata;
@@ -116,7 +116,7 @@ async function rowPayload(row: Row, blob: ScorePayload["blob"]): Promise<ScorePa
       publisher: row.publisher, genre: row.genre, keySignature: row.keySignature, timeSignature: row.timeSignature, pageCount: row.pageCount,
     } });
 }
-async function view(s: Session): Promise<CloudView> {
+async function view(s: Pick<Session,"binding"|"scope"|"db"> & {provider?:Session["provider"]}): Promise<CloudView> {
   const local = await s.db.getAllAsync<LocalCloudScore>(`SELECT m.id,m.cloud_id AS cloudId,${CLOUD_SCORE_TITLE_SQL} AS title FROM music m LEFT JOIN music_metadata mm ON m.id=mm.id ORDER BY title COLLATE NOCASE`);
   const localIds = new Set(local.map(row => row.cloudId));
   const ids = await s.db.getAllAsync<{ entity_id: string }>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score'", scopeKey(s.scope));
@@ -135,17 +135,19 @@ async function view(s: Session): Promise<CloudView> {
         const base = await baseline(s.db, s.scope, id);
         const status = !localIds.has(id) ? "cloud-only" : base?.revision_id === resolved.head.revisionId ? "on-device" : "update-available";
         const extras: ExtraStatus[] = [];
+        let labels:string[]=[];
         for (const kind of ["annotation-document","score-bookmarks","score-labels"] as const) {
           try {
             const extra = await store.resolve({ kind, id });
             if (extra.status === "conflict") extras.push({kind,status:"conflict",revisionId:""});
             else if (extra.status === "current" && extra.head.operation === "put") {
-              decodeExtra(kind,extra.head.value);
+              const decoded=decodeExtra(kind,extra.head.value);
+              if(decoded.kind==="score-labels"&&decoded.pdfHash===payload.blob.sha256)labels=decoded.labels.map(l=>l.name);
               extras.push({kind,status:"available",revisionId:extra.head.revisionId});
             }
           } catch { extras.push({kind,status:"unavailable",revisionId:""}); }
         }
-        remote.push({ id, title: payload.title, revisionId: resolved.head.revisionId, status, extras });
+        remote.push({ id, title: payload.title, revisionId: resolved.head.revisionId, status, extras, payload, labels });
       }
     } catch { remote.push({ id, title: "Unresolved cloud score", revisionId: "", status: "unavailable" }); }
   }
@@ -159,12 +161,22 @@ async function view(s: Session): Promise<CloudView> {
       if(h.status==="conflict"){remoteSetlists.push({id,name:"Competing setlist versions",revisionId:"",status:"conflict",entryCount:0});continue;}
       if(h.status!=="current"||h.head.operation!=="put")continue;
       const payload=decodeSetlist(h.head.value);
+      for(const score of remote)if(payload.entries.some(e=>e.scoreId===score.id))score.setlists=[...(score.setlists??[]),payload.name];
       const base=await extraBaseline(s.db,s.scope,"setlist",id);
       remoteSetlists.push({id,name:payload.name,revisionId:h.head.revisionId,entryCount:payload.entries.length,
         status:!localSetlistIds.has(id)?"cloud-only":base?.revision_id===h.head.revisionId?"on-device":"update-available"});
     }catch{remoteSetlists.push({id,name:"Unresolved setlist",revisionId:"",status:"conflict",entryCount:0});}
   }
-  return { binding: s.binding, quota: await s.provider.getQuota(), local, remote: remote.sort((a,b) => a.title.localeCompare(b.title)),localSetlists,remoteSetlists:remoteSetlists.sort((a,b)=>a.name.localeCompare(b.name)) };
+  return { binding: s.binding, quota: s.provider?await s.provider.getQuota():{}, local, remote: remote.sort((a,b) => a.title.localeCompare(b.title)),localSetlists,remoteSetlists:remoteSetlists.sort((a,b)=>a.name.localeCompare(b.name)) };
+}
+/** Read the durable scoped journal without contacting Google or mutating rows.
+ * Library navigation must remain usable offline and never prompt for consent. */
+export async function readCachedCloudView():Promise<CloudView|null>{
+  const binding=await getCloudBinding();
+  if(!binding?.enabled)return null;
+  await initDB();
+  const db=await getDatabase();
+  return view({binding,db,scope:{provider:"google-drive",accountId:binding.accountId,libraryId:binding.rootId}});
 }
 export async function refreshCloud(connect = false): Promise<CloudView> {
   return exclusive(async () => { const s = await openSession(connect); await drain(s); return view(s); });

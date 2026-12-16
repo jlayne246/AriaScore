@@ -36,7 +36,7 @@ export function buildLibraryLayout(
     }
 
     data.forEach((score, index) => {
-      const key = score.id == null
+      const key = score.cloud ? `score:cloud:${score.cloud.cloudId}` : score.id == null
         ? `score:uri:${JSON.stringify([title, score.uri, index])}`
         : `score:id:${score.id}`;
       append(

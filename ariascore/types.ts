@@ -85,6 +85,7 @@ export interface MusicMetadataWithLabels extends MusicMetadata {
 }
 
 export type MusicItemWithAllData = MusicItem & {
+  cloud?: import("./utils/library/cloudCatalogue").LibraryCloudInfo;
   setlists: string[];
   metadata?: MusicMetadataWithLabels | null;
 };
