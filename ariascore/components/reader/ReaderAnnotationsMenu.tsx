@@ -1089,7 +1089,7 @@ export default function ReaderAnnotationsMenu({
                 triggerLabel,
             },
 
-            triggerWrapper: editing
+            triggerWrapper: editing && !layersOnly
               ? [disabled && styles.disabledTrigger]
               : {
                   ...styles.readerTrigger,

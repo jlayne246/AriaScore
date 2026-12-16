@@ -63,7 +63,7 @@ export default function AnnotationToolTrigger({
 
           <Ionicons
             name="chevron-down"
-            size={16}
+            size={12}
             color={colors.accent}
           />
         </View>
@@ -120,7 +120,7 @@ export default function AnnotationToolTrigger({
 
         <Ionicons
           name="chevron-down"
-          size={16}
+          size={12}
           color={colors.accent}
         />
       </View>
@@ -140,7 +140,7 @@ const styles = StyleSheet.create({
   },
 
   activeTrigger: {
-    width: 58,
+    width: 44,
     height: 44,
 
     borderRadius: 8,
@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
 
-    gap: 4,
+    gap: 0,
   },
 
   toolIcon: {
