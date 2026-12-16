@@ -917,6 +917,7 @@ export default function ReaderAnnotationsMenu({
     if (!draft) {
       return (
         <AnnotationToolList
+          followedByClearActions={!layersOnly && !editingSelected && !!onClearAnnotations}
           activeTool={
             settings.tool
           }
@@ -1252,8 +1253,8 @@ export default function ReaderAnnotationsMenu({
               )}
               {renderContent()}
               {!layersOnly && !editingSelected && !draft && !!onClearAnnotations && (
-                <View style={styles.layersEntryContainer}>
-                  <View style={[styles.layersEntryDivider,{backgroundColor:colors.separator,marginBottom:6}]}/>
+                <View style={styles.clearSectionContainer}>
+                  <View style={[styles.layersEntryDivider,{backgroundColor:colors.separator,marginTop:6,marginBottom:0}]}/>
                   <Text accessibilityRole="header" style={[styles.clearSectionHeader,{color:colors.secondaryText}]}>CLEAR ANNOTATIONS</Text>
                   {([{label:"Clear page annotations",description:currentAnnotationPage===undefined?"Current page":`Page ${currentAnnotationPage} · ${clearPageCount} removable`,count:clearPageCount,pageIndex:currentAnnotationPage===undefined?undefined:currentAnnotationPage-1,available:currentAnnotationPage!==undefined},{label:"Clear score annotations",description:`Entire score · ${clearScoreCount} removable`,count:clearScoreCount,pageIndex:undefined,available:true}]).map(option=>(
                     <Pressable key={option.label} accessibilityRole="button" disabled={disabled||!option.available||!option.count}
@@ -1313,7 +1314,8 @@ export default function ReaderAnnotationsMenu({
 }
 
 const styles = StyleSheet.create({
-  clearSectionHeader: {fontSize:11,fontWeight:"600",letterSpacing:0.5,paddingHorizontal:10,paddingTop:8,paddingBottom:6},
+  clearSectionContainer: {paddingHorizontal:8,paddingBottom:16,gap:2},
+  clearSectionHeader: {fontSize:11,fontWeight:"600",letterSpacing:0.5,paddingHorizontal:10,paddingTop:8,paddingBottom:4},
   layersEntryContainer: {paddingHorizontal:8,paddingTop:8},
   layersEntry: {width:"100%",flexDirection:"row",alignItems:"center",minHeight:56,paddingHorizontal:10,paddingVertical:8,borderRadius:8,gap:10},
   layersEntryDetails: {flex:1,gap:3},

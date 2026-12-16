@@ -28,6 +28,7 @@ import {
 
 interface Props {
   activeTool: AnnotationTool;
+  followedByClearActions?: boolean;
 
   editing?: boolean;
 
@@ -120,6 +121,7 @@ function ToolRow({
 
 export default function AnnotationToolList({
   activeTool,
+  followedByClearActions = false,
 
   editing = false,
 
@@ -184,7 +186,7 @@ export default function AnnotationToolList({
   );
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, followedByClearActions && styles.continuedContainer]}>
       {section("Drawing Tools")}
 
       {renderGroup("drawing")}
@@ -196,6 +198,8 @@ export default function AnnotationToolList({
       {renderGroup("markup")}
 
       {divider}
+
+      {section("Annotation Settings")}
 
       {!!onToggleVisibility && (
         <Pressable
@@ -284,6 +288,8 @@ const styles = StyleSheet.create({
     padding: 8,
     gap: 2,
   },
+
+  continuedContainer: {paddingBottom:0},
 
   sectionLabel: {
     fontSize: 11,
