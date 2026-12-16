@@ -105,8 +105,6 @@ import MusicalGlyph
 import SymbolDragOverlay
   from "./annotations/SymbolDragOverlay";
 
-import DraggableFlatList, { type RenderItemParams } from "react-native-draggable-flatlist";
-
 import type { LayerOperation } from "../../src/services/annotations/layerOperations";
 
 const { Popover } = renderers;
@@ -827,12 +825,12 @@ export default function ReaderAnnotationsMenu({
           ]),layers.length===1||target.locked)}
         </View>;
       }
-      const renderLayer = ({item:layer,drag,isActive}:RenderItemParams<AnnotationLayer>) => {
+      const renderLayer = (layer: AnnotationLayer) => {
         const active=layer.id===activeLayerId;
         const count=layerCounts?.[layer.id]??0;
-        return <View style={[styles.layerRow,{backgroundColor:active||isActive?colors.selectedBackground:colors.elevated,borderColor:colors.separator}]}>
+        return <View key={layer.id} style={[styles.layerRow,{backgroundColor:active?colors.selectedBackground:colors.elevated,borderColor:colors.separator}]}>
           {iconButton(layer.visible?"eye-outline":"eye-off-outline",(layer.visible?"Hide ":"Show ")+layer.name,()=>update(layers.map(item=>item.id===layer.id?{...item,visible:!item.visible}:item)))}
-          <Pressable accessibilityRole="button" accessibilityState={{selected:active}} accessibilityLabel={"Select "+layer.name} disabled={disabled||isActive}
+          <Pressable accessibilityRole="button" accessibilityState={{selected:active}} accessibilityLabel={"Select "+layer.name} disabled={disabled}
             onPress={()=>update(layers,layer.id)} style={styles.layerTitle}>
             <View style={{flexDirection:"row",alignItems:"center",gap:4}}>
               <Text numberOfLines={1} style={{color:colors.text,fontWeight:active?"700":"500",flexShrink:1}}>{layer.name}</Text>
@@ -842,16 +840,13 @@ export default function ReaderAnnotationsMenu({
           </Pressable>
           {iconButton(layer.locked?"lock-closed-outline":"lock-open-outline",(layer.locked?"Unlock ":"Lock ")+layer.name,()=>update(layers.map(item=>item.id===layer.id?{...item,locked:!item.locked}:item)))}
           {iconButton("ellipsis-vertical","Actions for "+layer.name,()=>setLayerActionsId(layer.id))}
-          <Pressable accessibilityRole="button" accessibilityLabel={"Reorder "+layer.name} disabled={disabled||layers.length<2}
-            onLongPress={drag} delayLongPress={180} onPress={()=>setLayerActionsId(layer.id)} style={styles.layerIcon}>
-            <Ionicons name="reorder-two-outline" size={21} color={colors.secondaryText}/>
-          </Pressable>
+          {iconButton("swap-vertical-outline","Reorder "+layer.name,()=>setLayerActionsId(layer.id),layers.length<2)}
         </View>;
       };
       return <View style={styles.layerPanel}>
-        <DraggableFlatList data={layers} keyExtractor={item=>item.id} renderItem={renderLayer}
-          onDragEnd={({data})=>update(data)} activationDistance={8} nestedScrollEnabled
-          style={{maxHeight:Math.max(90,menuMaxHeight-125)}}/>
+        <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{maxHeight:Math.max(90,menuMaxHeight-125)}}>
+          {layers.map(renderLayer)}
+        </ScrollView>
         {actionRow("add-circle-outline","Add layer",()=>beginName())}
       </View>;
     }
