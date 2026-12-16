@@ -782,26 +782,63 @@ export default function ReaderAnnotationsMenu({
         }
         setEditingLayerName(false); setRenamingId(undefined); setLayerName(""); Keyboard.dismiss();
       };
+      const cancelName = () => {setEditingLayerName(false);setRenamingId(undefined);Keyboard.dismiss();};
+      const footerButton = (label: string, onPress: () => void, primary = false, unavailable = false) => (
+        <Pressable accessibilityRole="button" accessibilityState={{disabled:disabled||unavailable}}
+          disabled={disabled||unavailable} onPress={onPress}
+          style={[styles.layerFooterButton,{backgroundColor:primary?colors.accent:colors.surfaceSecondary},(disabled||unavailable)&&styles.disabledTrigger]}>
+          <Text style={{color:primary?colors.onAccent:colors.text,fontSize:14,fontWeight:"600"}}>{label}</Text>
+        </Pressable>
+      );
       if (editingLayerName) return (
-        <View style={styles.layerPanel}>
-          <Text style={{color:colors.secondaryText}}>{renamingId ? "Rename layer" : "New layer"}</Text>
-          <TextInput autoFocus accessibilityLabel="Layer name" placeholder="Layer name" placeholderTextColor={colors.secondaryText}
+        <View style={styles.layerFormPanel}>
+          <Text style={[styles.layerFieldLabel,{color:colors.text}]}>Layer name</Text>
+          <TextInput autoFocus selectTextOnFocus={!!renamingId} accessibilityLabel="Layer name" placeholder="Enter a layer name" placeholderTextColor={colors.secondaryText}
             value={layerName} onChangeText={setLayerName} maxLength={80} returnKeyType="done" onSubmitEditing={saveName}
             style={[styles.layerInput,{color:colors.text,borderColor:colors.separator,backgroundColor:colors.surfaceSecondary}]}/>
-          <View style={styles.layerEditorActions}>
-            {actionRow("close-outline","Cancel",()=>{setEditingLayerName(false);setRenamingId(undefined);Keyboard.dismiss();})}
-            {actionRow("checkmark-outline","Save",saveName,!layerName.trim())}
+          <View style={[styles.layerEditorActions,{borderTopColor:colors.separator}]}>
+            {footerButton("Cancel",cancelName)}
+            {footerButton(renamingId?"Save":"Create",saveName,true,!layerName.trim())}
           </View>
         </View>
       );
-      if (movingId) return (
-        <View style={styles.layerPanel}>
-          <Text style={{color:colors.secondaryText}}>{transferMode === "copy" ? "Copy all markings to:" : "Move all markings to:"}</Text>
-          {layers.filter(item=>item.id!==movingId && item.visible && !item.locked).map(item=>
-            <View key={item.id}>{actionRow("layers-outline",item.name,()=>{update(layers,item.id,{type:transferMode,sourceId:movingId,destinationId:item.id});setMovingId(undefined);})}</View>)}
-          {actionRow("close-outline","Cancel",()=>setMovingId(undefined))}
-        </View>
-      );
+      if (movingId) {
+        const source=layers.find(item=>item.id===movingId);
+        const copying=transferMode==="copy";
+        const count=layerCounts?.[movingId]??0;
+        return (
+          <View style={styles.layerFormPanel}>
+            <Text style={[styles.layerHelper,{color:colors.secondaryText}]}>
+              {copying?"Choose a destination for copies. The original markings will remain.":"Choose a destination. All markings will be removed from the source layer."}
+            </Text>
+            <View style={[styles.layerSourceSummary,{backgroundColor:colors.surfaceSecondary}]}>
+              <Ionicons name="layers-outline" size={22} color={colors.accent}/>
+              <View style={styles.layerActionDetails}>
+                <Text style={{color:colors.secondaryText,fontSize:11}}>SOURCE LAYER</Text>
+                <Text numberOfLines={1} style={[styles.layerActionTitle,{color:colors.text}]}>{source?.name??"Layer"}</Text>
+                <Text style={[styles.layersEntryDescription,{color:colors.secondaryText}]}>{count} {count===1?"annotation":"annotations"}</Text>
+              </View>
+            </View>
+            <Text style={[styles.layerFieldLabel,{color:colors.text}]}>Destination layer</Text>
+            {layers.filter(item=>item.id!==movingId&&item.visible&&!item.locked).map(item=>{
+              const destinationCount=layerCounts?.[item.id]??0;
+              return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={(copying?"Copy to ":"Move to ")+item.name} disabled={disabled}
+                onPress={()=>{update(layers,item.id,{type:transferMode,sourceId:movingId,destinationId:item.id});setMovingId(undefined);}}
+                style={[styles.layerDestination,{borderColor:colors.separator},disabled&&styles.disabledTrigger]}>
+                <Ionicons name="layers-outline" size={22} color={colors.accent}/>
+                <View style={styles.layerActionDetails}>
+                  <Text numberOfLines={1} style={[styles.layerActionTitle,{color:colors.text}]}>{item.name}</Text>
+                  <Text style={[styles.layersEntryDescription,{color:colors.secondaryText}]}>{destinationCount} existing {destinationCount===1?"annotation":"annotations"}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.secondaryText}/>
+              </Pressable>;
+            })}
+            <View style={[styles.layerEditorActions,{borderTopColor:colors.separator}]}>
+              {footerButton("Cancel",()=>setMovingId(undefined))}
+            </View>
+          </View>
+        );
+      }
       const reorder = (index: number, delta: number) => {
         const next = [...layers];
         const destination = index + delta;
@@ -1143,7 +1180,7 @@ export default function ReaderAnnotationsMenu({
           >
             <AnnotationMenuHeader
               title={panelTitle}
-              subtitle={actionLayer ? "Layer actions" : undefined}
+              subtitle={editingLayerName && renamingId ? layers?.find(layer=>layer.id===renamingId)?.name : actionLayer ? "Layer actions" : undefined}
 
               icon={
                 managingLayers ? "layers-outline" : configuredTool?.icon ??
@@ -1253,7 +1290,13 @@ const styles = StyleSheet.create({
   layerActionTitle: {fontSize:14,fontWeight:"600"},
   layerAction: {flexDirection:"row",alignItems:"center",gap:10,minHeight:44,paddingHorizontal:10,paddingVertical:8,borderRadius:8},
   layerInput: {borderWidth:1,borderRadius:8,padding:12,fontSize:15},
-  layerEditorActions: {flexDirection:"row",justifyContent:"flex-end",gap:6},
+  layerFormPanel: {paddingHorizontal:16,paddingTop:16,paddingBottom:16,gap:12},
+  layerFieldLabel: {fontSize:13,fontWeight:"600"},
+  layerHelper: {fontSize:13,lineHeight:19},
+  layerSourceSummary: {flexDirection:"row",alignItems:"center",gap:12,borderRadius:9,padding:12},
+  layerDestination: {flexDirection:"row",alignItems:"center",gap:12,minHeight:58,paddingHorizontal:12,paddingVertical:10,borderRadius:9,borderWidth:StyleSheet.hairlineWidth},
+  layerEditorActions: {flexDirection:"row",justifyContent:"flex-end",gap:10,borderTopWidth:StyleSheet.hairlineWidth,paddingTop:14,marginTop:4},
+  layerFooterButton: {minWidth:88,minHeight:44,paddingHorizontal:16,paddingVertical:10,borderRadius:8,alignItems:"center",justifyContent:"center"},
   panel: {
     flexShrink: 1,
     maxHeight: "100%",
