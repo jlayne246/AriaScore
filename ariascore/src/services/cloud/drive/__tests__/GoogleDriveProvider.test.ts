@@ -77,3 +77,27 @@ describe("Google Drive REST transport", () => {
     expect(f.media.put).not.toHaveBeenCalled();
   });
 });
+
+ describe("External PDF discovery",()=>{
+  const pdf={id:"external",name:"Score.pdf",size:"3",parents:["root"],sha256Checksum:hash,mimeType:"application/pdf"};
+  it("lists only unmanaged direct PDF children across pages",async()=>{
+    const f=fixture();
+    f.request.mockResolvedValueOnce(response({files:[pdf,{...pdf,id:"wrong",parents:["other"]},{...pdf,id:"managed",appProperties:{ariascoreObject:"1"}},{...pdf,id:"trashed",trashed:true}],nextPageToken:"next"})).mockResolvedValueOnce(response({files:[]}));
+    expect(await f.client.listImportPdfs("root")).toEqual([{id:"external",name:"Score.pdf",sha256:hash,bytes:3}]);
+    expect(f.request).toHaveBeenCalledTimes(2);
+  });
+  it("rejects a moved PDF before downloading",async()=>{
+    const f=fixture();f.request.mockResolvedValueOnce(response({...pdf,parents:["other"]}));
+    await expect(f.client.downloadImportPdf("root",{id:"external",sha256:hash,bytes:3},"temp",f.media)).rejects.toThrow("changed");
+    expect(f.media.download).not.toHaveBeenCalled();
+  });
+  it("verifies external PDF bytes",async()=>{
+    const f=fixture();f.request.mockResolvedValueOnce(response(pdf));
+    await f.client.downloadImportPdf("root",{id:"external",sha256:hash,bytes:3},"temp",f.media);
+    expect(f.media.download).toHaveBeenCalledWith("https://www.googleapis.com/drive/v3/files/external?alt=media","test-token","temp");
+  });
+  it("rejects modified bytes",async()=>{
+    const f=fixture();f.request.mockResolvedValueOnce(response(pdf));(f.media.fingerprint as jest.Mock).mockResolvedValueOnce({sha256:"b".repeat(64),bytes:3});
+    await expect(f.client.downloadImportPdf("root",{id:"external",sha256:hash,bytes:3},"temp",f.media)).rejects.toThrow("integrity");
+  });
+});

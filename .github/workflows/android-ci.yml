@@ -134,7 +134,7 @@ jobs:
   eas-preview:
     name: EAS Android preview deployment
     needs: validate
-    if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/feature/cloud-sync') && contains(github.event.head_commit.message, '[preview-ota]')) || (github.event_name == 'workflow_dispatch' && inputs.eas_action != 'none' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/feature/ota-updates' || github.ref == 'refs/heads/feature/cloud-sync' || github.ref == 'refs/heads/main')) }}
+    if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/feature/cloud-sync') && (contains(github.event.head_commit.message, '[preview-ota]') || contains(github.event.head_commit.message, '[preview-build]'))) || (github.event_name == 'workflow_dispatch' && inputs.eas_action != 'none' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/feature/ota-updates' || github.ref == 'refs/heads/feature/cloud-sync' || github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment: eas-preview
@@ -167,7 +167,7 @@ jobs:
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Verify OTA native compatibility against completed preview build
-        if: ${{ github.event_name == 'push' || inputs.eas_action == 'preview-update' }}
+        if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[preview-ota]') && !contains(github.event.head_commit.message, '[preview-build]')) || inputs.eas_action == 'preview-update' }}
         env:
           NATIVE_BUILD_SHA: ${{ inputs.native_build_sha }}
         run: |
@@ -192,9 +192,9 @@ jobs:
 
 
       - name: Build signed Android preview APK
-        if: ${{ inputs.eas_action == 'preview-build' }}
+        if: ${{ inputs.eas_action == 'preview-build' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[preview-build]')) }}
         run: eas build --platform android --profile preview --non-interactive --wait
 
       - name: Publish Android preview OTA
-        if: ${{ github.event_name == 'push' || inputs.eas_action == 'preview-update' }}
+        if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[preview-ota]') && !contains(github.event.head_commit.message, '[preview-build]')) || inputs.eas_action == 'preview-update' }}
         run: eas update --channel preview --environment preview --platform android --non-interactive --message "CI preview ${GITHUB_SHA}"

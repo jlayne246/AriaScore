@@ -36,7 +36,7 @@ class AriaScoreCloudAuthModule : Module() {
     promise?.resolve(token)
   }
 
-  private fun authorize(scope: String, promise: Promise) {
+  private fun authorize(scope: String, promise: Promise, interactive: Boolean = true) {
       val activity = appContext.currentActivity
       if (activity == null) {
         promise.reject("ERR_NO_ACTIVITY", "Open AriaScore before connecting Google Drive.", null)
@@ -53,6 +53,10 @@ class AriaScoreCloudAuthModule : Module() {
             .addOnSuccessListener { result ->
               if (pending !== promise) return@addOnSuccessListener
               if (result.hasResolution()) {
+                if (!interactive) {
+                  reject("ERR_AUTH_INTERACTION_REQUIRED", "Google Drive discovery needs authorization.")
+                  return@addOnSuccessListener
+                }
                 val intent = result.pendingIntent
                 if (intent == null) {
                   reject("ERR_AUTH_RESOLUTION", "Google authorization could not open.")
@@ -83,6 +87,7 @@ class AriaScoreCloudAuthModule : Module() {
     Name("AriaScoreCloudAuth")
     AsyncFunction("authorize") { promise: Promise -> authorize(driveScope, promise) }.runOnQueue(Queues.MAIN)
     AsyncFunction("authorizeDiscovery") { promise: Promise -> authorize(readScope, promise) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("refreshDiscovery") { promise: Promise -> authorize(readScope, promise, false) }.runOnQueue(Queues.MAIN)
 
     OnActivityResult { activity, result ->
       if (result.requestCode == requestCode && pending != null) {

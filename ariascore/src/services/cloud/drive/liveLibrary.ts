@@ -271,8 +271,7 @@ let discoveryAuthorization:{token:string;accountId:string;expires:number}|undefi
 async function discoveryClient(binding:CloudBinding,interactive:boolean){
   let cached=discoveryAuthorization;
   if(!cached||cached.accountId!==binding.accountId||cached.expires<=Date.now()){
-    if(!interactive)return null;
-    const token=await authorizeDriveDiscovery();
+    const token=await authorizeDriveDiscovery(interactive);
     const client=new GoogleDriveClient({accessToken:async()=>token});
     const about=await client.json<{user?:{permissionId?:string}}>("/about",{fields:"user(permissionId)"});
     if(about.user?.permissionId!==binding.accountId)throw Error("Select the connected Google account for PDF discovery.");
@@ -293,10 +292,9 @@ export async function configurePdfDiscovery(enabled:boolean):Promise<CloudView>{
     return view(s);
   });
 }
-async function discoverPdfs(s:Session,interactive:boolean):Promise<number>{
+async function discoverPdfs(s:Session,interactive:boolean,canContinue=()=>true):Promise<number>{
   if(!await discoveryEnabled(s.binding))return 0;
   const client=await discoveryClient(s.binding,interactive);
-  if(!client)return 0;
   const store=new RevisionStore(s.db,s.scope);
   const known=await s.db.getAllAsync<{entity_id:string}>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score'",scopeKey(s.scope));
   const hashes=new Set<string>();
@@ -304,16 +302,19 @@ async function discoverPdfs(s:Session,interactive:boolean):Promise<number>{
     const revisions=await store.revisions({kind:"score",id});
     for(const r of revisions)if(r.operation==="put")hashes.add(decodeScorePayload(r.value).blob.sha256);
   }
-  let imported=0;
+  let imported=0,attempted=0,failed=0;
   for(const file of await client.listImportPdfs(s.binding.rootId)){
+    if(!canContinue()||!await discoveryEnabled(s.binding))break;
     if(hashes.has(file.sha256))continue;
     const entity={kind:"score" as const,id:"import-"+file.sha256};
     if((await store.resolve(entity)).status!=="empty")continue;
+    if(!interactive&&attempted>=12)break;
+    attempted++;
     const temp=await expoRevisionFiles.allocate();
     try{
       await client.downloadImportPdf(s.binding.rootId,file,temp,expoDriveMedia);
       const blob=await s.blobs.publish(temp);
-      const payload=decodeScorePayload({title:file.name.replace(/\\.pdf$/i,"").trim()||"Untitled score",originalFilename:file.name,favourite:false,metadata:null,blob});
+      const payload=decodeScorePayload({title:file.name.replace(/\.pdf$/i,"").trim()||"Untitled score",originalFilename:file.name,favourite:false,metadata:null,blob});
       await drain(s);
       if((await store.resolve(entity)).status!=="empty")continue;
       const revision:CloudRevision={schemaVersion:1,entity,revisionId:randomUUID(),deviceId:s.device,parentRevisionIds:[],operation:"put",value:scoreWireValue(payload)};
@@ -322,9 +323,10 @@ async function discoverPdfs(s:Session,interactive:boolean):Promise<number>{
       });
       hashes.add(file.sha256);imported++;
       await drain(s);
-    }finally{await expoRevisionFiles.remove(temp);}
+    }catch{failed++;}finally{await expoRevisionFiles.remove(temp);}
   }
   if(imported){clearCachedCatalogue();notifyCloudChanges();}
+  if(failed)throw Error(`${failed} PDF import(s) need review; successfully registered PDFs were preserved.`);
   return imported;
 }
 export async function refreshCloud(connect = false): Promise<CloudView> {
@@ -709,7 +711,7 @@ export async function runAutomaticSync(canContinue:()=>boolean):Promise<void>{
     if(!canContinue())return;
     const s=await openSession(false,true);
     await drain(s);
-    status.changed+=await discoverPdfs(s,false);
+    try{status.changed+=await discoverPdfs(s,false,canContinue);}catch{discoveryAuthorization=undefined;status.needsReview++;}
     status.changed+=await reconcileExistingScores(s.db,s.scope);
     const rows=await s.db.getAllAsync<LocalCloudScore>("SELECT id,cloud_id AS cloudId,title FROM music ORDER BY id");
     const key=scopeKey(s.scope),offset=(autoOffsets.get(key)??0)%Math.max(1,rows.length);
