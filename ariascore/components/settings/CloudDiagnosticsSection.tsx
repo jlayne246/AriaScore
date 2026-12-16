@@ -43,6 +43,7 @@ export default function CloudDiagnosticsSection() {
           <Text style={{ color: colors.secondaryText }}>Revisions sent: {result.published} · received: {result.received}</Text>
           <Text style={{ color: colors.secondaryText }}>Known synthetic scores: {result.verified}</Text>
           <Text style={{ color: colors.secondaryText }}>PDF upload/download checksum verified.</Text>
+          <Text style={{ color: colors.secondaryText }}>Previous synthetic PDF: {result.previousPdfVerified ? "Download verified" : "None verified yet"}</Text>
         </View>}
       </View>
     </SettingsSection>

@@ -6,7 +6,8 @@ import { GoogleDriveClient, GoogleDriveProvider, DriveHttpError } from "./Google
 import { createDriveLedger, SQLiteDriveLedger } from "./driveLedger";
 import { expoDriveMedia, expoRevisionFiles, fingerprintFile } from "./expoMedia";
 import { authorizeGoogleDrive } from "./nativeAuth";
-import { ScoreBlobService } from "../scoreBlob";
+import { ScoreBlobService, validateScoreBlob } from "../scoreBlob";
+import { decodeRevision } from "../revisionCodec";
 import { createRevisionStore, RevisionStore } from "../revisionStore";
 import { SyncEngine } from "../syncEngine";
 import type { CloudScope } from "../outbox";
@@ -19,6 +20,7 @@ export interface DiagnosticsResult {
   published: number;
   received: number;
   verified: number;
+  previousPdfVerified: boolean;
 }
 
 const marker = "ariascoreDiagnostics";
@@ -102,7 +104,23 @@ export async function runCloudDiagnostics(): Promise<DiagnosticsResult> {
       "SELECT payload FROM cloud_revisions WHERE scope=? AND entity_kind='score'",
       JSON.stringify([scope.provider, scope.accountId, scope.libraryId]),
     );
+    // Verify a previously published PDF reference, not just its revision.
+    // Limit the diagnostic to one additional small synthetic download.
+    let previousPdfVerified = false;
+    for (const row of rows) {
+      const peer = decodeRevision(row.payload);
+      if (peer.revisionId === id || peer.operation !== "put") continue;
+      const value = peer.value;
+      if (!value || typeof value !== "object" || Array.isArray(value) || !("blob" in value)) continue;
+      const peerBlob = validateScoreBlob(value.blob);
+      if (peerBlob.bytes > 1024 * 1024) continue;
+      const peerFile = await blobs.download(peerBlob);
+      await files.remove(peerFile);
+      previousPdfVerified = true;
+      break;
+    }
     return {
+      previousPdfVerified,
       account: about.user?.emailAddress ?? "Authorized Google account",
       folderId: root.id,
       quota: quota.limitBytes === undefined ? "Unavailable" : `${((quota.usedBytes ?? 0) / 1e9).toFixed(2)} / ${(quota.limitBytes / 1e9).toFixed(2)} GB`,
