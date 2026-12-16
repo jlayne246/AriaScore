@@ -43,6 +43,7 @@ import { initDB } from './utils/database';
 import { importPdfFromUri } from './utils/fileUtils';
 import { importPdfNative } from "./native/AriaScorePdfImport";
 
+import AppAlertHost from "./components/AppAlertHost";
 import ThemeProvider from "./utils/theme/ThemeProvider";
 import { useAppTheme } from "./utils/theme/useAppTheme";
 import * as SystemUI from "expo-system-ui";
@@ -362,6 +363,7 @@ function AppContent(){
             
 
             {showDevTools && <DevToolsButton />}
+            <AppAlertHost />
           </View>
         </SafeAreaProvider>
       </GestureHandlerRootView>

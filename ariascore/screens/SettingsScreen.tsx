@@ -1,3 +1,4 @@
+import { AppAlert } from "../utils/appAlert";
 import React, { useEffect, useLayoutEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, TouchableOpacity, View, Text } from "react-native";
 
@@ -147,7 +148,7 @@ const SettingsScreen = () => {
           ]}
           onValueChange={value => {
             void setPreference(value).catch(() => {
-              Alert.alert(
+              AppAlert.alert(
                 "Appearance",
                 "The theme changed, but the preference could not be saved."
               );

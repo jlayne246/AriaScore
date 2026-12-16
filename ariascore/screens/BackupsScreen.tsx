@@ -1,3 +1,4 @@
+import { AppAlert } from "../utils/appAlert";
 // screens/BackupsScreen.tsx
 
 import React, {
@@ -8,7 +9,6 @@ import React, {
 } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   Text,
@@ -78,7 +78,7 @@ const confirmLegacyRestore: NonNullable<RestoreBackupOptions["confirmLegacyResto
     ? " This backup also predates annotations and favourites. Your current annotations and favourites will be cleared."
     : "";
   return new Promise((resolve) => {
-    Alert.alert(
+    AppAlert.alert(
       `Restore a version ${version} backup?`,
       `Restoring this backup will clear your current setlist folders, folder memberships, and performance notes.${annotationWarning} Save a new backup first to keep this data.`,
       [
@@ -217,7 +217,7 @@ export default function BackupsScreen() {
             await saveLastBackupSummary(summary);
             setLastBackup(summary);
           }
-          Alert.alert(
+          AppAlert.alert(
             archive.manifest.complete ? "Backup saved" : "Incomplete backup saved",
             describeBackup(archive)
           );
@@ -240,7 +240,7 @@ export default function BackupsScreen() {
     } catch (error) {
       console.error("[Backup] Export failed:", error);
 
-      Alert.alert(
+      AppAlert.alert(
         "Backup failed",
         error instanceof Error
           ? error.message
@@ -260,11 +260,11 @@ export default function BackupsScreen() {
       const archive = await backupService.createBackup();
 
       await shareBackupFile(archive.uri);
-      Alert.alert("Backup details", describeBackup(archive));
+      AppAlert.alert("Backup details", describeBackup(archive));
     } catch (error) {
       console.error("[Backup] Share failed:", error);
 
-      Alert.alert(
+      AppAlert.alert(
         "Unable to share backup",
         error instanceof Error
           ? error.message
@@ -280,7 +280,7 @@ export default function BackupsScreen() {
       return;
     }
 
-    Alert.alert(
+    AppAlert.alert(
       "Restore backup?",
       [
         "Restoring a backup will replace the current AriaScore library.",
@@ -361,7 +361,7 @@ export default function BackupsScreen() {
         console.warn("[Backup] Restore warnings:", result.warnings);
       }
 
-      Alert.alert(
+      AppAlert.alert(
         result.warnings.length > 0 || result.omittedScoreCount > 0
           ? "Backup restored with warnings"
           : "Backup restored",
@@ -397,7 +397,7 @@ export default function BackupsScreen() {
             ? error.message
             : "The backup could not be restored.";
 
-      Alert.alert(
+      AppAlert.alert(
         "Restore failed",
         message
       );

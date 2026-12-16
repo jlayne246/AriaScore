@@ -1,3 +1,4 @@
+import { AppAlert } from "../utils/appAlert";
 
 import React, {
   useCallback,
@@ -8,7 +9,6 @@ import React, {
 } from "react";
 
 import {
-  Alert,
   ActivityIndicator,
   Keyboard,
   RefreshControl,
@@ -266,7 +266,7 @@ const LibraryScreen = () => {
           error
         );
 
-        Alert.alert(
+        AppAlert.alert(
           "Library",
           "Unable to load your music library."
         );
@@ -292,7 +292,7 @@ const LibraryScreen = () => {
       setCloudView(result);
       const local=await getMusicWithAllData();setMusicList(local);
       if(openId){const id=result.local.find(x=>x.cloudId===openId)?.id;const item=local.find(x=>x.id===id);if(item?.uri&&item.id!=null){Keyboard.dismiss();navigation.navigate("Reader",{uri:item.uri,musicId:item.id,origin:"library"});}}
-    }catch(e){const message=e instanceof Error?e.message:"Cloud operation failed";Alert.alert("Cloud & Sync",/https?:|Bearer |access_token|upload_id/i.test(message)?"Cloud operation failed. Check connectivity and authorization.":message);}
+    }catch(e){const message=e instanceof Error?e.message:"Cloud operation failed";AppAlert.alert("Cloud & Sync",/https?:|Bearer |access_token|upload_id/i.test(message)?"Cloud operation failed. Check connectivity and authorization.":message);}
     finally{cloudLock.current=false;setCloudBusy(false);}
   };
 
@@ -587,7 +587,7 @@ const LibraryScreen = () => {
         error
       );
 
-      Alert.alert(
+      AppAlert.alert(
         "Import Score",
         "Unable to import the selected PDF."
       );
@@ -603,7 +603,7 @@ const LibraryScreen = () => {
   ) => {
     if(item.id==null&&item.cloud?.remote){
       const r=item.cloud.remote;
-      if(r.status!=="cloud-only"||!r.revisionId){Alert.alert("Cloud score","Resolve the cloud version before downloading.");return;}
+      if(r.status!=="cloud-only"||!r.revisionId){AppAlert.alert("Cloud score","Resolve the cloud version before downloading.");return;}
       void runCloud(()=>downloadCloudScore(r.id,r.revisionId),r.id);return;
     }
     if (!item.uri || item.id == null) {
@@ -633,7 +633,7 @@ const LibraryScreen = () => {
         error
       );
 
-      Alert.alert(
+      AppAlert.alert(
         "Delete Score",
         "Unable to delete the selected score."
       );
@@ -661,7 +661,7 @@ const LibraryScreen = () => {
           error
         );
 
-        Alert.alert(
+        AppAlert.alert(
           "Delete Score",
           "Unable to delete the selected score."
         );
@@ -720,7 +720,7 @@ const LibraryScreen = () => {
           error
         );
 
-        Alert.alert(
+        AppAlert.alert(
           "Favourites",
           "Unable to update favourite status."
         );
@@ -773,7 +773,7 @@ const LibraryScreen = () => {
     type Action={label:string;icon:keyof typeof Ionicons.glyphMap;onPress:()=>void;disabled?:boolean};
     const actions:Action[]=[];
     const add=(label:string,icon:Action["icon"],action:()=>Promise<CloudView>,confirm?:string)=>{
-      actions.push({label,icon,disabled:cloudBusy,onPress:()=>confirm?Alert.alert(label,confirm,[{text:"Cancel",style:"cancel"},{text:"Continue",onPress:()=>{void runCloud(action);}}]):void runCloud(action)});
+      actions.push({label,icon,disabled:cloudBusy,onPress:()=>confirm?AppAlert.alert(label,confirm,[{text:"Cancel",style:"cancel"},{text:"Continue",onPress:()=>{void runCloud(action);}}]):void runCloud(action)});
     };
     if(cloud&&item.id!=null&&(!r||r.status==="on-device")){
       const id=item.id;

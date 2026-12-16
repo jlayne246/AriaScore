@@ -1,3 +1,4 @@
+import { AppAlert } from "../utils/appAlert";
 
 import React, {
   useState,
@@ -11,7 +12,6 @@ import {
   View,
   Text,
   TouchableOpacity,
-  Alert,
   ActivityIndicator,
   StyleSheet,
 } from "react-native";
@@ -329,7 +329,7 @@ export default function SetlistDetailScreen({
       const entry = currentEntries[index];
 
       if (!entry.music.uri) {
-        Alert.alert(
+        AppAlert.alert(
           "Score unavailable",
           "The selected score could not be opened."
         );
@@ -420,7 +420,7 @@ export default function SetlistDetailScreen({
 
       await loadScreen(false);
 
-      Alert.alert(
+      AppAlert.alert(
         "Could not add all scores",
         "Check the setlist before trying again."
       );
@@ -483,7 +483,7 @@ export default function SetlistDetailScreen({
 
       await loadScreen(false);
 
-      Alert.alert(
+      AppAlert.alert(
         "Could not reorder scores",
         "Please try again."
       );
@@ -523,7 +523,7 @@ export default function SetlistDetailScreen({
 
       await loadScreen(false);
 
-      Alert.alert(
+      AppAlert.alert(
         "Could not remove entry",
         "Please check the setlist and try again."
       );
@@ -665,7 +665,7 @@ export default function SetlistDetailScreen({
         error
       );
 
-      Alert.alert(
+      AppAlert.alert(
         "Could not delete setlist",
         "Please try again."
       );

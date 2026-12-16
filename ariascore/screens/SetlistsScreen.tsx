@@ -1,3 +1,4 @@
+import { AppAlert } from "../utils/appAlert";
 
 import React, {
   useCallback,
@@ -11,7 +12,6 @@ import {
   View,
   Text,
   FlatList,
-  Alert,
   BackHandler,
   Keyboard,
   ActivityIndicator,
@@ -867,7 +867,7 @@ export default function SetlistsScreen() {
         error
       );
 
-      Alert.alert(
+      AppAlert.alert(
         "Could not duplicate setlist",
         "Please try again."
       );
@@ -896,7 +896,7 @@ export default function SetlistsScreen() {
     } catch (error) {
       console.error(errorTitle, error);
 
-      Alert.alert(
+      AppAlert.alert(
         errorTitle,
         error instanceof Error
           ? error.message
@@ -917,11 +917,11 @@ export default function SetlistsScreen() {
     try{
       const result=await action();setCloudView(result);await refreshCollections();
       if(openId){const row=result.localSetlists.find(x=>x.cloudId===openId);if(row){Keyboard.dismiss();navigation.navigate("SetlistDetail",{setlistId:row.id});}}
-    }catch(e){const message=e instanceof Error?e.message:"Cloud operation failed";Alert.alert("Cloud & Sync",/https?:|Bearer |access_token|upload_id/i.test(message)?"Cloud operation failed. Check connectivity and authorization.":message);await refreshCollections();}
+    }catch(e){const message=e instanceof Error?e.message:"Cloud operation failed";AppAlert.alert("Cloud & Sync",/https?:|Bearer |access_token|upload_id/i.test(message)?"Cloud operation failed. Check connectivity and authorization.":message);await refreshCollections();}
     finally{cloudLock.current=false;setCloudBusy(false);}
   };
   const retrieveCloudSetlist=(remote:CloudSetlist,open=false)=>{
-    Alert.alert(open?"Download & open?":"Download setlist?",remote.name+" and its missing scores will be downloaded. Existing local scores are not overwritten.",[{text:"Cancel",style:"cancel"},{text:"Download",onPress:()=>{void runCloud(()=>downloadSetlist(remote.id,remote.revisionId),open?remote.id:undefined);}}]);
+    AppAlert.alert(open?"Download & open?":"Download setlist?",remote.name+" and its missing scores will be downloaded. Existing local scores are not overwritten.",[{text:"Cancel",style:"cancel"},{text:"Download",onPress:()=>{void runCloud(()=>downloadSetlist(remote.id,remote.revisionId),open?remote.id:undefined);}}]);
   };
   const renderRow = ({
     item,
@@ -1017,7 +1017,7 @@ export default function SetlistsScreen() {
           <SetlistCard
             item={setlist}
             cloudStatus={local?(remote?.status==="conflict"?"Cloud conflict":remote?.status==="update-available"?"Cloud update available":remote?"On device · cloud copy":"Local only"):undefined}
-            cloudActions={local&&(!remote||remote.status==="on-device")?[{id:"publish-cloud",label:remote?"Publish setlist changes":"Sync setlist to cloud",icon:"cloud-upload-outline",disabled:cloudBusy,afterClose:true,onPress:()=>Alert.alert("Publish setlist?",setlist.name+" and any missing referenced scores will be uploaded to Google Drive. Previously uploaded scores are not replaced.",[{text:"Cancel",style:"cancel"},{text:"Publish",onPress:()=>{void runCloud(()=>publishSetlist(setlist.id,local.cloudId));}}])}]:undefined}
+            cloudActions={local&&(!remote||remote.status==="on-device")?[{id:"publish-cloud",label:remote?"Publish setlist changes":"Sync setlist to cloud",icon:"cloud-upload-outline",disabled:cloudBusy,afterClose:true,onPress:()=>AppAlert.alert("Publish setlist?",setlist.name+" and any missing referenced scores will be uploaded to Google Drive. Previously uploaded scores are not replaced.",[{text:"Cancel",style:"cancel"},{text:"Publish",onPress:()=>{void runCloud(()=>publishSetlist(setlist.id,local.cloudId));}}])}]:undefined}
             subtitle={
               searching
                 ? getSetlistFolderSubtitle(

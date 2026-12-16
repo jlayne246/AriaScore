@@ -1,3 +1,4 @@
+import { AppAlert } from "../utils/appAlert";
 import type { ThemeColors } from "../utils/theme/types";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import React, {
@@ -10,7 +11,6 @@ import React, {
 
 import {
   ActivityIndicator,
-  Alert,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -345,7 +345,7 @@ export default function FaceGestureCalibrationScreen() {
             await requestPermission();
 
           if (!granted) {
-            Alert.alert(
+            AppAlert.alert(
               "Camera access required",
               "AriaScore needs camera access to calibrate facial gestures.",
             );
@@ -526,7 +526,7 @@ export default function FaceGestureCalibrationScreen() {
 
   const resetCalibration =
     useCallback(() => {
-      Alert.alert(
+      AppAlert.alert(
         "Reset facial gesture calibration?",
         "Your saved calibration will be removed. You will need to calibrate again before using facial page turns.",
         [
