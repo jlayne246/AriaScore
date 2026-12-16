@@ -11,7 +11,6 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BackHandler,
   Keyboard,
-  Alert,
   Pressable,
   TextInput,
   ScrollView,
@@ -64,6 +63,8 @@ import {
 
 import AnnotationToolTrigger
   from "./annotations/AnnotationToolTrigger";
+
+import SetlistDialog from "../setlists/SetlistDialog";
 
 import AnnotationMenuHeader
   from "./annotations/AnnotationMenuHeader";
@@ -273,6 +274,8 @@ export default function ReaderAnnotationsMenu({
   const [renamingId, setRenamingId] = useState<string>();
   const [movingId, setMovingId] = useState<string>();
   const [layerActionsId, setLayerActionsId] = useState<string>();
+  const [deleteLayerId, setDeleteLayerId] = useState<string>();
+  const deletingLayer = layers?.find(layer => layer.id === deleteLayerId);
   const [editingLayerName, setEditingLayerName] = useState(false);
   const [
     managingLinks,
@@ -755,11 +758,11 @@ export default function ReaderAnnotationsMenu({
           <Ionicons name={icon} size={21} color={colors.accent}/>
         </Pressable>
       );
-      const actionRow = (icon: keyof typeof Ionicons.glyphMap, label: string, action: () => void, unavailable = false) => (
+      const actionRow = (icon: keyof typeof Ionicons.glyphMap, label: string, action: () => void, unavailable = false, destructive = false) => (
         <Pressable accessibilityRole="button" disabled={disabled || unavailable} onPress={action}
           style={[styles.layerAction, (disabled || unavailable) && styles.disabledTrigger]}>
-          <Ionicons name={icon} size={20} color={colors.accent}/>
-          <Text style={{color:colors.text, flex:1}}>{label}</Text>
+          <Ionicons name={icon} size={20} color={destructive ? colors.danger : colors.accent}/>
+          <Text style={{color:destructive ? colors.danger : colors.text, flex:1}}>{label}</Text>
         </Pressable>
       );
       const beginName = (layer?: AnnotationLayer) => {
@@ -814,14 +817,7 @@ export default function ReaderAnnotationsMenu({
             update(next,id,{type:"duplicate",sourceId:target.id,destinationId:id});setLayerActionsId(undefined);
           })}
           {actionRow("swap-horizontal-outline","Move markings",()=>{setLayerActionsId(undefined);setMovingId(target.id);},target.locked||!layers.some(item=>item.id!==target.id&&item.visible&&!item.locked))}
-          {actionRow("trash-outline","Delete",()=>Alert.alert("Delete layer?","This removes all markings on this layer and resets the session undo history.",[
-            {text:"Cancel",style:"cancel"},
-            {text:"Delete",style:"destructive",onPress:()=>{
-              const next=layers.filter(item=>item.id!==target.id);
-              update(next,activeLayerId===target.id?(next.find(item=>item.visible&&!item.locked)??next[0]).id:activeLayerId,{type:"delete",sourceId:target.id});
-              setLayerActionsId(undefined);
-            }}
-          ]),layers.length===1||target.locked)}
+          {actionRow("trash-outline","Delete",()=>setDeleteLayerId(target.id),layers.length===1||target.locked,true)}
         </View>;
       }
       const renderLayer = (layer: AnnotationLayer, index: number) => {
@@ -1204,6 +1200,27 @@ export default function ReaderAnnotationsMenu({
         </MenuOptions>
       </Menu>
 
+      {deletingLayer && layers && onChangeLayers && (
+        <SetlistDialog
+          title={`Delete “${deletingLayer.name}”?`}
+          description={`This will ${editing ? "remove" : "permanently remove"} this layer and all its annotations.${editing ? " The current annotation session's undo history will be cleared. Cancelling the entire session will restore the layer." : ""}`}
+          destructive
+          confirmLabel="Delete"
+          confirmDisabled={disabled || deletingLayer.locked || layers.length <= 1}
+          onCancel={() => setDeleteLayerId(undefined)}
+          onConfirm={async () => {
+            if (disabled || deletingLayer.locked || layers.length <= 1) return;
+            const next = layers.filter(item => item.id !== deletingLayer.id);
+            const active = activeLayerId === deletingLayer.id
+              ? (next.find(item => item.visible && !item.locked) ?? next[0]).id
+              : activeLayerId ?? next[0].id;
+            await onChangeLayers(next, active, {type:"delete",sourceId:deletingLayer.id});
+            setLayerActionsId(undefined);
+          }}
+        >
+          {null}
+        </SetlistDialog>
+      )}
       <SymbolDragOverlay
         preview={draggedSymbol}
         x={dragX}
