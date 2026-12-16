@@ -1,0 +1,240 @@
+# AriaScore Practice System — Living Design Document
+
+**Status:** Proposed; pre-implementation  
+**Last reviewed:** 2026-12-15  
+**Target:** AriaScore 2.x, following the musical utilities preview  
+**Scope:** Product design, data model, scheduling, reader integration and delivery roadmap.
+
+This document is the working specification for the Practice section. It records the current design direction, not a commitment to an exact implementation. Amend it as decisions are made, experiments are evaluated and features ship.
+
+## 1. Product intent
+
+Practice is the next major functional pillar after Library, Setlists and Reader. It should be a workflow for developing and maintaining repertoire, not merely a dashboard of historical statistics.
+
+- **Library:** Organise scores and their descriptive metadata.
+- **Setlists:** Prepare services, rehearsals and performances.
+- **Reader:** Read, annotate and interact with scores.
+- **Practice:** Learn, consolidate, refine and maintain repertoire.
+
+The system should answer: What should I practise today? Which passages or parts need attention? Which pieces risk deteriorating? What progress have I made?
+
+The existing reader, keyboard, metronome, pitch reference, tuner and score audio recording/playback should be reused wherever appropriate. Practice should work for pianists, organists, singers, choir directors and other musicians without requiring an instrument-specific practice engine.
+
+## 2. Design principles
+
+- Bibliographic metadata describes the score; practice metadata describes the player's relationship with it.
+- Difficulty, proficiency, priority and personal preference are distinct. A difficult piece may be mastered; an easy one may be unfamiliar. A favourite score need not be urgent.
+- Difficulty is subjective and may change with experience. Allow unrated/unknown values rather than treating missing data as easy.
+- The unit of scheduling is a **practice target**, not necessarily an entire score.
+- Whole-score practice is the default. Passage-level and part-level tracking are opt-in; do not burden simple repertoire with unnecessary setup.
+- Individual parts and their combinations are independent skills. Mastery of separate hands does not imply mastery of hands together.
+- The scheduler provides explainable recommendations, not mandatory instructions. Manual practice, rescheduling, deferral and phase overrides remain available.
+- Preserve historical observations separately from mutable estimates. Avoid implying objective accuracy from self-reported ratings.
+- Local-first operation, transactional persistence, accessibility and backup integrity are requirements.
+
+## 3. Practice experience
+
+### Dashboard
+
+The Practice section should expose today's due targets, active repertoire, upcoming deadlines, daily time goal and recent practice. Each recommendation should show the score, target passage/parts, phase, perceived difficulty, current proficiency, proposed duration and reason for recommendation (e.g. overdue, weak pedals, approaching performance).
+
+Suggested navigation: Today / Repertoire / History (names provisional). A calendar or planning view may be added as the workflow matures.
+
+### Repertoire
+
+Allow a score to enter or leave active practice independently of its presence in the Library. Support searching, filtering by phase or priority, sorting by due date and manually starting any target. Archiving a practice target should not delete the score or its historical sessions.
+
+### Session workflow
+
+1. Choose a recommended target, a score, or an existing practice plan; optionally set a time/tempo goal.
+2. Open the existing reader at the relevant page or range, with musical utilities available.
+3. Track active elapsed practice time, excluding explicit pauses; allow switching targets within a session.
+4. Record notes, optionally associate an audio recording, and log achieved tempo where useful.
+5. On completion, solicit a lightweight self-assessment and optionally adjust proficiency, difficulty or phase.
+6. Save the session and update the target's schedule atomically; show the proposed next review and allow override.
+
+Support ad hoc practice without requiring a plan. A cancelled or interrupted session must not silently count as a successful review. Define handling of backgrounding, crashes and abandoned sessions before shipping.
+
+## 4. Ratings and practice state
+
+Proposed ordinal scales (labels and granularity remain adjustable):
+
+| Dimension | Scale | Interpretation |
+| --- | --- | --- |
+| Perceived difficulty | 1–5, nullable | Very easy to very difficult for this player |
+| Proficiency | 1–5, nullable | Unfamiliar, emerging, developing, reliable, mastered |
+| Priority | Low/normal/high or 1–5 | User-assigned importance; independent of difficulty |
+| Session quality | 1–5, nullable | Very poor, difficult, satisfactory, good, excellent |
+| Personal rating | Optional, separate | Preference or appreciation; not a mastery measure |
+
+Other useful fields: target performance date, target tempo, current comfortable tempo, last practice, next review, current interval, active/archive status and notes.
+
+Score-level difficulty may provide a default for new targets. Target-specific difficulty takes precedence. Changes to difficulty should influence future recommendations without rewriting past observations.
+
+## 5. Learning phases
+
+| Phase | Meaning | Typical emphasis |
+| --- | --- | --- |
+| Exploration | First reading and orientation | Identify challenges, establish parts and passages |
+| Acquisition | Learning the material | Notes, rhythms, fingering, pedal work, individual parts |
+| Consolidation | Establishing fluency | Connecting sections and coordinating combinations |
+| Refinement | Developing musical execution | Tempo, articulation, dynamics, interpretation |
+| Performance-ready | Reliable execution in intended conditions | Full runs, continuity, confidence |
+| Maintenance | Retaining learned repertoire | Periodic revision and targeted recovery |
+
+Phases are not irreversible. A previously mastered work may return to consolidation or acquisition after a lapse. Avoid automatic promotion solely on elapsed time or number of sessions. Use repeatable evidence (self-assessment, achieved goals and demonstrated fluency) with explicit user control. Define promotion/regression criteria after initial testing.
+
+## 6. Practice targets: passage × musical parts
+
+A target is a score plus an optional passage and a selected part combination. The default is the full score with all parts. A passage can be identified by inclusive PDF page range, optional measure labels and a user-friendly name; measure references are descriptive unless structured score data becomes available. Reuse reader page-range concepts where appropriate, but do not require a bookmark or mutate performance setlist ranges.
+
+### Part configurations
+
+| Template | Possible targets |
+| --- | --- |
+| Piano | Right hand; left hand; hands together |
+| Organ | Right hand; left hand; pedals; manuals together; right hand + pedals; left hand + pedals; all together |
+| Choral | Soprano; alto; tenor; bass; relevant combined parts; full ensemble |
+| General | Whole piece; user-defined parts and combinations |
+
+Templates are optional. Users choose which parts/combinations matter for a particular score. Do not generate every possible combination automatically.
+
+Example organ practice plan:
+- Pages 3–4, pedals only: acquisition, slow tempo.
+- Page 6, left hand + pedals: consolidation.
+- Pages 8–10, manuals together: refinement at 80% of target tempo.
+- Entire piece, all parts: performance-readiness assessment.
+
+Each target has independent proficiency, difficulty, phase, tempo and review schedule. A combined target is not automatically promoted when constituent targets improve. Whole-score readiness should be informed by critical passages and integration practice, not by an unweighted average. Avoid double-counting time when a single session exercises overlapping targets.
+
+Use a stable per-score mapping of atomic parts to identifiers/bit positions if adopting a bitmask. A mask expresses combinations compactly; changing templates must not reinterpret historical masks. Alternatively use a normalized target-to-part join table if easier to migrate or extend. Prefer a canonical uniqueness rule for score + passage + part set, including the whole-score case. Establish how custom parts are renamed or retired before implementation.
+
+## 7. Adaptive scheduling
+
+Spaced repetition for music is not identical to flashcard recall. It involves procedural memory, coordination, endurance, accuracy and interpretation. Start with a transparent heuristic and refine using actual practice outcomes.
+
+Inputs:
+- Target phase and perceived difficulty.
+- Current proficiency and recent session quality.
+- Previous review interval, time since practice and consistency of success.
+- Upcoming performance date and user priority (urgency rather than intrinsic difficulty).
+- Available practice time and user overrides.
+
+Initial illustrative heuristic (not validated; days):
+
+```text
+baseDays = [1, 2, 4, 7, 14, 30][phase]
+difficultyFactor = 1.25 - 0.12 * difficulty
+proficiencyFactor = 0.5 + 0.2 * proficiency
+qualityFactor = [0.35, 0.65, 1.0, 1.3, 1.7][quality - 1]
+interval = max(1, round(baseDays * difficultyFactor
+                        * proficiencyFactor * qualityFactor))
+```
+
+This example is a discussion baseline, not the production algorithm. Unknown ratings need neutral handling. Later revisions should consider previous intervals, repeated outcomes and elapsed time; otherwise a fixed phase-based formula cannot meaningfully adapt. Avoid overreacting to one session, cap interval growth, shorten after weak reviews, and allow earlier deadline-driven practice. Treat overdue work as due now rather than penalising the player merely for missing a day.
+
+Separate **retention interval** from **planning urgency**: a deadline may schedule an extra review without implying a change in memory stability. Prioritize weak or overdue critical targets, distribute time within the available budget, and avoid starvation of maintenance repertoire. Support manually selected targets and explain why each recommendation was made. Do not claim scientifically validated predictions until tested.
+
+Possible future concepts: estimated stability, confidence in proficiency, target dependencies, adaptive time budgets and session-quality trends. Keep algorithm version and scheduling inputs available for reproducibility. Test deterministically with injected dates and timezone/local-day handling.
+
+## 8. Proposed SQLite model
+
+Align with existing `music`, `music_metadata`, `reader_settings` and database conventions after inspecting the actual migration and backup implementation. Table/column names below are provisional.
+
+| Table | Responsibility |
+| --- | --- |
+| `music_practice_metadata` | Score-level active status, default difficulty/priority, optional deadline and overall goals; one row per score for initial single-player use |
+| `practice_segments` | Named page ranges and optional measure references; many per score |
+| `practice_parts` | Stable atomic parts for a score, if using configurable part tracking |
+| `practice_targets` | Score + optional segment + part combination; independent mutable learning/scheduling state |
+| `practice_sessions` | Start/end, active duration, notes and session status |
+| `practice_session_items` | Target-specific activity and assessment within a session; optional tempo and recording reference |
+| `practice_target_parts` | Optional join table if normalized part sets are preferred over bitmasks |
+
+Suggested target fields: id, music_id, segment_id (nullable), part_mask or canonical part-set reference, difficulty, proficiency, phase, priority override, current_tempo, target_tempo, last_practised_at, next_review_at, review_interval, optional stability, algorithm_version, archived_at.
+
+Suggested session item fields: session_id, target_id, start/end or duration, outcome/quality, tempo achieved, notes, and snapshots of relevant ratings/phase before and after review. Retain enough score/target identity to preserve meaningful history if archived. Determine deletion behavior explicitly rather than accidentally losing history through cascades.
+
+```mermaid
+erDiagram
+    MUSIC ||--o| MUSIC_PRACTICE_METADATA : has
+    MUSIC ||--o{ PRACTICE_SEGMENTS : defines
+    MUSIC ||--o{ PRACTICE_PARTS : defines
+    MUSIC ||--o{ PRACTICE_TARGETS : owns
+    PRACTICE_SEGMENTS o|--o{ PRACTICE_TARGETS : scopes
+    PRACTICE_TARGETS ||--o{ PRACTICE_SESSION_ITEMS : reviewed_in
+    PRACTICE_SESSIONS ||--o{ PRACTICE_SESSION_ITEMS : contains
+```
+
+Use foreign keys, constraints for scales and valid page ranges, indexes on due date/active status and score identifiers, and migrations compatible with existing libraries. Prefer a single source of truth for target state: score-level summaries may be derived rather than duplicate scheduling fields. Consider multiple player profiles only if justified later; do not require accounts for initial local practice.
+
+## 9. Reader integration and lifecycle
+
+- Reuse current score rendering, annotations, page navigation and music utility controls.
+- Open the target's range without modifying the underlying score or saved setlist entry.
+- Carry practice session identity across intentional reader navigation; persist active timing outside score-specific component state.
+- Preserve keyboard utility state where appropriate, while releasing sounding notes on score changes or exit.
+- Allow metronome tempo and tuner use without coupling them to the scheduler. A user-confirmed achieved tempo is not inferred simply from the metronome setting.
+- Audio recording/playback is optional; respect permission, storage, ownership and backup behavior. Do not automatically record.
+- Keep practice-specific controls unobtrusive during normal reader use. Practice should not accidentally start during a service or performance.
+- Handle app backgrounding, screen focus, interruptions, duplicate taps, navigation replacement and manual completion consistently.
+
+## 10. Backup, privacy and testing
+
+Practice data is personal, local-first and should be covered by a versioned backup format. Inspect existing backup integrity and restore staging before changing format; older backups should restore safely with no practice data. Preserve referential integrity and avoid duplicate imports. Define recording links and file cleanup separately.
+
+Tests should cover migrations, target uniqueness and part mappings, range validation, score/target deletion and archive behavior, scheduling bounds and deterministic date cases, phase regression, unrated targets, deadline urgency, partial sessions, overlapping target accounting, timer pause/resume, crash recovery, reader navigation, and backup/restore compatibility. Validate Android and iOS layouts and accessibility. Test with actual organ, piano and choral workflows.
+
+## 11. Delivery roadmap
+
+### P0 — Foundation
+- Audit existing navigation, database migrations, reader session state and backup format.
+- Define practice domain types, default whole-score target and migrations.
+- Implement CRUD, active repertoire and rating/phase editing.
+- Add focused unit and migration tests.
+
+### P1 — Usable Practice MVP
+- Practice tab/dashboard with due targets and repertoire.
+- Manual session start/pause/end, per-target outcomes, notes and history.
+- Reader integration and initial deterministic scheduling heuristic.
+- User overrides and safe recovery of incomplete sessions.
+- Backup/restore and device validation.
+
+### P2 — Granular practice
+- Named passage targets and piano/organ/choral/custom part templates.
+- Independently tracked part combinations and per-target progress.
+- Better daily planning, deadlines, tempo goals and readiness summaries.
+- Refine scheduling based on practical usage.
+
+### P3 — Refinement
+- Calendar, trends, configurable practice goals and richer recommendations.
+- More sophisticated retention modeling, only where supported by evidence.
+- Optional recording review integration and deeper analytics.
+- Consider MIDI/structured-score assessment later; not a prerequisite for 2.x feature completeness.
+
+Milestones may be reordered after implementation discovery. Avoid requiring native dependencies for the core practice system where existing infrastructure suffices. OTA eligibility must be checked against the actual installed runtime and migration compatibility; do not assume every future change is OTA-safe.
+
+## 12. Open decisions
+
+- Final rating scale/labels and whether personal star ratings belong to bibliographic or personal metadata.
+- Phase transition criteria, default schedules and interval limits.
+- Part-mask versus normalized join table, stable part identities and UI for combinations.
+- Whole-score summary and critical target readiness rules.
+- Definition of active practice time, session recovery and date boundaries.
+- Range restriction behavior, especially when the user intentionally navigates outside a target.
+- Daily goal and suggested duration policy; balancing urgent preparation with long-term maintenance.
+- Whether practice audio references can reuse existing per-score recording infrastructure.
+- Backup format version, deletion/archive policy and eventual support for multiple players.
+
+## 13. Decision log
+
+| Date | Decision / direction | Status |
+| --- | --- | --- |
+| 2026-12-15 | Practice is the next major functional pillar after musical utilities. | Agreed direction |
+| 2026-12-15 | Separate player-specific practice metadata from bibliographic metadata. | Agreed direction |
+| 2026-12-15 | Use difficulty as one factor in adaptive repetition and learning phases; keep proficiency distinct. | Agreed direction |
+| 2026-12-15 | Support separate hands, pedals and musical parts/combinations for selected repertoire. | Agreed direction |
+| 2026-12-15 | Generalize the scheduling unit to a target defined by score, optional passage and part set. | Proposed architecture |
+| 2026-12-15 | Start with a lean workflow; defer automated performance assessment. | Proposed scope |
+
+Update this log when decisions are accepted, rejected or superseded. Keep implementation status explicit; this document does not indicate that Practice has been implemented.
