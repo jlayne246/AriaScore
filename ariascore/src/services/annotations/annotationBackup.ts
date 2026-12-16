@@ -1,4 +1,4 @@
-import type { Annotation } from "./types";
+import { annotationLayerId, defaultAnnotationLayers, type Annotation, type AnnotationLayer } from "./types";
 
 import {
   MAX_LINK_LABEL_LENGTH,
@@ -8,6 +8,7 @@ export interface AnnotationRecord {
   musicId: number;
   updatedAt: number;
   annotations: Annotation[];
+  layers?: AnnotationLayer[];
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -87,6 +88,7 @@ function isLinkMarker(
 function isAnnotation(value: unknown, allowObjects: boolean): value is Annotation {
   if (!(isObject(value) &&
     typeof value.id === "string" && value.id.length > 0 &&
+    (value.layerId === undefined || (typeof value.layerId === "string" && value.layerId.length > 0)) &&
     isNonnegativeInteger(value.pageIndex) &&
     typeof value.color === "string" && value.color.trim().length > 0 &&
     isFiniteNumber(value.opacity) && value.opacity >= 0 && value.opacity <= 1 &&
@@ -142,11 +144,16 @@ export function validateAnnotationRecords(value: unknown, allowObjects = true): 
       throw new Error(`Annotation record ${index + 1} is invalid or duplicated.`);
     }
 
+    const layers = record.layers ?? defaultAnnotationLayers();
+    if (!Array.isArray(layers) || layers.length === 0 || !layers.every((layer) => isObject(layer) && typeof layer.id === "string" && layer.id.length > 0 && typeof layer.name === "string" && layer.name.trim().length > 0 && typeof layer.visible === "boolean" && typeof layer.locked === "boolean") || new Set(layers.map(layer => layer.id)).size !== layers.length || !record.annotations.every(annotation => layers.some(layer => layer.id === annotationLayerId(annotation)))) {
+      throw new Error(`Annotation layers for record ${index + 1} are invalid.`);
+    }
     musicIds.add(record.musicId);
     return {
       musicId: record.musicId,
       updatedAt: record.updatedAt,
       annotations: record.annotations,
+      ...(record.layers === undefined ? {} : { layers: layers as AnnotationLayer[] }),
     };
   });
 }

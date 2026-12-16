@@ -5,7 +5,7 @@ import type { MusicItemWithAllData } from "../../types";
 import { getScoreTitle, getScoreAttribution } from "../../utils/library/attribution";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import AriaScorePdfRenderer from "../../native/AriaScorePdfRenderer";
-import { loadAnnotations } from "../../src/services/annotations/annotationRepository";
+import { loadVisibleAnnotations } from "../../src/services/annotations/annotationRepository";
 import type { Annotation } from "../../src/services/annotations/types";
 import ScoreExportFlow, { type ExportStage } from "../reader/ScoreExportFlow";
 
@@ -32,7 +32,7 @@ export default function LibraryScoreExportModal({ item, onClose }: { item: Music
     void AriaScorePdfRenderer.renderPage({ pdfPath: uri, page: 1, width: 220, height: 300 }).then(result => {
       if (active) setThumbnail(result.uri);
     }).catch(() => {});
-    void loadAnnotations(id).then(items => { if (active) setAnnotations(items); }).catch(() => {});
+    void loadVisibleAnnotations(id).then(items => { if (active) setAnnotations(items); }).catch(() => {});
     return () => { active = false; };
   }, [uri, id]);
   const close = () => { if (!lock.current) onClose(); };

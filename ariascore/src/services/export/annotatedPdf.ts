@@ -5,6 +5,7 @@ import {
   setLineCap, setLineJoin, LineCapStyle, LineJoinStyle, setFillingColor,
   setStrokingColor, setGraphicsState,
 } from "pdf-lib";
+import { groupAnnotationsByLayer } from "../annotations/layerOperations";
 import { isAnnotationObject, type Annotation, type AnnotationObject, type LinkAnnotation } from "../annotations/types";
 import { musicalGlyphPaths } from "../annotations/musicalGlyphPaths";
 import { normalizeLinkMarker, getLinkMarkerLabel } from "../annotations/linkMarkers";
@@ -145,16 +146,17 @@ export async function flattenPageAnnotations(pdf: PDFDocument, pages: PDFPage[],
   }
   for(const [index,list] of grouped) {
     const page=pages[index],g=pageGeometry(page),{width,height}=g;
-    // Match reader paint order: ink first, then positioned objects.
+    // Match reader paint order: bottom layer first; ink then objects within each layer.
     page.pushOperators(pushGraphicsState(),concatTransformationMatrix(...g.matrix));
-    for(const item of list.filter(a=>!isAnnotationObject(a))) {
+    for (const layer of groupAnnotationsByLayer(list)) {
+    for(const item of layer.filter(a=>!isAnnotationObject(a))) {
       if(isAnnotationObject(item)||!item.points.length) continue;
       const points=item.points.map(p=>({x:p.x*width,y:(1-p.y)*height}));
       const first=points[0];
       page.pushOperators(pushGraphicsState(),graphicsState(page,item.opacity),setStrokingColor(color(item.color)),setLineWidth(item.strokeWidth*width),setLineCap(LineCapStyle.Round),setLineJoin(LineJoinStyle.Round),moveTo(first.x,first.y),
         ...(points.length===1?[lineTo(first.x+0.01,first.y)]:points.slice(1).map(p=>lineTo(p.x,p.y))),stroke(),popGraphicsState());
     }
-    for(const item of list.filter(isAnnotationObject)) {
+    for(const item of layer.filter(isAnnotationObject)) {
       const box=objectBox(item,width,height);
       if(item.type==="symbol") glyph(page,item.glyph,box.center,box.size,item.color,item.opacity);
       else if(item.type==="text") drawText(page,fonts[item.font],item.text,box.center,box.size,box.width,item.color,item.opacity);
@@ -183,6 +185,7 @@ export async function flattenPageAnnotations(pdf: PDFDocument, pages: PDFPage[],
         const target=pages[item.targetPageIndex-sourceOffset];
         if(target) addLink(page,item,box,g,target);
       }
+    }
     }
     page.pushOperators(popGraphicsState());
   }

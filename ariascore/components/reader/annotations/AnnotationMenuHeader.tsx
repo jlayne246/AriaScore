@@ -23,6 +23,7 @@ import type {
 
 interface Props {
   title: string;
+  subtitle?: string;
 
   icon?: AnnotationIcon;
 
@@ -32,10 +33,12 @@ interface Props {
   confirmLabel?: string;
   confirmDisabled?: boolean;
   onConfirm?: () => void;
+  onAdd?: () => void;
 }
 
 export default function AnnotationMenuHeader({
   title,
+  subtitle,
 
   icon = "pencil-outline",
 
@@ -45,6 +48,7 @@ export default function AnnotationMenuHeader({
   confirmLabel = "Confirm",
   confirmDisabled = false,
   onConfirm,
+  onAdd,
 }: Props) {
   const { colors } = useAppTheme();
 
@@ -80,22 +84,18 @@ export default function AnnotationMenuHeader({
         </Pressable>
       )}
 
-      <Text
-        numberOfLines={1}
+      <View style={styles.heading}>
+        <Text numberOfLines={1} accessibilityRole="header" style={[styles.title,{color:colors.text}]}>
+          {title}
+        </Text>
+        {!!subtitle && <Text numberOfLines={1} style={[styles.subtitle,{color:colors.secondaryText}]}>{subtitle}</Text>}
+      </View>
 
-        accessibilityRole="header"
-
-        style={[
-          styles.title,
-          {
-            color: colors.text,
-          },
-        ]}
-      >
-        {title}
-      </Text>
-
-      {onConfirm ? (
+      {onAdd ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Add layer" onPress={onAdd} style={styles.confirmButton}>
+          <Ionicons name="add" size={25} color={colors.accent}/>
+        </Pressable>
+      ) : onConfirm ? (
         <Pressable
           accessibilityRole="button"
 
@@ -191,8 +191,9 @@ const styles = StyleSheet.create({
     marginRight: -6,
   },
 
+  heading: {flex:1,minWidth:0,gap:2},
+  subtitle: {fontSize:12,lineHeight:16,fontWeight:"400"},
   title: {
-    flex: 1,
 
     fontSize: 18,
     fontWeight: "700",

@@ -3,7 +3,7 @@ import * as Crypto from "expo-crypto";
 import { zip } from "react-native-zip-archive";
 import { setlistExportFilename, setlistEntryFilename } from "./scoreExportFilename";
 import type { SetlistEntryWithMusic } from "../../../types";
-import { loadAnnotations } from "../annotations/annotationRepository";
+import { loadVisibleAnnotations } from "../annotations/annotationRepository";
 import { createSetlistPdf, type SetlistPdfInput } from "./setlistPdf";
 import { exportDocumentFile, type ScoreExportResult } from "./scoreExport";
 
@@ -21,7 +21,7 @@ export async function exportSetlistPdf(entries: SetlistEntryWithMusic[], title: 
       let input: SetlistPdfInput;
       try {
         const source = await FileSystem.readAsStringAsync(sourceUri, { encoding: FileSystem.EncodingType.Base64 });
-        input = { source, title: name, startPage: entry.start_page ?? undefined, endPage: entry.end_page ?? undefined, annotations: annotated ? await loadAnnotations(entry.music_id) : undefined };
+        input = { source, title: name, startPage: entry.start_page ?? undefined, endPage: entry.end_page ?? undefined, annotations: annotated ? await loadVisibleAnnotations(entry.music_id) : undefined };
       } catch (error) {
         throw new Error(name + ": " + (error instanceof Error ? error.message : "Unable to load score."));
       }

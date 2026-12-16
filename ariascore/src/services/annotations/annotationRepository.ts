@@ -2,12 +2,14 @@ import * as SQLite from "expo-sqlite";
 
 import { validateAnnotationRecords, type AnnotationRecord } from "./annotationBackup";
 
-import type { Annotation } from "./types";
+import { orderedVisibleAnnotations } from "./layerOperations";
+import { defaultAnnotationLayers, type Annotation, type AnnotationLayer } from "./types";
 
 const DATABASE_NAME = "ariascore-annotations.db";
 
 type AnnotationRow = {
   annotations_json: string;
+  layers_json: string | null;
 };
 
 let restoreInProgress = false;
@@ -47,6 +49,10 @@ async function getDatabase() {
         );
       `);
 
+      const columns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(document_annotations)");
+      if (!columns.some(column => column.name === "layers_json")) await db.execAsync("ALTER TABLE document_annotations ADD COLUMN layers_json TEXT");
+      const journalColumns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(annotation_restore_previous)");
+      if (journalColumns.length && !journalColumns.some(column => column.name === "layers_json")) await db.execAsync("ALTER TABLE annotation_restore_previous ADD COLUMN layers_json TEXT");
       return db;
     })().catch((error) => {
       databasePromise = null;
@@ -57,9 +63,9 @@ async function getDatabase() {
   return databasePromise;
 }
 
-export async function loadAnnotations(
+export async function loadAnnotationDocument(
   musicId: number
-): Promise<Annotation[]> {
+): Promise<{ annotations: Annotation[]; layers: AnnotationLayer[] }> {
   assertAnnotationsAvailable();
   // Wait for any outstanding write for this score.
   await pendingWrites.get(musicId);
@@ -68,7 +74,7 @@ export async function loadAnnotations(
 
   const row = await db.getFirstAsync<AnnotationRow>(
     `
-      SELECT annotations_json
+      SELECT annotations_json, layers_json
       FROM document_annotations
       WHERE music_id = ?
     `,
@@ -76,7 +82,7 @@ export async function loadAnnotations(
   );
 
   if (!row) {
-    return [];
+    return { annotations: [], layers: defaultAnnotationLayers() };
   }
 
   const parsed: unknown = JSON.parse(
@@ -89,16 +95,29 @@ export async function loadAnnotations(
     );
   }
 
-  return validateAnnotationRecords([{ musicId, updatedAt: 0, annotations: parsed }])[0].annotations;
+  const record = validateAnnotationRecords([{ musicId, updatedAt: 0, annotations: parsed, ...(row.layers_json ? { layers: JSON.parse(row.layers_json) } : {}) }])[0];
+  return { annotations: record.annotations, layers: record.layers ?? defaultAnnotationLayers() };
+}
+
+export async function loadAnnotations(musicId: number): Promise<Annotation[]> {
+  return (await loadAnnotationDocument(musicId)).annotations;
+}
+
+export async function loadVisibleAnnotations(musicId: number): Promise<Annotation[]> {
+  const {annotations, layers} = await loadAnnotationDocument(musicId);
+  return orderedVisibleAnnotations(annotations, layers);
 }
 
 export async function saveAnnotations(
   musicId: number,
-  annotations: Annotation[]
+  annotations: Annotation[],
+  layers?: AnnotationLayer[]
 ): Promise<void> {
   assertAnnotationsAvailable();
   // Capture a snapshot, not the mutable state object.
   const json = JSON.stringify(annotations);
+  const layersJson = layers === undefined ? null : JSON.stringify(layers);
+  if (layers !== undefined) validateAnnotationRecords([{ musicId, updatedAt: 0, annotations, layers }]);
 
   const previous =
     pendingWrites.get(musicId) ??
@@ -116,15 +135,16 @@ export async function saveAnnotations(
           INSERT INTO document_annotations (
             music_id,
             annotations_json,
-            updated_at
+            updated_at, layers_json
           )
-          VALUES (?, ?, ?)
+          VALUES (?, ?, ?, ?)
           ON CONFLICT(music_id)
           DO UPDATE SET
             annotations_json = excluded.annotations_json,
-            updated_at = excluded.updated_at
+            updated_at = excluded.updated_at,
+            layers_json = COALESCE(excluded.layers_json, document_annotations.layers_json)
         `,
-        [musicId, json, Date.now()]
+        [musicId, json, Date.now(), layersJson]
       );
     });
 
@@ -159,13 +179,14 @@ export async function snapshotAnnotations<T>(
     const db = await getDatabase();
     await Promise.all(pendingWrites.values());
     const rows = await db.getAllAsync<AnnotationRow & { musicId: number; updatedAt: number }>(
-      `SELECT music_id AS musicId, annotations_json, updated_at AS updatedAt
+      `SELECT music_id AS musicId, annotations_json, layers_json, updated_at AS updatedAt
        FROM document_annotations ORDER BY music_id`
     );
-    const annotations = validateAnnotationRecords(rows.map(({ musicId, updatedAt, annotations_json }) => ({
+    const annotations = validateAnnotationRecords(rows.map(({ musicId, updatedAt, annotations_json, layers_json }) => ({
       musicId,
       updatedAt,
       annotations: JSON.parse(annotations_json) as unknown,
+      ...(layers_json ? { layers: JSON.parse(layers_json) } : {}),
     })));
     return { library: library.value, annotations };
   } finally {
@@ -211,8 +232,8 @@ async function resolveAnnotationRestore(
     if (committed?.token !== pending.token) {
       await transaction.execAsync(`
         DELETE FROM document_annotations;
-        INSERT INTO document_annotations (music_id, annotations_json, updated_at)
-          SELECT music_id, annotations_json, updated_at FROM annotation_restore_previous;
+        INSERT INTO document_annotations (music_id, annotations_json, updated_at, layers_json)
+          SELECT music_id, annotations_json, updated_at, layers_json FROM annotation_restore_previous;
       `);
     }
 
@@ -258,7 +279,8 @@ export async function withAnnotationReplacement(
       CREATE TABLE IF NOT EXISTS annotation_restore_previous (
         music_id INTEGER PRIMARY KEY NOT NULL,
         annotations_json TEXT NOT NULL,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        layers_json TEXT
       );
       CREATE TABLE IF NOT EXISTS annotation_restore_pending (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -273,14 +295,14 @@ export async function withAnnotationReplacement(
             "INSERT INTO annotation_restore_pending (id, token) VALUES (1, ?)", token
           );
           await transaction.execAsync(`
-            INSERT INTO annotation_restore_previous (music_id, annotations_json, updated_at)
-              SELECT music_id, annotations_json, updated_at FROM document_annotations;
+            INSERT INTO annotation_restore_previous (music_id, annotations_json, updated_at, layers_json)
+              SELECT music_id, annotations_json, updated_at, layers_json FROM document_annotations;
             DELETE FROM document_annotations;
           `);
           for (const row of rows) {
             await transaction.runAsync(
-              "INSERT INTO document_annotations (music_id, annotations_json, updated_at) VALUES (?, ?, ?)",
-              row.musicId, row.json, row.updatedAt
+              "INSERT INTO document_annotations (music_id, annotations_json, updated_at, layers_json) VALUES (?, ?, ?, ?)",
+              row.musicId, row.json, row.updatedAt, row.layers ? JSON.stringify(row.layers) : null
             );
           }
         });

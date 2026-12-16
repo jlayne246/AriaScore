@@ -2,6 +2,8 @@ import type { SQLiteDatabase } from "expo-sqlite";
 
 import {
   loadAnnotations,
+  loadAnnotationDocument,
+  loadVisibleAnnotations,
   recoverAnnotationRestore,
   saveAnnotations,
   snapshotAnnotations,
@@ -255,6 +257,19 @@ function annotationSnapshot() {
       INSERT INTO music_settings (music_id, key, value) VALUES (1, 'score', '2');
       INSERT INTO setlist_settings (setlist_id, key, value) VALUES (7, 'setlist', '3');
     `);
+  });
+
+  test("round-trips hidden, locked and empty annotation layers and migrates legacy annotations", async () => {
+    expect((await loadAnnotationDocument(1)).layers).toEqual([{id:"default",name:"Default",visible:true,locked:false}]);
+    const layers = [{id:"default",name:"Original",visible:true,locked:true},{id:"practice",name:"Practice",visible:false,locked:false},{id:"empty",name:"Empty",visible:true,locked:false}];
+    const annotations = [pen, {...highlighter, layerId:"practice"}];
+    await saveAnnotations(1, annotations, layers);
+    expect(await loadVisibleAnnotations(1)).toEqual([pen]);
+    const {uri} = await exporter.createBackup();
+    await saveAnnotations(1, [], [{id:"default",name:"Default",visible:true,locked:false}]);
+    await importer.restoreBackup(uri, restoreOptions);
+    expect(await loadAnnotationDocument(1)).toEqual({annotations,layers});
+    expect(await loadVisibleAnnotations(1)).toEqual([pen]);
   });
 
   test("round-trips annotations, favourites, folder memberships, notes, and library records twice", async () => {

@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import Svg, { Rect, Line, Ellipse, Path } from "react-native-svg";
 import { AnnotationObjectLayer } from "../../src/services/annotations/AnnotationObjectLayer";
 import { isAnnotationObject, type Annotation } from "../../src/services/annotations/types";
-import { loadAnnotations } from "../../src/services/annotations/annotationRepository";
+import { loadVisibleAnnotations } from "../../src/services/annotations/annotationRepository";
 import { getContainedPageRect } from "../../src/services/annotations/pageGeometry";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { exportScore, type PageRange } from "../../src/services/export/scoreExport";
@@ -94,7 +94,7 @@ export default function ScoreExportFlow({ uri, title, attribution, totalPages, t
     onBusyChange(true);
     setError(null);
     try {
-      const savedAnnotations = format === "annotated" ? await loadAnnotations(musicId) : undefined;
+      const savedAnnotations = format === "annotated" ? await loadVisibleAnnotations(musicId) : undefined;
       const result = await exportScore(uri, exportTitle, destination, range, savedAnnotations);
       if (result === "saved") onStageChange("complete");
       else if (result === "shared") onExit();

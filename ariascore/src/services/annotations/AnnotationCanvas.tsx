@@ -12,6 +12,7 @@ import {
 } from "react-native-gesture-handler";
 
 import {
+  annotationLayerId,
   isDrawingTool,
   AnnotationObject,
   AnnotationPoint,
@@ -32,6 +33,8 @@ interface Props {
   width: number;
   height: number;
   strokes: StrokeAnnotation[];
+  editableLayerId?: string;
+  layerPaintOrder?: string[];
   objects?: AnnotationObject[];
   selectedId?: string;
   readerTaps?: ReaderTapRef[];
@@ -243,6 +246,8 @@ export function AnnotationCanvas({
   width,
   height,
   strokes,
+  editableLayerId,
+  layerPaintOrder,
   objects = emptyObjects,
   selectedId,
   readerTaps,
@@ -324,6 +329,7 @@ export function AnnotationCanvas({
     const newlyErased: string[] = [];
 
     for (const stroke of settings.eraserBehavior === "objects" ? [] : strokes) {
+      if (editableLayerId !== undefined && (stroke.layerId ?? "default") !== editableLayerId) continue;
       if (erasedIdsRef.current.has(stroke.id)) {
         continue;
       }
@@ -345,6 +351,7 @@ export function AnnotationCanvas({
 
     if (settings.eraserBehavior === "objects" || settings.eraserBehavior === "all") {
       for (const object of objects) {
+        if (editableLayerId !== undefined && (object.layerId ?? "default") !== editableLayerId) continue;
         if (erasedIdsRef.current.has(object.id)) continue;
         const steps = Math.max(1, Math.ceil(Math.hypot((point.x - previous.x) * width, (point.y - previous.y) * height) / 10));
         let hit = false;
@@ -396,7 +403,7 @@ export function AnnotationCanvas({
       const selected = !pendingLink ? objects.find((object) => object.id === selectedId) : undefined;
       const box = selected ? objectBounds(selected, width, height) : undefined;
       const resize = !!box && Math.hypot(point.x * width - box.left - box.width, point.y * height - box.top - box.height) <= 14;
-      const existing = resize ? selected : !pendingLink ? [...objects].reverse().find((object) => objectHit(object, point, width, height)) : undefined;
+      const existing = resize ? selected : !pendingLink ? [...objects].reverse().find((object) => (editableLayerId === undefined || (object.layerId ?? "default") === editableLayerId) && objectHit(object, point, width, height)) : undefined;
       objectGesture.current = { start: point, existing, resize };
       return;
     }
@@ -574,52 +581,40 @@ export function AnnotationCanvas({
   );
 
   const visible = draft
-    ? [...remainingStrokes, draft]
+    ? [...remainingStrokes, { ...draft, layerId: editableLayerId }]
     : remainingStrokes;
+  const visibleObjects = [...objects.filter(object => !pendingErasedIds.has(object.id))
+    .map(object => object.id === objectPreview?.id ? objectPreview : object),
+    ...(pendingLink?.pageIndex === pageIndex ? [{...pendingLink, layerId: editableLayerId}] : [])];
+  const populatedIds = new Set([...visible, ...visibleObjects].map(annotationLayerId));
+  const paintOrder = (layerPaintOrder ?? [...populatedIds]).filter(id => populatedIds.has(id));
 
-    const canvasContent = (
-    <View
-        style={{ width, height }}
-        collapsable={false}
-        pointerEvents={readOnly ? "box-none" : "auto"}
-    >
-        <Canvas
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-        >
-        {visible.map((stroke) => (
-            <Path
-            key={stroke.id}
-            path={buildPath(
-                stroke.points,
-                width,
-                height
-            )}
-            color={stroke.color}
-            style="stroke"
-            strokeWidth={
-                stroke.strokeWidth * width
-            }
-            strokeCap="round"
-            strokeJoin="round"
-            opacity={stroke.opacity}
-            />
+  const canvasContent = (
+    <View style={{width,height}} collapsable={false} pointerEvents={readOnly ? "box-none" : "auto"}>
+      {paintOrder.map(id => (
+        <View key={id} style={StyleSheet.absoluteFill} pointerEvents="box-none">
+          <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+            {visible.filter(stroke => annotationLayerId(stroke) === id).map(stroke => (
+              <Path key={stroke.id} path={buildPath(stroke.points,width,height)}
+                color={stroke.color} style="stroke" strokeWidth={stroke.strokeWidth*width}
+                strokeCap="round" strokeJoin="round" opacity={stroke.opacity}/>
+            ))}
+          </Canvas>
+          <AnnotationObjectLayer objects={visibleObjects.filter(object => annotationLayerId(object) === id)}
+            width={width} height={height} editing={!readOnly} selectedId={selectedId}
+            onFollowLink={onFollowLink} readerTaps={readerTaps}/>
+        </View>
+      ))}
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill,{zIndex:1}]}>
+        {linkDestinations?.map(link => link.targetPosition && (
+          <DestinationCrosshair key={link.id} point={link.targetPosition} width={width} height={height}/>
         ))}
-        </Canvas>
-        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
-           {linkDestinations?.map((link) => link.targetPosition && (
-             <DestinationCrosshair key={link.id} point={link.targetPosition} width={width} height={height} />
-           ))}
-           {pendingLink?.targetPageIndex === pageIndex && pendingLink.targetPosition && (
-             <DestinationCrosshair point={pendingLink.targetPosition} width={width} height={height} active />
-           )}
-         </View>
-        <AnnotationObjectLayer objects={[...objects.filter((object) => !pendingErasedIds.has(object.id))
-          .map((object) => object.id === objectPreview?.id ? objectPreview : object),
-          ...(pendingLink?.pageIndex === pageIndex ? [pendingLink] : [])]}
-          width={width} height={height} editing={!readOnly} selectedId={selectedId} onFollowLink={onFollowLink} readerTaps={readerTaps} />
+        {pendingLink?.targetPageIndex === pageIndex && pendingLink.targetPosition && (
+          <DestinationCrosshair point={pendingLink.targetPosition} width={width} height={height} active/>
+        )}
+      </View>
     </View>
-    );
+  );
 
     if (readOnly) {
     return canvasContent;
