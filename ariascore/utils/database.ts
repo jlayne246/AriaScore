@@ -1452,7 +1452,15 @@ export const saveMusicMetadata = async (
             metadata.created_at ?? new Date().toISOString()
         ]);
 
+        // Keep the base title and metadata title consistent for readers, setlists,
+        // backups and cloud sync. The rename commits with the metadata edit.
+        await db.runAsync(
+            "UPDATE music SET title = ?, updated_at = ? WHERE id = ?",
+            [metadata.title, metadata.updated_at ?? new Date().toISOString(), musicId]
+        );
+
         await db.execAsync('COMMIT');
+        clearCachedCatalogue();
         console.log(`Metadata saved for music ID: ${musicId}`);
     } catch (error) {
         await db.execAsync('ROLLBACK');

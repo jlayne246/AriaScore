@@ -135,3 +135,7 @@ Selected setlists can be published once all referenced scores have cloud revisio
 ### Labels and score conflict selection
 
 Manual score label publication/retrieval preserves shared label UUIDs and colour, and transactional membership changes; label name/identity collisions or competing label edits fail closed. Unused local labels are never deleted. Score conflict UI lists non-deleted competing versions and can publish an explicit reconciliation revision with all current heads as parents. This retains historical revisions and does not automatically overwrite local scores; unresolved local edits/PDF replacement still block applying remote data. Annotation, bookmark, label and setlist conflicts are detected but their full merge/selection UI remains pending.
+
+### Device test correction: edited score titles
+
+Device testing confirmed composer updates while title edits did not propagate. The metadata editor previously saved music_metadata.title without updating music.title, and cloud reads used only the base title. Cloud publication and local selection now prefer nonblank metadata titles (including legacy edits), falling back to the base title; new metadata saves update both columns in the same transaction and invalidate the catalogue cache. Re-publish the renamed score from the originating device and retrieve its new metadata revision on the other device. The PDF blob is unchanged. No native changes.

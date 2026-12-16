@@ -15,6 +15,7 @@ import { SyncEngine } from "../syncEngine";
 import { ScoreBlobService } from "../scoreBlob";
 import { decodeScorePayload, sameScoreContent, scoreWireValue, type ScorePayload, type ScoreMetadata } from "../scorePayload";
 import type { CloudRevision, CloudQuota } from "../types";
+import { CLOUD_SCORE_TITLE_SQL } from "../scoreTitle";
 import { decodeExtra, emptyExtra, extraValue, sameExtra, type ExtraData, type ExtraKind, type PortableBookmark, type PortableLabel } from "../scoreExtras";
 import { loadAnnotationDocument, replaceAnnotationDocumentIfUnchanged } from "../../annotations/annotationRepository";
 import { decodeSetlist, readLocalSetlist, importNewSetlist, sameSetlist, setlistWireValue, type LocalSetlist } from "../setlistPayload";
@@ -29,7 +30,7 @@ export interface CloudSetlist {id:string;name:string;revisionId:string;status:"c
 export interface CloudView { binding: CloudBinding; quota: CloudQuota; local: LocalCloudScore[]; remote: CloudCatalogueItem[]; localSetlists:LocalSetlist[]; remoteSetlists:CloudSetlist[] }
 type Row = LocalCloudScore & { uri: string; originalFilename: string; favourite: number; metadataId: number | null } & ScoreMetadata;
 type Baseline = { revision_id: string; payload: string };
-const localQuery = `SELECT m.id, m.cloud_id AS cloudId, m.title, m.uri, m.original_filename AS originalFilename,
+const localQuery = `SELECT m.id, m.cloud_id AS cloudId, ${CLOUD_SCORE_TITLE_SQL} AS title, m.uri, m.original_filename AS originalFilename,
   m.is_favourite AS favourite, mm.id AS metadataId, mm.document_type AS documentType,
   mm.composer, mm.arranger, mm.editor, mm.publisher, mm.genre, mm.key_signature AS keySignature,
   mm.time_signature AS timeSignature, mm.page_count AS pageCount FROM music m LEFT JOIN music_metadata mm ON m.id=mm.id`;
@@ -116,7 +117,7 @@ async function rowPayload(row: Row, blob: ScorePayload["blob"]): Promise<ScorePa
     } });
 }
 async function view(s: Session): Promise<CloudView> {
-  const local = await s.db.getAllAsync<LocalCloudScore>("SELECT id,cloud_id AS cloudId,title FROM music ORDER BY title COLLATE NOCASE");
+  const local = await s.db.getAllAsync<LocalCloudScore>(`SELECT m.id,m.cloud_id AS cloudId,${CLOUD_SCORE_TITLE_SQL} AS title FROM music m LEFT JOIN music_metadata mm ON m.id=mm.id ORDER BY title COLLATE NOCASE`);
   const localIds = new Set(local.map(row => row.cloudId));
   const ids = await s.db.getAllAsync<{ entity_id: string }>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score'", scopeKey(s.scope));
   const store = new RevisionStore(s.db, s.scope);
