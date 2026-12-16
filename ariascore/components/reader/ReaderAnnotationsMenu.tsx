@@ -795,15 +795,16 @@ export default function ReaderAnnotationsMenu({
           {actionRow("close-outline","Cancel",()=>setMovingId(undefined))}
         </View>
       );
+      const reorder = (index: number, delta: number) => {
+        const next = [...layers];
+        const destination = index + delta;
+        if (destination < 0 || destination >= next.length) return;
+        [next[index], next[destination]] = [next[destination], next[index]];
+        update(next);
+      };
       const target = layers.find(layer=>layer.id===layerActionsId);
       if (target) {
         const index = layers.indexOf(target);
-        const reorder = (delta:number) => {
-          const next=[...layers]; const destination=index+delta;
-          if(destination<0 || destination>=next.length)return;
-          [next[index],next[destination]]=[next[destination],next[index]];
-          update(next);setLayerActionsId(undefined);
-        };
         return <View style={styles.layerPanel}>
           <Text numberOfLines={1} style={{color:colors.secondaryText,fontWeight:"600"}}>{target.name}</Text>
           {actionRow("pencil-outline","Rename",()=>beginName(target))}
@@ -812,8 +813,6 @@ export default function ReaderAnnotationsMenu({
             const next=[...layers];next.splice(index+1,0,{...target,id,name:target.name.slice(0,70)+" copy",locked:false});
             update(next,id,{type:"duplicate",sourceId:target.id,destinationId:id});setLayerActionsId(undefined);
           })}
-          {actionRow("arrow-up-outline","Move up",()=>reorder(-1),index===0)}
-          {actionRow("arrow-down-outline","Move down",()=>reorder(1),index===layers.length-1)}
           {actionRow("swap-horizontal-outline","Move markings",()=>{setLayerActionsId(undefined);setMovingId(target.id);},target.locked||!layers.some(item=>item.id!==target.id&&item.visible&&!item.locked))}
           {actionRow("trash-outline","Delete",()=>Alert.alert("Delete layer?","This removes all markings on this layer and resets the session undo history.",[
             {text:"Cancel",style:"cancel"},
@@ -825,7 +824,7 @@ export default function ReaderAnnotationsMenu({
           ]),layers.length===1||target.locked)}
         </View>;
       }
-      const renderLayer = (layer: AnnotationLayer) => {
+      const renderLayer = (layer: AnnotationLayer, index: number) => {
         const active=layer.id===activeLayerId;
         const count=layerCounts?.[layer.id]??0;
         return <View key={layer.id} style={[styles.layerRow,{backgroundColor:active?colors.selectedBackground:colors.elevated,borderColor:colors.separator}]}>
@@ -840,7 +839,10 @@ export default function ReaderAnnotationsMenu({
           </Pressable>
           {iconButton(layer.locked?"lock-closed-outline":"lock-open-outline",(layer.locked?"Unlock ":"Lock ")+layer.name,()=>update(layers.map(item=>item.id===layer.id?{...item,locked:!item.locked}:item)))}
           {iconButton("ellipsis-vertical","Actions for "+layer.name,()=>setLayerActionsId(layer.id))}
-          {iconButton("swap-vertical-outline","Reorder "+layer.name,()=>setLayerActionsId(layer.id),layers.length<2)}
+          {layers.length > 1 && <View style={styles.layerOrderControls}>
+            {index > 0 ? iconButton("chevron-up","Move "+layer.name+" up",()=>reorder(index,-1)) : null}
+            {index < layers.length-1 ? iconButton("chevron-down","Move "+layer.name+" down",()=>reorder(index,1)) : null}
+          </View>}
         </View>;
       };
       return <View style={styles.layerPanel}>
@@ -1197,6 +1199,7 @@ const styles = StyleSheet.create({
   layerRow: {flexDirection:"row",alignItems:"center",minHeight:58,borderRadius:9,borderBottomWidth:StyleSheet.hairlineWidth,paddingHorizontal:2},
   layerIcon: {width:38,height:44,alignItems:"center",justifyContent:"center"},
   layerTitle: {flex:1,minWidth:0,paddingVertical:8,gap:3},
+  layerOrderControls: {flexDirection:"row",alignItems:"center"},
   layerAction: {flexDirection:"row",alignItems:"center",gap:10,minHeight:44,paddingHorizontal:10,paddingVertical:8,borderRadius:8},
   layerInput: {borderWidth:1,borderRadius:8,padding:12,fontSize:15},
   layerEditorActions: {flexDirection:"row",justifyContent:"flex-end",gap:6},
