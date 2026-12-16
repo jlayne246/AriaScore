@@ -36,7 +36,7 @@ export default function AppAlertHost(){
        <View style={[styles.icon,{backgroundColor:destructive?colors.dangerBackground:colors.selectedBackground}]}><Ionicons name={destructive?"alert-circle-outline":confirmation?"help-circle-outline":"information-circle-outline"} size={26} color={tone}/></View>
        <Text accessibilityRole="header" style={[styles.title,{color:colors.text}]}>{request.title}</Text>
       </View>
-      {!!request.message&&<ScrollView style={styles.scroll} contentContainerStyle={{paddingBottom:4}}><Text selectable style={[styles.message,{color:colors.secondaryText}]}>{request.message}</Text></ScrollView>}
+      {!!request.message&&<ScrollView style={styles.scroll} contentContainerStyle={{paddingBottom:4}}><Text selectable={false} style={[styles.message,{color:colors.secondaryText,backgroundColor:"transparent"}]}>{request.message}</Text></ScrollView>}
       <View style={[styles.actions,stack&&{flexDirection:"column"}]}>
         {actions.map(({button,index})=>{
           const cancel=button.style==="cancel",danger=button.style==="destructive";
