@@ -286,7 +286,7 @@ const LibraryScreen = () => {
       setCloudView(result);
       const local=await getMusicWithAllData();setMusicList(local);
       if(openId){const id=result.local.find(x=>x.cloudId===openId)?.id;const item=local.find(x=>x.id===id);if(item?.uri&&item.id!=null){Keyboard.dismiss();navigation.navigate("Reader",{uri:item.uri,musicId:item.id,origin:"library"});}}
-    }catch(e){const message=e instanceof Error?e.message:"Cloud operation failed";Alert.alert("Cloud & Sync",/https?:\\/\\/|Bearer |access_token|upload_id/i.test(message)?"Cloud operation failed. Check connectivity and authorization.":message);}
+    }catch(e){const message=e instanceof Error?e.message:"Cloud operation failed";Alert.alert("Cloud & Sync",/https?:|Bearer |access_token|upload_id/i.test(message)?"Cloud operation failed. Check connectivity and authorization.":message);}
     finally{cloudLock.current=false;setCloudBusy(false);}
   };
 
