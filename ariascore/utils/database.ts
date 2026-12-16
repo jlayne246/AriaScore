@@ -13,6 +13,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import { randomUUID } from "expo-crypto";
 import { recoverAnnotationRestore, withAnnotationReplacement } from "../src/services/annotations/annotationRepository";
 
+import { requireCloudDisconnected } from "../src/services/cloud/connectionGuard";
 import * as troubleshooting from "./troubleshooting";
 
 import {
@@ -1387,6 +1388,7 @@ async function dropDatabaseTables(
  * Reset the database by dropping app tables and reinitializing the schema.
  */
 export const resetDatabase = async () => {
+  await requireCloudDisconnected();
   await _initPromise;
   const db = await openDatabase();
   const token = randomUUID();

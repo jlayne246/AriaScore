@@ -26,6 +26,7 @@ import { countAnnotations, validateAnnotationRecords } from "../annotations/anno
 import { withAnnotationReplacement } from "../annotations/annotationRepository";
 import { clearCachedCatalogue } from "../../../utils/library/cache";
 import { validateSetlistOrganisation } from "./backup.validation";
+import { requireCloudDisconnected } from "../cloud/connectionGuard";
 import { BackupError } from "./backup.errors";
 
 interface UserVersionRow {
@@ -317,6 +318,7 @@ export class BackupRepository {
     restoredFiles,
     mode,
   }: RestoreLibraryOptions): Promise<RestoreBackupResult> {
+    await requireCloudDisconnected();
     const folders = validateSetlistOrganisation(library);
     const libraryMusicIds = new Set(library.scores.map((score) => score.id));
     const restoredUriMap = new Map(

@@ -15,12 +15,15 @@ import { SyncEngine } from "../syncEngine";
 import { ScoreBlobService } from "../scoreBlob";
 import { decodeScorePayload, sameScoreContent, scoreWireValue, type ScorePayload, type ScoreMetadata } from "../scorePayload";
 import type { CloudRevision, CloudQuota } from "../types";
+import { decodeExtra, emptyExtra, extraValue, sameExtra, type ExtraData, type ExtraKind, type PortableBookmark } from "../scoreExtras";
+import { loadAnnotationDocument, replaceAnnotationDocumentIfUnchanged } from "../../annotations/annotationRepository";
 
 const BINDING = "ariascore.cloud.library.binding.v1";
 const DEVICE = "ariascore.cloud.device.v1";
 export interface CloudBinding { accountId: string; account: string; rootId: string; enabled: boolean }
 export interface LocalCloudScore { id: number; cloudId: string; title: string }
-export interface CloudCatalogueItem { id: string; title: string; revisionId: string; status: "cloud-only" | "on-device" | "update-available" | "conflict" | "unavailable"; versions?: string[] }
+export interface ExtraStatus { kind: ExtraKind; status: "available" | "conflict" | "unavailable"; revisionId: string }
+export interface CloudCatalogueItem { id: string; title: string; revisionId: string; status: "cloud-only" | "on-device" | "update-available" | "conflict" | "unavailable"; versions?: string[]; extras?: ExtraStatus[] }
 export interface CloudView { binding: CloudBinding; quota: CloudQuota; local: LocalCloudScore[]; remote: CloudCatalogueItem[] }
 type Row = LocalCloudScore & { uri: string; originalFilename: string; favourite: number; metadataId: number | null } & ScoreMetadata;
 type Baseline = { revision_id: string; payload: string };
@@ -75,6 +78,10 @@ async function openSession(connect = false) {
     scope TEXT NOT NULL, cloud_id TEXT NOT NULL, revision_id TEXT NOT NULL, payload TEXT NOT NULL,
     PRIMARY KEY(scope, cloud_id)
   );`);
+  await db.execAsync(`CREATE TABLE IF NOT EXISTS cloud_extra_baselines (
+    scope TEXT NOT NULL, kind TEXT NOT NULL, cloud_id TEXT NOT NULL, revision_id TEXT NOT NULL, payload TEXT NOT NULL,
+    PRIMARY KEY(scope,kind,cloud_id)
+  );`);
   if (connect) await AsyncStorage.setItem(BINDING, JSON.stringify(binding));
   let device = await AsyncStorage.getItem(DEVICE);
   if (!device) { device = randomUUID(); await AsyncStorage.setItem(DEVICE, device); }
@@ -122,7 +129,18 @@ async function view(s: Session): Promise<CloudView> {
         const payload = decodeScorePayload(resolved.head.value);
         const base = await baseline(s.db, s.scope, id);
         const status = !localIds.has(id) ? "cloud-only" : base?.revision_id === resolved.head.revisionId ? "on-device" : "update-available";
-        remote.push({ id, title: payload.title, revisionId: resolved.head.revisionId, status });
+        const extras: ExtraStatus[] = [];
+        for (const kind of ["annotation-document","score-bookmarks"] as const) {
+          try {
+            const extra = await store.resolve({ kind, id });
+            if (extra.status === "conflict") extras.push({kind,status:"conflict",revisionId:""});
+            else if (extra.status === "current" && extra.head.operation === "put") {
+              decodeExtra(kind,extra.head.value);
+              extras.push({kind,status:"available",revisionId:extra.head.revisionId});
+            }
+          } catch { extras.push({kind,status:"unavailable",revisionId:""}); }
+        }
+        remote.push({ id, title: payload.title, revisionId: resolved.head.revisionId, status, extras });
       }
     } catch { remote.push({ id, title: "Unresolved cloud score", revisionId: "", status: "unavailable" }); }
   }
@@ -133,11 +151,11 @@ export async function refreshCloud(connect = false): Promise<CloudView> {
 }
 
 /** Explicit publish only. A competing remote edit is never overwritten. */
-export async function publishLocalScore(id: number): Promise<CloudView> {
+export async function publishLocalScore(id: number, expectedCloudId: string): Promise<CloudView> {
   return exclusive(async () => {
     const s = await openSession(); await drain(s);
     const row = await s.db.getFirstAsync<Row>(localQuery + " WHERE m.id=?", id);
-    if (!row || !row.cloudId) throw new Error("Local score unavailable");
+    if (!row || row.cloudId !== expectedCloudId) throw new Error("Local score changed; refresh first.");
     const store = new RevisionStore(s.db, s.scope);
     const entity = { kind: "score" as const, id: row.cloudId };
     const head = await store.resolve(entity);
@@ -225,5 +243,86 @@ export async function downloadCloudScore(cloudId: string, expectedRevision: stri
     }
     clearCachedCatalogue();
     return view(s);
+  });
+}
+
+async function extraBaseline(db:SQLiteDatabase,scope:CloudScope,kind:ExtraKind,id:string) {
+  return db.getFirstAsync<Baseline>("SELECT revision_id,payload FROM cloud_extra_baselines WHERE scope=? AND kind=? AND cloud_id=?",scopeKey(scope),kind,id);
+}
+async function saveExtraBaseline(db:SQLiteDatabase,scope:CloudScope,rev:CloudRevision,extra:ExtraData) {
+  await db.runAsync(`INSERT INTO cloud_extra_baselines(scope,kind,cloud_id,revision_id,payload) VALUES (?,?,?,?,?)
+    ON CONFLICT(scope,kind,cloud_id) DO UPDATE SET revision_id=excluded.revision_id,payload=excluded.payload`,
+    scopeKey(scope),extra.kind,rev.entity.id,rev.revisionId,JSON.stringify(extraValue(extra)));
+}
+async function readExtra(db:SQLiteDatabase,kind:ExtraKind,localId:number,pdfHash:string):Promise<ExtraData> {
+  if(kind==="annotation-document")return decodeExtra(kind,{pdfHash,document:await loadAnnotationDocument(localId)});
+  const bookmarks=await db.getAllAsync<PortableBookmark>(
+    "SELECT cloud_id AS id,page_number AS page,label,created_at AS createdAt FROM music_bookmarks WHERE music_id=? ORDER BY cloud_id",localId);
+  return decodeExtra(kind,{pdfHash,bookmarks});
+}
+async function extraContext(s:Session,id:string) {
+  const row=await s.db.getFirstAsync<Row>(localQuery+" WHERE m.cloud_id=?",id);
+  if(!row)throw new Error("Download the score before synchronizing its annotations or bookmarks.");
+  const head=await new RevisionStore(s.db,s.scope).resolve({kind:"score",id});
+  if(head.status!=="current"||head.head.operation!=="put")throw new Error("Resolve the score version first.");
+  const payload=decodeScorePayload(head.head.value);
+  const hash=await fingerprintFile(row.uri);
+  if(hash.sha256!==payload.blob.sha256||hash.bytes!==payload.blob.bytes)throw new Error("The local and cloud PDF versions differ.");
+  return {row,pdfHash:hash.sha256};
+}
+export async function publishScoreExtra(id:string,kind:ExtraKind):Promise<CloudView>{
+  return exclusive(async()=>{
+    const s=await openSession();await drain(s);
+    const {row,pdfHash}=await extraContext(s,id);
+    const extra=await readExtra(s.db,kind,row.id,pdfHash);
+    const entity={kind,id};
+    const head=await new RevisionStore(s.db,s.scope).resolve(entity);
+    const base=await extraBaseline(s.db,s.scope,kind,id);
+    if(head.status==="conflict"||(head.status==="current"&&head.head.revisionId!==base?.revision_id))
+      throw new Error("Competing cloud supplement found. Retrieve or reconcile it first.");
+    if(base&&sameExtra(decodeExtra(kind,JSON.parse(base.payload)),extra)&&head.status==="current")return view(s);
+    const rev:CloudRevision={schemaVersion:1,entity,revisionId:randomUUID(),deviceId:s.device,
+      parentRevisionIds:head.status==="current"?[head.head.revisionId]:[],operation:"put",value:extraValue(extra)};
+    await s.db.withExclusiveTransactionAsync(async tx=>{
+      const check=await tx.getFirstAsync<{id:number}>("SELECT id FROM music WHERE cloud_id=?",id);
+      if(check?.id!==row.id)throw new Error("Local score changed");
+      await new RevisionStore(tx,s.scope).recordLocal(rev);
+      await saveExtraBaseline(tx,s.scope,rev,extra);
+    });
+    await drain(s);return view(s);
+  });
+}
+export async function downloadScoreExtra(id:string,kind:ExtraKind,revisionId:string):Promise<CloudView>{
+  return exclusive(async()=>{
+    const s=await openSession();await drain(s);
+    const {row,pdfHash}=await extraContext(s,id);
+    const head=await new RevisionStore(s.db,s.scope).resolve({kind,id});
+    if(head.status!=="current"||head.head.operation!=="put"||head.head.revisionId!==revisionId)throw new Error("Cloud supplement changed; refresh first.");
+    const rev=head.head;
+    const incoming=decodeExtra(kind,rev.value);
+    if(incoming.pdfHash!==pdfHash)throw new Error("Cloud supplement is for a different PDF.");
+    const base=await extraBaseline(s.db,s.scope,kind,id);
+    const current=await readExtra(s.db,kind,row.id,pdfHash);
+    const unchanged=base&&sameExtra(decodeExtra(kind,JSON.parse(base.payload)),current);
+    if(!sameExtra(current,incoming)&&!unchanged&&!(!base&&emptyExtra(current)))throw new Error("Local annotations or bookmarks have unsynced changes. Both versions are preserved.");
+    if(incoming.kind==="annotation-document"&&current.kind==="annotation-document"){
+      // Annotation storage has a separate DB. CAS serializes with editor writes.
+      // If interrupted after applying, the identical-value check makes retry safe.
+      const identity=await s.db.getFirstAsync<{id:number}>("SELECT id FROM music WHERE cloud_id=?",id);
+      if(identity?.id!==row.id)throw new Error("Local score changed");
+      if(!sameExtra(current,incoming))await replaceAnnotationDocumentIfUnchanged(row.id,current.document,incoming.document);
+      await saveExtraBaseline(s.db,s.scope,rev,incoming);
+    }else if(incoming.kind==="score-bookmarks"){
+      await s.db.withExclusiveTransactionAsync(async tx=>{
+        const identity=await tx.getFirstAsync<{id:number}>("SELECT id FROM music WHERE cloud_id=?",id);
+        if(identity?.id!==row.id||!sameExtra(await readExtra(tx,kind,row.id,pdfHash),current))throw new Error("Local bookmarks changed");
+        if(!sameExtra(current,incoming)){
+          await tx.runAsync("DELETE FROM music_bookmarks WHERE music_id=?",row.id);
+          for(const b of incoming.bookmarks)await tx.runAsync("INSERT INTO music_bookmarks(music_id,page_number,label,created_at,cloud_id) VALUES (?,?,?,?,?)",row.id,b.page,b.label,b.createdAt,b.id);
+        }
+        await saveExtraBaseline(tx,s.scope,rev,incoming);
+      });
+    }
+    clearCachedCatalogue();return view(s);
   });
 }
