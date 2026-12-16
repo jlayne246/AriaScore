@@ -74,7 +74,7 @@ const LibraryAlphabetIndex = ({
       : [...ALPHABET];
 
   if (available.has("#")) {
-    letters.push("#");
+    letters.unshift("#");
   }
 
   const clearIndicatorTimer = useCallback(() => {
