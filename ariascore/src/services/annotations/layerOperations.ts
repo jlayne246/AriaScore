@@ -1,6 +1,6 @@
 import { annotationLayerId, type Annotation, type AnnotationLayer } from "./types";
 
-export type LayerOperation = { type: "duplicate"; sourceId: string; destinationId: string } | { type: "delete"; sourceId: string } | { type: "move"; sourceId: string; destinationId: string };
+export type LayerOperation = { type: "duplicate" | "copy"; sourceId: string; destinationId: string } | { type: "delete"; sourceId: string } | { type: "move"; sourceId: string; destinationId: string };
 
 export function orderedVisibleAnnotations(annotations: Annotation[], layers: AnnotationLayer[]): Annotation[] {
   const order = new Map(layers.map((layer, index) => [layer.id, index]));

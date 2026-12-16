@@ -273,6 +273,7 @@ export default function ReaderAnnotationsMenu({
   const [layerName, setLayerName] = useState("");
   const [renamingId, setRenamingId] = useState<string>();
   const [movingId, setMovingId] = useState<string>();
+  const [transferMode, setTransferMode] = useState<"move" | "copy">("move");
   const [layerActionsId, setLayerActionsId] = useState<string>();
   const [deleteLayerId, setDeleteLayerId] = useState<string>();
   const deletingLayer = layers?.find(layer => layer.id === deleteLayerId);
@@ -795,9 +796,9 @@ export default function ReaderAnnotationsMenu({
       );
       if (movingId) return (
         <View style={styles.layerPanel}>
-          <Text style={{color:colors.secondaryText}}>Move all markings to:</Text>
+          <Text style={{color:colors.secondaryText}}>{transferMode === "copy" ? "Copy all markings to:" : "Move all markings to:"}</Text>
           {layers.filter(item=>item.id!==movingId && item.visible && !item.locked).map(item=>
-            <View key={item.id}>{actionRow("layers-outline",item.name,()=>{update(layers,item.id,{type:"move",sourceId:movingId,destinationId:item.id});setMovingId(undefined);})}</View>)}
+            <View key={item.id}>{actionRow("layers-outline",item.name,()=>{update(layers,item.id,{type:transferMode,sourceId:movingId,destinationId:item.id});setMovingId(undefined);})}</View>)}
           {actionRow("close-outline","Cancel",()=>setMovingId(undefined))}
         </View>
       );
@@ -818,7 +819,8 @@ export default function ReaderAnnotationsMenu({
             const next=[...layers];next.splice(index+1,0,{...target,id,name:target.name.slice(0,70)+" copy",locked:false});
             update(next,id,{type:"duplicate",sourceId:target.id,destinationId:id});setLayerActionsId(undefined);
           },false,false,"Create an independent copy")}
-          {actionRow("swap-horizontal-outline","Move markings",()=>{setLayerActionsId(undefined);setMovingId(target.id);},target.locked||!layers.some(item=>item.id!==target.id&&item.visible&&!item.locked),false,"Transfer annotations to another layer")}
+          {actionRow("swap-horizontal-outline","Move markings",()=>{setTransferMode("move");setLayerActionsId(undefined);setMovingId(target.id);},target.locked||!layers.some(item=>item.id!==target.id&&item.visible&&!item.locked),false,"Transfer annotations to another layer")}
+          {actionRow("copy-outline","Copy markings",()=>{setTransferMode("copy");setLayerActionsId(undefined);setMovingId(target.id);},!layers.some(item=>item.id!==target.id&&item.visible&&!item.locked),false,"Copy annotations to another existing layer")}
           <View style={[styles.layersEntryDivider,{backgroundColor:colors.separator}]}/>
           {actionRow("trash-outline","Delete layer",()=>setDeleteLayerId(target.id),layers.length===1||target.locked,true,"Remove layer and its annotations")}
         </View>;
@@ -1014,7 +1016,7 @@ export default function ReaderAnnotationsMenu({
 
   const actionLayer = managingLayers ? layers?.find(layer => layer.id === layerActionsId) : undefined;
   const panelTitle =
-    managingLayers ? (editingLayerName ? (renamingId ? "Rename layer" : "New layer") : movingId ? "Move markings" : actionLayer ? actionLayer.name : "Layers") : managingLinks
+    managingLayers ? (editingLayerName ? (renamingId ? "Rename layer" : "New layer") : movingId ? (transferMode === "copy" ? "Copy markings" : "Move markings") : actionLayer ? actionLayer.name : "Layers") : managingLinks
       ? "Manage Links"
       : category ??
         configuredTool?.label ??

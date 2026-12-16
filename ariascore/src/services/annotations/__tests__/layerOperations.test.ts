@@ -20,3 +20,9 @@ test("topmost listed layer paints last, including mixed annotation types",()=>{
   const ordered=orderedVisibleAnnotations([pen,text,other],[layers[0],{...layers[1],visible:true}]);
   expect(groupAnnotationsByLayer(ordered)).toEqual([[text,other],[pen]]);
 });
+
+test("copy appends independent markings to an existing layer without removing originals",()=>{
+  const result=applyLayerOperation([pen,other],{type:"copy",sourceId:"default",destinationId:"b"},()=>"copied");
+  expect(result).toEqual([pen,other,{...pen,id:"copied",layerId:"b"}]);
+  expect(applyLayerOperation(result,{type:"delete",sourceId:"default"},()=>"unused")).toEqual([other,{...pen,id:"copied",layerId:"b"}]);
+});
