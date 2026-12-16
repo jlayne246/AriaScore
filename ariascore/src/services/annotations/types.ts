@@ -42,7 +42,19 @@ export interface AnnotationPoint {
   pressure?: number;
 }
 
+export interface AnnotationLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  locked: boolean;
+}
+
+export const DEFAULT_LAYER_ID = "default";
+export const defaultAnnotationLayers = (): AnnotationLayer[] => [{ id: DEFAULT_LAYER_ID, name: "Default", visible: true, locked: false }];
+export const annotationLayerId = (annotation: { layerId?: string }): string => annotation.layerId ?? DEFAULT_LAYER_ID;
+
 interface AnnotationBase {
+  layerId?: string;
   id: string;
   pageIndex: number;
   color: string;

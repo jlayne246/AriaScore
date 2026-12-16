@@ -96,9 +96,9 @@ import { AnnotationToolbar }
 import { getContainedPageRect } from '../src/services/annotations/pageGeometry';
 import type { ReaderTapRef } from "../src/services/annotations/AnnotationObjectLayer";
 import { annotationColorSwatches, defaultAnnotationPreferences, loadAnnotationPreferences, saveAnnotationPreferences } from "../src/services/annotations/annotationPreferences";
-import { isAnnotationObject, isDrawingTool, type Annotation, type AnnotationObject, type AnnotationPoint, type DrawingSettings, type LinkAnnotation, type StrokeAnnotation } from '../src/services/annotations/types';
+import { annotationLayerId, defaultAnnotationLayers, DEFAULT_LAYER_ID, type AnnotationLayer, isAnnotationObject, isDrawingTool, type Annotation, type AnnotationObject, type AnnotationPoint, type DrawingSettings, type LinkAnnotation, type StrokeAnnotation } from '../src/services/annotations/types';
 import {
-  loadAnnotations,
+  loadAnnotationDocument,
   saveAnnotations,
 } from "../src/services/annotations/annotationRepository";
 import { ZoomablePage } from
@@ -221,6 +221,7 @@ type RenderedPageProps = {
   pageNumber: number;
 
   annotationMode: boolean;
+  editableLayerId?: string;
   strokes: Annotation[];
   selectedId?: string;
   pendingLink?: LinkAnnotation;
@@ -249,6 +250,7 @@ const RenderedPage = React.memo(
     pageNumber,
 
     annotationMode,
+    editableLayerId,
     strokes,
 
     selectedId,
@@ -421,6 +423,7 @@ const RenderedPage = React.memo(
                 width={pageRect.width}
                 height={pageRect.height}
 
+                editableLayerId={editableLayerId}
                 strokes={ink}
                 objects={objects}
 
@@ -454,6 +457,7 @@ const RenderedPage = React.memo(
 
                 readOnly={
                   !annotationMode ||
+                  !editableLayerId ||
                   annotationSaving
                 }
 
@@ -1079,6 +1083,13 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const annotations =
     annotationState.entries[annotationState.index] ?? [];
 
+  const [layers, setLayers] = useState<AnnotationLayer[]>(defaultAnnotationLayers);
+  const [activeLayerId, setActiveLayerId] = useState(DEFAULT_LAYER_ID);
+  const layerSnapshotRef = useRef<AnnotationLayer[]>(defaultAnnotationLayers());
+  const activeLayerSnapshotRef = useRef(DEFAULT_LAYER_ID);
+  const activeLayer = layers.find(layer => layer.id === activeLayerId);
+  const editableLayerId = activeLayer?.visible && !activeLayer.locked ? activeLayerId : undefined;
+  const visibleAnnotations = useMemo(() => annotations.filter(item => layers.some(layer => layer.id === annotationLayerId(item) && layer.visible)), [annotations, layers]);
   const annotationPageViews = useRef(new Map<number, ViewInstance>());
   const registerAnnotationPage = useCallback((page: number, node: ViewInstance | null) => {
     if (node) annotationPageViews.current.set(page, node);
@@ -1089,16 +1100,16 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [linkTarget, setLinkTarget] = useState<{ pageIndex: number; point?: AnnotationPoint; scale: number }>();
   const linkDestinationsByPage = useMemo(() => {
     const destinations = new Map<number, LinkAnnotation[]>();
-    for (const annotation of annotations) {
+    for (const annotation of visibleAnnotations) {
       if (annotation.type !== "link" || !annotation.targetPosition) continue;
       const links = destinations.get(annotation.targetPageIndex);
       if (links) links.push(annotation);
       else destinations.set(annotation.targetPageIndex, [annotation]);
     }
     return destinations;
-  }, [annotations]);
+  }, [visibleAnnotations]);
   const [annotationText, setAnnotationText] = useState("");
-  const selectedAnnotation = annotations.find((item): item is AnnotationObject => item.id === selectedAnnotationId && isAnnotationObject(item));
+  const selectedAnnotation = visibleAnnotations.find((item): item is AnnotationObject => item.id === selectedAnnotationId && annotationLayerId(item) === editableLayerId && isAnnotationObject(item));
   const [annotationsVisible, setAnnotationsVisible] = useState(true);
 
   const [loadedAnnotationMusicId, setLoadedAnnotationMusicId] =
@@ -1120,7 +1131,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
 
     const grouped = new Map<number, Annotation[]>();
 
-    for (const stroke of annotations) {
+    for (const stroke of visibleAnnotations) {
       const page = stroke.pageIndex;
 
       const existing = grouped.get(page);
@@ -1155,7 +1166,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
     previousPageStrokesRef.current = result;
 
     return result;
-  }, [annotations, annotationsReady]);
+  }, [visibleAnnotations, annotationsReady]);
 
   const getPageStrokes = useCallback(
     (pageIndex: number) =>
@@ -2460,6 +2471,8 @@ const handleReaderMenuClose = () => {
     setPendingLink(undefined);
 
     annotationSnapshotRef.current = [];
+    setLayers(defaultAnnotationLayers());
+    setActiveLayerId(DEFAULT_LAYER_ID);
 
     setAnnotationState({
       entries: [[]],
@@ -2468,11 +2481,14 @@ const handleReaderMenuClose = () => {
 
     const initialiseAnnotations = async () => {
       try {
-        const saved = await loadAnnotations(musicId);
+        const document = await loadAnnotationDocument(musicId);
+        const saved = document.annotations;
 
         if (cancelled) return;
 
         annotationSnapshotRef.current = saved;
+        setLayers(document.layers);
+        setActiveLayerId(document.layers.find(layer => layer.visible && !layer.locked)?.id ?? document.layers[0].id);
 
         setAnnotationState({
             entries: [saved],
@@ -2573,6 +2589,7 @@ const handleReaderMenuClose = () => {
 
   const handleAddStroke = useCallback(
     (stroke: StrokeAnnotation) => {
+      if (!editableLayerId) return;
       console.log("[Annotation] Adding stroke:", {
         id: stroke.id,
         pageIndex: stroke.pageIndex,
@@ -2584,21 +2601,21 @@ const handleReaderMenuClose = () => {
           return current;
         }
 
-        return [...current, stroke];
+        return [...current, { ...stroke, layerId: editableLayerId }];
       });
     },
-    [commitAnnotations]
+    [commitAnnotations, editableLayerId]
   );
 
   const handleEraseStrokes = useCallback(
     (ids: string[]) => {
-      if (ids.length === 0) return;
+      if (ids.length === 0 || !editableLayerId) return;
 
       const removedIds = new Set(ids);
 
       commitAnnotations((current) => {
         const next = current.filter(
-          (stroke) => !removedIds.has(stroke.id)
+          (stroke) => annotationLayerId(stroke) !== editableLayerId || !removedIds.has(stroke.id)
         );
 
         // Avoid creating an empty history operation
@@ -2608,24 +2625,25 @@ const handleReaderMenuClose = () => {
           : next;
       });
     },
-    [commitAnnotations]
+    [commitAnnotations, editableLayerId]
   );
 
   const commitObject = useCallback(
     (object: AnnotationObject, replace = false) => {
+      if (!editableLayerId) return;
       commitAnnotations((current) =>
         replace
           ? current.map((item) =>
-              item.id === object.id ? object : item
+              item.id === object.id && annotationLayerId(item) === editableLayerId ? { ...object, layerId: editableLayerId } : item
             )
-          : [...current, object]
+          : [...current, { ...object, layerId: editableLayerId }]
       );
 
       if (!replace) {
         setSelectedAnnotationId(object.id);
       }
     },
-    [commitAnnotations]
+    [commitAnnotations, editableLayerId]
   );
 
   const finishLink = useCallback((pageIndex: number, point?: AnnotationPoint) => {
@@ -2635,7 +2653,7 @@ const handleReaderMenuClose = () => {
   }, [commitObject, pendingLink]);
 
   const placeAnnotationObject = useCallback((pageIndex: number, position: AnnotationPoint, existing?: AnnotationObject, size?: number, options?: DrawingSettings) => {
-    if ((!annotationMode && !options) || annotationSavingRef.current) return;
+    if ((!annotationMode && !options) || annotationSavingRef.current || !editableLayerId) return;
     const now = Date.now();
     if (existing) {
       commitObject({ ...existing, position, size: size ?? existing.size, updatedAt: now }, true);
@@ -2678,7 +2696,7 @@ const handleReaderMenuClose = () => {
             }
       );
     }
-  }, [annotationMode, commitObject, drawingSettings]);
+  }, [annotationMode, commitObject, drawingSettings, editableLayerId]);
 
   const updateSelectedAnnotation = (settings: DrawingSettings) => {
     if (!selectedAnnotation) return;
@@ -2752,6 +2770,8 @@ const handleReaderMenuClose = () => {
 
     // Capture the saved state before editing.
     annotationSnapshotRef.current = annotations;
+    layerSnapshotRef.current = layers;
+    activeLayerSnapshotRef.current = activeLayerId;
 
     // Start a fresh undo/redo history for this session.
     setAnnotationState({
@@ -2765,6 +2785,8 @@ const handleReaderMenuClose = () => {
 
   const activateAnnotationTool = (options: DrawingSettings) => {
     if (!annotationsReady || !annotationPreferencesReady || annotationSavingRef.current) return;
+    if (!editableLayerId) { Alert.alert("Choose a layer", "Select a visible, unlocked layer before annotating."); return; }
+    setAnnotationsVisible(true);
     changeDrawingSettings(options);
     if (!annotationMode) {
       enterAnnotationMode();
@@ -2784,6 +2806,8 @@ const handleReaderMenuClose = () => {
       entries: [annotationSnapshotRef.current],
       index: 0,
     });
+    setLayers(layerSnapshotRef.current);
+    setActiveLayerId(activeLayerSnapshotRef.current);
 
     setAnnotationMode(false);
     setSelectedAnnotationId(undefined);
@@ -2809,7 +2833,8 @@ const handleReaderMenuClose = () => {
     try {
       await saveAnnotations(
         savingMusicId,
-        savedSnapshot
+        savedSnapshot,
+        layers
       );
 
       annotationSnapshotRef.current =
@@ -3883,7 +3908,23 @@ const handleReaderMenuClose = () => {
     };
   };
 
+  const changeLayers = async (next: AnnotationLayer[], activeId: string) => {
+    if (!annotationsReady || annotationSavingRef.current) return;
+    if (annotationMode) {
+      setLayers(next); setActiveLayerId(activeId); setSelectedAnnotationId(undefined); setPendingLink(undefined); return;
+    }
+    annotationSavingRef.current = true; setAnnotationSaving(true);
+    try {
+      await saveAnnotations(musicId, annotations, next);
+      setLayers(next); setActiveLayerId(activeId); setSelectedAnnotationId(undefined); setPendingLink(undefined);
+    } catch (error) { Alert.alert("Unable to save layers", String(error)); }
+    finally { annotationSavingRef.current = false; setAnnotationSaving(false); }
+  };
+
   const annotationsMenuProps: ReaderAnnotationsMenuProps = {
+    layers, activeLayerId,
+    onChangeLayers: changeLayers,
+    layerCounts: Object.fromEntries(layers.map(layer => [layer.id, annotations.filter(item => annotationLayerId(item) === layer.id).length])),
     settings: drawingSettings,
     disabled: !annotationsReady || !annotationPreferencesReady || annotationSaving,
     onOpen: handleReaderMenuOpen,
@@ -3902,7 +3943,7 @@ const handleReaderMenuClose = () => {
         ? previous.favoriteSymbols.filter((item) => item !== glyph) : [...previous.favoriteSymbols, glyph] });
     },
     onDropSymbol: dropAnnotationSymbol,
-    links: annotations.filter((item): item is LinkAnnotation => item.type === "link"),
+    links: visibleAnnotations.filter((item): item is LinkAnnotation => item.type === "link" && annotationLayerId(item) === editableLayerId),
     onChooseLink: (link) => {
       activateAnnotationTool({ ...drawingSettings, ...annotationPreferences.tools.link, tool: "link" });
       goToPage(link.pageIndex + 1, { showChrome: false });
@@ -4568,7 +4609,7 @@ const handleDeleteBookmark = async (
                 scoreAttribution={attribution ?? undefined}
                 scoreThumbnail={thumbnailImages[currentPage] ?? pageImages[currentPage]?.uri}
                 requestScoreThumbnail={() => void renderThumbnail(currentPage)}
-                scoreAnnotations={annotations}
+                scoreAnnotations={visibleAnnotations}
                 scoreMusicId={musicId}
                 onSelectAction={handleReaderToolAction}
 
@@ -4822,6 +4863,7 @@ const handleDeleteBookmark = async (
                           : EMPTY_PAGE_STROKES,
 
                       drawingSettings,
+                      editableLayerId,
 
                       selectedId:
                         selectedAnnotationId,

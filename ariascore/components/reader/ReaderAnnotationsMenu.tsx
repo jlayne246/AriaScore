@@ -11,6 +11,8 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BackHandler,
   Keyboard,
+  Pressable,
+  TextInput,
   ScrollView,
   StyleSheet,
   Text,
@@ -49,6 +51,7 @@ import {
 
 import type {
   AnnotationObject,
+  AnnotationLayer,
   DrawingSettings,
   AnnotationTool,
   LinkAnnotation,
@@ -111,6 +114,10 @@ const isDrawingConfiguration = (
   tool === "eraser";
 
 export interface ReaderAnnotationsMenuProps {
+  layers?: AnnotationLayer[];
+  activeLayerId?: string;
+  layerCounts?: Record<string, number>;
+  onChangeLayers?: (layers: AnnotationLayer[], activeId: string) => void | Promise<void>;
   disabled?: boolean;
 
   editing?: boolean;
@@ -167,6 +174,7 @@ export interface ReaderAnnotationsMenuProps {
 
 export default function ReaderAnnotationsMenu({
   settings,
+  layers, activeLayerId, layerCounts, onChangeLayers,
   onChange,
   onActivate,
 
@@ -256,6 +264,9 @@ export default function ReaderAnnotationsMenu({
     setCategory,
   ] = useState<string>();
 
+  const [managingLayers, setManagingLayers] = useState(false);
+  const [layerName, setLayerName] = useState("");
+  const [renamingId, setRenamingId] = useState<string>();
   const [
     managingLinks,
     setManagingLinks,
@@ -409,6 +420,8 @@ export default function ReaderAnnotationsMenu({
     handleSymbolPreviewChange(undefined);;
     setCategory(undefined);
     setManagingLinks(false);
+    setManagingLayers(false);
+    setLayerName(""); setRenamingId(undefined);
 
     setDraft(
       selected
@@ -590,6 +603,7 @@ export default function ReaderAnnotationsMenu({
   const handleBack = () => {
     handleSymbolPreviewChange(undefined);;
 
+    if (managingLayers) { setManagingLayers(false); return; }
     if (managingLinks) {
       setManagingLinks(false);
       return;
@@ -721,6 +735,27 @@ export default function ReaderAnnotationsMenu({
   };
 
   const renderContent = () => {
+    if (managingLayers && layers && onChangeLayers) {
+      const update = (next: AnnotationLayer[], active = activeLayerId ?? next[0].id) => { void onChangeLayers(next, active); };
+      const button = (label: string, action: () => void) => <Pressable accessibilityRole="button" onPress={action} style={{ padding: 10 }}><Text style={{ color: colors.accent }}>{label}</Text></Pressable>;
+      return <View style={{ padding: 12, gap: 8 }}>
+        {layers.map(layer => <View key={layer.id} style={{ borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, paddingBottom: 6 }}>
+          <Pressable accessibilityRole="button" onPress={() => update(layers, layer.id)} style={{ paddingVertical: 8 }}><Text style={{ color: colors.text, fontWeight: layer.id === activeLayerId ? "bold" : "normal" }}>{layer.name}{layer.id === activeLayerId ? "  ✓" : ""}</Text><Text style={{ color: colors.secondaryText }}>{layerCounts?.[layer.id] ?? 0} annotations</Text></Pressable>
+          <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+            {button(layer.visible ? "Hide" : "Show", () => update(layers.map(item => item.id === layer.id ? { ...item, visible: !item.visible } : item)))}
+            {button(layer.locked ? "Unlock" : "Lock", () => update(layers.map(item => item.id === layer.id ? { ...item, locked: !item.locked } : item)))}
+            {button("Rename", () => { setRenamingId(layer.id); setLayerName(layer.name); })}
+          </View>
+        </View>)}
+        <TextInput accessibilityLabel="Layer name" placeholder="Layer name" placeholderTextColor={colors.secondaryText} value={layerName} onChangeText={setLayerName} maxLength={80} style={{ color: colors.text, borderWidth: 1, borderColor: colors.separator, borderRadius: 6, padding: 10 }}/>
+        {button(renamingId ? "Save name" : "Add layer", () => {
+          const name = layerName.trim(); if (!name) return;
+          if (renamingId) update(layers.map(layer => layer.id === renamingId ? { ...layer, name } : layer));
+          else { const id = Date.now() + "-" + Math.random().toString(36).slice(2); update([...layers, { id, name, visible: true, locked: false }], id); }
+          setRenamingId(undefined); setLayerName(""); Keyboard.dismiss();
+        })}
+      </View>;
+    }
     if (managingLinks) {
       return (
         <LinkManagementMenu
@@ -883,14 +918,14 @@ export default function ReaderAnnotationsMenu({
         : "Annotations";
 
   const panelTitle =
-    managingLinks
+    managingLayers ? "Layers" : managingLinks
       ? "Manage Links"
       : category ??
         configuredTool?.label ??
         "Annotations";
 
   const canGoBack =
-    !!draft &&
+    managingLayers || !!draft &&
     (
       !editingSelected ||
       !!category ||
@@ -917,7 +952,7 @@ export default function ReaderAnnotationsMenu({
   ].join(":");
 
   const requiresConfirmation =
-    !!draft && !managingLinks;
+    !!draft && !managingLinks && !managingLayers;
 
   const confirmLabel =
     editingSelected
@@ -1046,6 +1081,7 @@ export default function ReaderAnnotationsMenu({
 
               style={styles.scroll}
             >
+              {!managingLayers && !!onChangeLayers && !editingSelected && <Pressable accessibilityRole="button" onPress={() => { pendingDrawingToolRef.current = undefined; setManagingLayers(true); }} style={{ flexDirection: "row", alignItems: "center", padding: 12, gap: 8 }}><Ionicons name="layers-outline" size={22} color={colors.accent}/><Text style={{ color: colors.text, flex: 1 }}>Layers · {layers?.find(layer => layer.id === activeLayerId)?.name ?? "Default"}</Text><Ionicons name="chevron-forward" size={18} color={colors.secondaryText}/></Pressable>}
               {renderContent()}
             </ScrollView>
           </View>

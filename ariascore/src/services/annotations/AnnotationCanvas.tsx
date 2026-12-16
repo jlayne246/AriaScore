@@ -32,6 +32,7 @@ interface Props {
   width: number;
   height: number;
   strokes: StrokeAnnotation[];
+  editableLayerId?: string;
   objects?: AnnotationObject[];
   selectedId?: string;
   readerTaps?: ReaderTapRef[];
@@ -243,6 +244,7 @@ export function AnnotationCanvas({
   width,
   height,
   strokes,
+  editableLayerId,
   objects = emptyObjects,
   selectedId,
   readerTaps,
@@ -324,6 +326,7 @@ export function AnnotationCanvas({
     const newlyErased: string[] = [];
 
     for (const stroke of settings.eraserBehavior === "objects" ? [] : strokes) {
+      if (editableLayerId !== undefined && (stroke.layerId ?? "default") !== editableLayerId) continue;
       if (erasedIdsRef.current.has(stroke.id)) {
         continue;
       }
@@ -345,6 +348,7 @@ export function AnnotationCanvas({
 
     if (settings.eraserBehavior === "objects" || settings.eraserBehavior === "all") {
       for (const object of objects) {
+        if (editableLayerId !== undefined && (object.layerId ?? "default") !== editableLayerId) continue;
         if (erasedIdsRef.current.has(object.id)) continue;
         const steps = Math.max(1, Math.ceil(Math.hypot((point.x - previous.x) * width, (point.y - previous.y) * height) / 10));
         let hit = false;
@@ -396,7 +400,7 @@ export function AnnotationCanvas({
       const selected = !pendingLink ? objects.find((object) => object.id === selectedId) : undefined;
       const box = selected ? objectBounds(selected, width, height) : undefined;
       const resize = !!box && Math.hypot(point.x * width - box.left - box.width, point.y * height - box.top - box.height) <= 14;
-      const existing = resize ? selected : !pendingLink ? [...objects].reverse().find((object) => objectHit(object, point, width, height)) : undefined;
+      const existing = resize ? selected : !pendingLink ? [...objects].reverse().find((object) => (editableLayerId === undefined || (object.layerId ?? "default") === editableLayerId) && objectHit(object, point, width, height)) : undefined;
       objectGesture.current = { start: point, existing, resize };
       return;
     }
