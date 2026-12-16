@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import SettingsSection from "./SettingsSection";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { googleDriveAuthAvailable } from "../../src/services/cloud/drive/nativeAuth";
-import { disconnectCloud, downloadCloudScore, downloadScoreExtra, getCloudBinding, publishLocalScore, publishScoreExtra, refreshCloud, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
+import { disconnectCloud, downloadCloudScore, downloadScoreExtra, getCloudBinding, publishLocalScore, publishScoreExtra, publishSetlist, downloadSetlist, refreshCloud, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
 
 export default function CloudLibrarySection() {
   const { colors } = useAppTheme();
@@ -17,6 +17,7 @@ export default function CloudLibrarySection() {
   const [showLocal,setShowLocal] = useState(false);
   const [showRemote,setShowRemote] = useState(false);
   const [limit,setLimit] = useState(20);
+  const [showSetlists,setShowSetlists] = useState(false);
   useEffect(() => { void getCloudBinding().then(setBinding).catch(() => setError("Cloud connection could not be read.")); }, []);
   if (Constants.expoConfig?.extra?.appVariant !== "preview" || !googleDriveAuthAvailable()) return null;
   const execute = async (action: () => Promise<CloudView>) => {
@@ -74,7 +75,21 @@ export default function CloudLibrarySection() {
             {button("Publish bookmarks",()=>Alert.alert("Publish bookmarks?",item.title+" bookmarks will be uploaded.",[{text:"Cancel",style:"cancel"},{text:"Publish",onPress:()=>{void execute(()=>publishScoreExtra(item.cloudId,"score-bookmarks"));}}]),"cloud-upload-outline")}
           </>}
         </View>)}
-        {((showLocal&&local.length>limit)||(showRemote&&remote.length>limit))&&button("Show more",()=>setLimit(n=>n+20),"add-circle-outline")}
+        {button("Setlists & folders",()=>setShowSetlists(!showSetlists),showSetlists?"chevron-up":"chevron-down")}
+        {showSetlists&&<>
+          <Text style={{color:colors.secondaryText,fontSize:13}}>Publish referenced scores first. Cloud setlists can be imported with their nested folder paths, notes and ordered entries once all referenced scores are downloaded.</Text>
+          {data.remoteSetlists.filter(x=>matches(x.name)).slice(0,limit).map(item=><View key={item.id} style={{borderTopWidth:1,borderTopColor:colors.separator,paddingVertical:8}}>
+            <Text style={{color:colors.text,fontWeight:"500"}}>{item.name}</Text>
+            <Text style={{color:colors.secondaryText}}>{item.entryCount} entries · {item.status.replace(/-/g," ")}</Text>
+            {item.status==="cloud-only"&&button("Download setlist & folders",()=>{void execute(()=>downloadSetlist(item.id,item.revisionId));},"cloud-download-outline")}
+            {item.status==="update-available"&&<Text style={{color:colors.secondaryText}}>Existing setlist update requires reconciliation; local data preserved.</Text>}
+          </View>)}
+          {data.localSetlists.filter(x=>matches(x.name)).slice(0,limit).map(item=><View key={item.cloudId} style={{borderTopWidth:1,borderTopColor:colors.separator,paddingVertical:8}}>
+            <Text style={{color:colors.text}}>{item.name}</Text>
+            {button("Publish setlist",()=>Alert.alert("Publish setlist?",item.name+" and its folder paths and entry notes will be uploaded.",[{text:"Cancel",style:"cancel"},{text:"Publish",onPress:()=>{void execute(()=>publishSetlist(item.id,item.cloudId));}}]),"cloud-upload-outline")}
+          </View>)}
+        </>}
+        {((showLocal&&local.length>limit)||(showRemote&&remote.length>limit)||(showSetlists&&(data.localSetlists.filter(x=>matches(x.name)).length>limit||data.remoteSetlists.filter(x=>matches(x.name)).length>limit)))&&button("Show more",()=>setLimit(n=>n+20),"add-circle-outline")}
       </>}
     </View>
   </SettingsSection>;
