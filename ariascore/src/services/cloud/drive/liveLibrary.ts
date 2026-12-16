@@ -5,7 +5,7 @@ import { randomUUID } from "expo-crypto";
 import { getDatabase, initDB } from "../../../../utils/database";
 import { clearCachedCatalogue } from "../../../../utils/library/cache";
 import { GoogleDriveClient, GoogleDriveProvider } from "./GoogleDriveProvider";
-import { authorizeGoogleDrive } from "./nativeAuth";
+import { authorizeGoogleDrive, authorizeDriveDiscovery } from "./nativeAuth";
 import { createDriveLedger, SQLiteDriveLedger } from "./driveLedger";
 import { expoDriveMedia, expoRevisionFiles, fingerprintFile } from "./expoMedia";
 import { migrateCloudIdentities } from "../localIdentity";
@@ -16,7 +16,7 @@ import { ScoreBlobService } from "../scoreBlob";
 import { decodeScorePayload, sameScoreContent, scoreWireValue, type ScorePayload, type ScoreMetadata } from "../scorePayload";
 import type { CloudRevision, CloudQuota } from "../types";
 import { uniqueIdentityMatches, fingerprintKey, type LocalCandidate, type RemoteCandidate } from "../identityReconciliation";
-import { automaticSyncEnabled,saveAutoStatus,type AutoStatus } from "../autoPreferences";
+import { automaticSyncEnabled,saveAutoStatus,discoveryEnabled,setDiscovery,type AutoStatus } from "../autoPreferences";
 import { rememberQuota } from "../cloudActivity";
 import { BulkSkip, makeBulkTasks, runBulkTasks, type BulkOptions, type BulkPlan, type BulkProgress } from "../bulkUpload";
 import { CLOUD_SCORE_TITLE_SQL } from "../scoreTitle";
@@ -267,8 +267,68 @@ export async function readCachedCloudView():Promise<CloudView|null>{
   if(!running)await exclusive(()=>reconcileExistingScores(db,scope));
   return view({binding,db,scope});
 }
+let discoveryAuthorization:{token:string;accountId:string;expires:number}|undefined;
+async function discoveryClient(binding:CloudBinding,interactive:boolean){
+  let cached=discoveryAuthorization;
+  if(!cached||cached.accountId!==binding.accountId||cached.expires<=Date.now()){
+    if(!interactive)return null;
+    const token=await authorizeDriveDiscovery();
+    const client=new GoogleDriveClient({accessToken:async()=>token});
+    const about=await client.json<{user?:{permissionId?:string}}>("/about",{fields:"user(permissionId)"});
+    if(about.user?.permissionId!==binding.accountId)throw Error("Select the connected Google account for PDF discovery.");
+    cached={token,accountId:binding.accountId,expires:Date.now()+40*60*1000};
+    discoveryAuthorization=cached;
+  }
+  const token=cached.token;
+  return new GoogleDriveClient({accessToken:async()=>token});
+}
+export async function configurePdfDiscovery(enabled:boolean):Promise<CloudView>{
+  return exclusive(async()=>{
+    const s=await openSession();
+    if(enabled)await discoveryClient(s.binding,true);
+    else discoveryAuthorization=undefined;
+    await setDiscovery(s.binding,enabled);
+    await drain(s);
+    if(enabled)await discoverPdfs(s,true);
+    return view(s);
+  });
+}
+async function discoverPdfs(s:Session,interactive:boolean):Promise<number>{
+  if(!await discoveryEnabled(s.binding))return 0;
+  const client=await discoveryClient(s.binding,interactive);
+  if(!client)return 0;
+  const store=new RevisionStore(s.db,s.scope);
+  const known=await s.db.getAllAsync<{entity_id:string}>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score'",scopeKey(s.scope));
+  const hashes=new Set<string>();
+  for(const {entity_id:id} of known){
+    const revisions=await store.revisions({kind:"score",id});
+    for(const r of revisions)if(r.operation==="put")hashes.add(decodeScorePayload(r.value).blob.sha256);
+  }
+  let imported=0;
+  for(const file of await client.listImportPdfs(s.binding.rootId)){
+    if(hashes.has(file.sha256))continue;
+    const entity={kind:"score" as const,id:"import-"+file.sha256};
+    if((await store.resolve(entity)).status!=="empty")continue;
+    const temp=await expoRevisionFiles.allocate();
+    try{
+      await client.downloadImportPdf(s.binding.rootId,file,temp,expoDriveMedia);
+      const blob=await s.blobs.publish(temp);
+      const payload=decodeScorePayload({title:file.name.replace(/\\.pdf$/i,"").trim()||"Untitled score",originalFilename:file.name,favourite:false,metadata:null,blob});
+      await drain(s);
+      if((await store.resolve(entity)).status!=="empty")continue;
+      const revision:CloudRevision={schemaVersion:1,entity,revisionId:randomUUID(),deviceId:s.device,parentRevisionIds:[],operation:"put",value:scoreWireValue(payload)};
+      await s.db.withExclusiveTransactionAsync(async tx=>{
+        await new RevisionStore(tx,s.scope).recordLocal(revision);
+      });
+      hashes.add(file.sha256);imported++;
+      await drain(s);
+    }finally{await expoRevisionFiles.remove(temp);}
+  }
+  if(imported){clearCachedCatalogue();notifyCloudChanges();}
+  return imported;
+}
 export async function refreshCloud(connect = false): Promise<CloudView> {
-  return exclusive(async () => { const s = await openSession(connect); await drain(s); await reconcileExistingScores(s.db,s.scope,true); return view(s); });
+  return exclusive(async () => { const s = await openSession(connect); await drain(s); await discoverPdfs(s,true); await reconcileExistingScores(s.db,s.scope,true); return view(s); });
 }
 
 /** Explicit publish only. A competing remote edit is never overwritten. */
@@ -649,6 +709,7 @@ export async function runAutomaticSync(canContinue:()=>boolean):Promise<void>{
     if(!canContinue())return;
     const s=await openSession(false,true);
     await drain(s);
+    status.changed+=await discoverPdfs(s,false);
     status.changed+=await reconcileExistingScores(s.db,s.scope);
     const rows=await s.db.getAllAsync<LocalCloudScore>("SELECT id,cloud_id AS cloudId,title FROM music ORDER BY id");
     const key=scopeKey(s.scope),offset=(autoOffsets.get(key)??0)%Math.max(1,rows.length);

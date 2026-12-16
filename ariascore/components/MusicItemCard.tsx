@@ -62,6 +62,7 @@ type Props = {
   cloudStatus?: {label:string;icon:keyof typeof Ionicons.glyphMap};
   cloudActions?: {label:string;icon:keyof typeof Ionicons.glyphMap;onPress:()=>void;disabled?:boolean}[];
   cloudOnly?:boolean;
+  onCompleteMetadata?:()=>void;
   selectionMode?:boolean;
   selected?:boolean;
   onToggleSelection?:()=>void;
@@ -133,7 +134,7 @@ const MusicItemCard: React.FC<Props> = ({
   onToggleFavourite,
   favouriteBusy = false,
   libraryHeight,
-  cloudStatus, cloudActions, cloudOnly=false, selectionMode=false, selected=false, onToggleSelection,
+  cloudStatus, cloudActions, onCompleteMetadata, cloudOnly=false, selectionMode=false, selected=false, onToggleSelection,
   deleteConfirmLabel = "Delete",
 }) => {
   const { colors } = useAppTheme();
@@ -287,6 +288,7 @@ const MusicItemCard: React.FC<Props> = ({
           </Text>
         </View>
 
+        {!!onCompleteMetadata&&<TouchableOpacity accessibilityRole="button" onPress={onCompleteMetadata} style={{flexDirection:"row",alignItems:"center",gap:5,marginTop:4}}><Ionicons name="alert-circle-outline" color={colors.warning} size={15}/><Text numberOfLines={1} style={{color:colors.warning,fontSize:12}}>Complete metadata</Text></TouchableOpacity>}
         <View style={{
             flexDirection: 'row',
             alignItems: 'center',

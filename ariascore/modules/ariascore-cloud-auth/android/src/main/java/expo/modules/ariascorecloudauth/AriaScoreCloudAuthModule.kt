@@ -15,6 +15,8 @@ class AriaScoreCloudAuthModule : Module() {
   private var pending: Promise? = null
   private val requestCode = 27421
   private val driveScope = "https://www.googleapis.com/auth/drive.file"
+  private val readScope = "https://www.googleapis.com/auth/drive.readonly"
+  private var requestedScope = driveScope
 
   private fun reject(code: String, message: String) {
     val promise = pending
@@ -24,7 +26,7 @@ class AriaScoreCloudAuthModule : Module() {
 
   private fun complete(result: AuthorizationResult) {
     val token = result.accessToken
-    if (token.isNullOrBlank() || !result.grantedScopes.contains(driveScope)) {
+    if (token.isNullOrBlank() || !result.grantedScopes.contains(requestedScope)) {
       reject("ERR_DRIVE_SCOPE", "Google Drive permission was not granted.")
       return
     }
@@ -34,10 +36,7 @@ class AriaScoreCloudAuthModule : Module() {
     promise?.resolve(token)
   }
 
-  override fun definition() = ModuleDefinition {
-    Name("AriaScoreCloudAuth")
-
-    AsyncFunction("authorize") { promise: Promise ->
+  private fun authorize(scope: String, promise: Promise) {
       val activity = appContext.currentActivity
       if (activity == null) {
         promise.reject("ERR_NO_ACTIVITY", "Open AriaScore before connecting Google Drive.", null)
@@ -45,9 +44,10 @@ class AriaScoreCloudAuthModule : Module() {
         promise.reject("ERR_AUTH_BUSY", "Google authorization is already in progress.", null)
       } else {
         pending = promise
+        requestedScope = scope
         try {
           val request = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope(driveScope)))
+            .setRequestedScopes(listOf(Scope(scope)))
             .build()
           Identity.getAuthorizationClient(activity).authorize(request)
             .addOnSuccessListener { result ->
@@ -77,7 +77,12 @@ class AriaScoreCloudAuthModule : Module() {
           reject("ERR_AUTH", "Google authorization could not start.")
         }
       }
-    }.runOnQueue(Queues.MAIN)
+  }
+
+  override fun definition() = ModuleDefinition {
+    Name("AriaScoreCloudAuth")
+    AsyncFunction("authorize") { promise: Promise -> authorize(driveScope, promise) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("authorizeDiscovery") { promise: Promise -> authorize(readScope, promise) }.runOnQueue(Queues.MAIN)
 
     OnActivityResult { activity, result ->
       if (result.requestCode == requestCode && pending != null) {

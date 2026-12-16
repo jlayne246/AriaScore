@@ -6,3 +6,6 @@ export async function setAutomaticSync(s:Scope,enabled:boolean):Promise<void>{aw
 export interface AutoStatus{at:number;checked:number;changed:number;needsReview:number;message:string}
 export async function saveAutoStatus(s:Scope,status:AutoStatus){await AsyncStorage.setItem(key(s)+":status",JSON.stringify(status));}
 export async function readAutoStatus(s:Scope):Promise<AutoStatus|undefined>{const raw=await AsyncStorage.getItem(key(s)+":status");return raw?JSON.parse(raw) as AutoStatus:undefined;}
+
+export async function discoveryEnabled(s:Scope):Promise<boolean>{return (await AsyncStorage.getItem(key(s)+":discovery"))==="true";}
+export async function setDiscovery(s:Scope,enabled:boolean):Promise<void>{await AsyncStorage.setItem(key(s)+":discovery",String(enabled));}

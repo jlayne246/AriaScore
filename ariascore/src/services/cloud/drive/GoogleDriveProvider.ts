@@ -103,6 +103,33 @@ export class GoogleDriveClient {
     return results;
   }
 
+  /** Read only direct, unmanaged PDF children of the bound library. */
+  async listImportPdfs(rootId:string):Promise<{id:string;name:string;sha256:string;bytes:number}[]> {
+    const results:{id:string;name:string;sha256:string;bytes:number}[]=[];
+    let pageToken:string|undefined;
+    do {
+      const page:DriveList=await this.json("/files",{
+        q:literal(rootId)+" in parents and trashed = false and mimeType = 'application/pdf'",
+        fields:"nextPageToken,files("+FILE_FIELDS+")",pageSize:"100",pageToken,
+      });
+      for(const f of page.files??[]){
+        const sha256=f.sha256Checksum?.toLowerCase()??"",bytes=Number(f.size);
+        if(f.parents?.includes(rootId)&&!f.trashed&&f.mimeType==="application/pdf"&&f.appProperties?.ariascoreObject!=="1"&&/^[a-f0-9]{64}$/.test(sha256)&&Number.isSafeInteger(bytes)&&bytes>0)
+          results.push({id:f.id,name:f.name,sha256,bytes});
+      }
+      if(page.nextPageToken&&page.nextPageToken===pageToken)throw Error("Drive listing stalled");
+      pageToken=page.nextPageToken;
+    }while(pageToken);
+    return results;
+  }
+  async downloadImportPdf(rootId:string,file:{id:string;sha256:string;bytes:number},destination:string,media:DriveMedia):Promise<void>{
+    const f=await this.json<DriveFile>("/files/"+encodeURIComponent(file.id),{fields:FILE_FIELDS});
+    if(!f.parents?.includes(rootId)||f.trashed||f.mimeType!=="application/pdf"||f.appProperties?.ariascoreObject==="1"||f.sha256Checksum?.toLowerCase()!==file.sha256||Number(f.size)!==file.bytes)throw Error("Import PDF changed");
+    await media.download(API+"/files/"+encodeURIComponent(file.id)+"?alt=media",await this.token(),destination);
+    const actual=await media.fingerprint(destination);
+    if(actual.sha256!==file.sha256||actual.bytes!==file.bytes)throw Error("Import PDF integrity check failed");
+  }
+
   /** Root creation is explicit. Concurrent first-connect may create duplicate roots;
    * re-list and require selection/reconciliation before enabling sync. */
   async createLibraryRoot(): Promise<RemoteObject> {

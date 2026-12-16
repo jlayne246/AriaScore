@@ -6,11 +6,11 @@ import { Ionicons } from "@expo/vector-icons";
 import SettingsSection from "./SettingsSection";
 import BulkCloudUploadModal from "./BulkCloudUploadModal";
 import CloudDiagnosticsSection from "./CloudDiagnosticsSection";
-import {automaticSyncEnabled,setAutomaticSync,readAutoStatus,type AutoStatus} from "../../src/services/cloud/autoPreferences";
+import {automaticSyncEnabled,setAutomaticSync,readAutoStatus,discoveryEnabled,type AutoStatus} from "../../src/services/cloud/autoPreferences";
 import {readCloudActivity,type UploadReceipt,type CachedQuota} from "../../src/services/cloud/cloudActivity";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
-import { googleDriveAuthAvailable } from "../../src/services/cloud/drive/nativeAuth";
-import { disconnectCloud, getCloudBinding, refreshCloud, resumeAutomaticSync, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
+import { googleDriveAuthAvailable, driveDiscoveryAvailable } from "../../src/services/cloud/drive/nativeAuth";
+import { configurePdfDiscovery, disconnectCloud, getCloudBinding, refreshCloud, resumeAutomaticSync, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
 
 export default function CloudLibrarySection() {
   const { colors } = useAppTheme();
@@ -19,11 +19,12 @@ export default function CloudLibrarySection() {
   const [storage,setStorage]=useState<CachedQuota>();
   const [advanced,setAdvanced]=useState(false);
   const [automatic,setAutomatic]=useState(false);
+  const [discovery,setDiscoveryEnabled]=useState(false);
   const [autoStatus,setAutoStatus]=useState<AutoStatus>();
   const [busy,setBusy] = useState(false);
   const [bulkOpen,setBulkOpen]=useState(false);
   const [error,setError] = useState<string>();
-  const loadActivity=async()=>{const current=await getCloudBinding();setBinding(current);if(current?.enabled){const activity=await readCloudActivity(current);setUpload(activity.upload);setStorage(activity.storage);setAutomatic(await automaticSyncEnabled(current));setAutoStatus(await readAutoStatus(current));}else{setUpload(undefined);setStorage(undefined);setAutomatic(false);setAutoStatus(undefined);}};
+  const loadActivity=async()=>{const current=await getCloudBinding();setBinding(current);if(current?.enabled){const activity=await readCloudActivity(current);setUpload(activity.upload);setStorage(activity.storage);setAutomatic(await automaticSyncEnabled(current));setDiscoveryEnabled(await discoveryEnabled(current));setAutoStatus(await readAutoStatus(current));}else{setUpload(undefined);setStorage(undefined);setAutomatic(false);setDiscoveryEnabled(false);setAutoStatus(undefined);}};
   useEffect(() => { void loadActivity().catch(() => setError("Cloud connection could not be read.")); }, []);
   if (Constants.expoConfig?.extra?.appVariant !== "preview") return null;
   if(!googleDriveAuthAvailable())return <CloudDiagnosticsSection/>;
@@ -66,6 +67,7 @@ export default function CloudLibrarySection() {
         <View style={{gap:5}}>
           <Text style={{fontSize:12,fontWeight:"600",color:colors.secondaryText}}>SYNCHRONISATION</Text>
           <View style={{flexDirection:"row",alignItems:"center",gap:10}}><Ionicons name="sync-outline" size={21} color={colors.accent}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Automatic sync</Text><Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>{automatic?"Checks changes in foreground batches while browsing. Cloud-only PDFs remain on demand.":"Off · use manual upload and refresh."}</Text></View><Switch accessibilityLabel="Automatic sync" value={automatic} disabled={busy} onValueChange={toggleAuto} trackColor={{true:colors.trackActive,false:colors.trackInactive}} thumbColor={automatic?colors.accent:colors.thumbInactive}/></View>
+          <View style={{flexDirection:"row",alignItems:"center",gap:10}}><Ionicons name="folder-open-outline" size={21} color={colors.accent}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Discover new PDFs</Text><Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>Import PDFs placed directly in the AriaScore Drive folder. Requires additional Google Drive read permission.{!driveDiscoveryAvailable()?" Available after the next native build.":""}</Text></View><Switch accessibilityLabel="Discover new PDFs" value={discovery} disabled={busy||!driveDiscoveryAvailable()} onValueChange={value=>{if(value)AppAlert.alert("Enable PDF discovery?","Google grants read access to Drive files. AriaScore only scans its own library folder and preserves original PDFs.",[{text:"Cancel",style:"cancel"},{text:"Enable",onPress:()=>{void execute(()=>configurePdfDiscovery(true));}}]);else void execute(()=>configurePdfDiscovery(false));}} trackColor={{true:colors.trackActive,false:colors.trackInactive}} thumbColor={discovery?colors.accent:colors.thumbInactive}/></View>
           {automatic&&autoStatus&&<Text style={{color:colors.secondaryText,fontSize:12}}>{autoStatus.message} · {new Date(autoStatus.at).toLocaleString()}</Text>}
           <Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>Manual bulk upload remains available. Existing setlist updates and ambiguous copies may need review.</Text>
         </View>
