@@ -85,6 +85,7 @@ import SetlistCard from "../components/setlists/SetlistCard";
 import AllSetlistsCard from "../components/setlists/AllSetlistsCard";
 import SetlistsEmptyState from "../components/setlists/SetlistsEmptyState";
 
+import SetlistInsertModal from "../components/setlists/SetlistInsertModal";
 import SetlistFormModal from "../components/setlists/SetlistFormModal";
 import SetlistFolderModal from "../components/setlists/SetlistFolderModal";
 import SetlistMoveModal from "../components/setlists/SetlistMoveModal";
@@ -110,6 +111,7 @@ import {
 
 type DialogState =
   | { type: "none" }
+  | { type: "insert-setlists"; folderId: number }
   | {
       type: "create-setlist";
       folderId: number | null;
@@ -796,6 +798,12 @@ export default function SetlistsScreen() {
     });
   };
 
+  const openInsertSetlists = () => {
+    if (currentFolderId === null) return;
+    Keyboard.dismiss();
+    setDialog({ type: "insert-setlists", folderId: currentFolderId });
+  };
+
   const openCreateFolder = () => {
     Keyboard.dismiss();
 
@@ -1051,6 +1059,23 @@ export default function SetlistsScreen() {
       case "none":
         return null;
 
+      case "insert-setlists":
+        return (
+          <SetlistInsertModal
+            folderId={dialog.folderId}
+            folderName={folderMap.get(dialog.folderId)?.name ?? "Folder"}
+            setlists={setlists}
+            onCancel={closeDialog}
+            onSave={async ids => {
+              await bulkUpdateMemberships(ids, {
+                operation: "add",
+                destinationFolderId: dialog.folderId,
+              });
+              await refreshCollections();
+            }}
+          />
+        );
+
       case "create-setlist":
         return (
           <SetlistFormModal
@@ -1303,6 +1328,7 @@ export default function SetlistsScreen() {
           addMenu={
             <SetlistsAddMenu
               onCreateSetlist={openCreateSetlist}
+              onAddExisting={currentFolderId !== null ? openInsertSetlists : undefined}
               onCreateFolder={openCreateFolder}
               allowCreateFolder={
                 location.type !== "all"
@@ -1390,6 +1416,7 @@ export default function SetlistsScreen() {
               <SetlistsEmptyState
                 location={location}
                 searching={searching}
+                onAddExisting={currentFolderId !== null ? openInsertSetlists : undefined}
                 onCreateSetlist={
                   openCreateSetlist
                 }
