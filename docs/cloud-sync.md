@@ -109,3 +109,11 @@ Added Expo SDK 58 file digest and native raw-byte upload/download adapters, uniq
 5. Only after the real transport is validated, wire the score/metadata domain adapters and cloud-only catalogue, account switching and backup/reset protection, before allowing normal sync. No automatic deletion of Drive data.
 
 Current gate: manual OAuth configuration and native authorization integration. The cloud branch is not merged; no OTA or native build was triggered.
+
+### Android preview authorization and diagnostics
+
+Google Cloud project: ariascore-cloud. Android preview client: 1050013111376-lsa133nr9gru07i3gsgtsbs5o1rgp4vc.apps.googleusercontent.com. Registered package: com.jlayne246.ariascore.preview. The native Google Identity authorization request uses package/signing certificate identity and drive.file; no client secret, web server, refresh token or persisted access token. Android-only local Expo module uses Play Services Auth 21.6.0. Runtime bumped to 2.0.0-cloud.1 across committed configs, because the native binary must include the new module.
+
+Preview Settings > Cloud & Sync (Experimental) > Connect Google Drive & run test. Consent precedes any write. Diagnostics use a distinct appProperties root marker, folder named AriaScore Cloud Diagnostics, and separate SQLite database. They generate a synthetic PDF, publish and download it with checksum verification, then exchange synthetic revisions; do not access normal music data. Each run creates a new synthetic revision, so use only for bounded testing. Second device on same Google account should show an increased known synthetic score count. Account selection/refresh, live library integration, annotation sync, conflict UI, background execution, full multi-device PDF download, and production verification remain future work. No iOS OAuth support yet.
+
+Signed preview build must use the exact certificate registered in Google Cloud. From ariascore on feature/cloud-sync: npx eas-cli build --platform android --profile preview. Existing CI workflow deployment only allows selected branches, so use manual EAS command for this isolated feature branch. Do not merge or publish OTA until native validation and device testing pass.

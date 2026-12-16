@@ -13,6 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Alert } from "react-native";
 
+import CloudDiagnosticsSection from "../components/settings/CloudDiagnosticsSection";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import { ThemePreference } from "../utils/theme/types";
 
@@ -154,6 +155,8 @@ const SettingsScreen = () => {
           }}
         />
       </SettingsSection>
+
+      <CloudDiagnosticsSection />
 
       <SettingsSection title="Reading">
         <SettingsToggleRow
