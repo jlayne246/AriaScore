@@ -14,12 +14,10 @@ import {
   MenuTrigger,
   MenuOptions,
   MenuOption,
-  renderers,
 } from "react-native-popup-menu";
 
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 
-const { Popover } = renderers;
 
 export interface SetlistMenuAction {
   id: string;
@@ -69,13 +67,6 @@ export default function SetlistContextMenu({
   return (
     <Menu
       onClose={handleClose}
-      renderer={Popover}
-      rendererProps={{
-        placement: "bottom",
-        anchorStyle: {
-          backgroundColor: colors.elevated,
-        },
-      }}
     >
       <MenuTrigger
         customStyles={{
