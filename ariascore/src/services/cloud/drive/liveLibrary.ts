@@ -702,7 +702,7 @@ async function pullMissingScores(s:Session,canContinue:()=>boolean,limit=Infinit
   const ids=await s.db.getAllAsync<{entity_id:string}>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score' AND entity_id NOT IN (SELECT cloud_id FROM music) ORDER BY entity_id",scopeKey(s.scope));
   let count=0;
   for(const {entity_id:id} of ids){
-    if(!canContinue()||count>=limit)break;
+    if(!canContinue()||count>=limit||(limit!==Infinity&&!await automaticSyncEnabled(s.binding)))break;
     const h=await store.resolve({kind:"score",id});
     if(h.status!=="current"||h.head.operation!=="put")continue;
     count++;
@@ -720,7 +720,7 @@ async function pullMissingSetlists(s:Session,canContinue:()=>boolean,limit=Infin
   const ids=await s.db.getAllAsync<{entity_id:string}>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='setlist' AND entity_id NOT IN (SELECT cloud_id FROM setlists) ORDER BY entity_id",scopeKey(s.scope));
   let count=0;
   for(const {entity_id:id} of ids){
-    if(!canContinue()||count>=limit)break;
+    if(!canContinue()||count>=limit||(limit!==Infinity&&!await automaticSyncEnabled(s.binding)))break;
     const h=await store.resolve({kind:"setlist",id});
     if(h.status!=="current"||h.head.operation!=="put")continue;
     count++;
@@ -741,7 +741,7 @@ export async function syncEntireLibrary(cancel:()=>boolean,report:(progress:Bulk
   const s=await openSession();await drain(s);await discoverPdfs(s,true,()=>!cancel());await reconcileExistingScores(s.db,s.scope,true);
   const store=new RevisionStore(s.db,s.scope);
   const initial=await view(s);
-  const total=initial.local.length+initial.remote.filter(x=>x.status==="cloud-only"||x.status==="conflict"||x.status==="unavailable").length+initial.localSetlists.length+initial.remoteSetlists.filter(x=>x.status==="cloud-only"||x.status==="conflict").length;
+  const total=initial.local.length+initial.remote.filter(x=>!initial.local.some(y=>y.cloudId===x.id)).length+initial.localSetlists.length+initial.remoteSetlists.filter(x=>!initial.localSetlists.some(y=>y.cloudId===x.id)).length;
   const p:BulkProgress={done:0,total,published:0,unchanged:0,skipped:0,current:"Preparing",issues:[],cancelled:false,stopped:false};
   const emit=()=>report({...p,issues:[...p.issues]});
   const issue=(label:string,e:unknown)=>{p.skipped++;if(p.issues.length<100)p.issues.push(label+": "+safeBulkMessage(e));};
