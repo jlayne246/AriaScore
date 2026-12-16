@@ -1,7 +1,9 @@
 import type {AlertButton,AlertOptions} from "react-native";
 
+export type AlertIconKind="cloud"|"sync"|"delete"|"warning"|"info"|"confirm"|"download"|"upload"|"backup"|"restore"|"annotation"|"success"|"logout"|"update";
+export interface AppAlertOptions extends AlertOptions { icon?:AlertIconKind }
 export interface AppAlertRequest {
-  id:number; title:string; message?:string; buttons:AlertButton[]; options?:AlertOptions;
+  id:number; title:string; message?:string; buttons:AlertButton[]; options?:AppAlertOptions;
 }
 /** Shared queue; only the host renders a dialog. Requests from services and
  * components use the same path without depending on a navigation screen. */
@@ -15,7 +17,7 @@ export class AlertQueue {
   snapshot=()=>this.current;
   private emit(){for(const listener of this.listeners)listener();}
   private advance(){if(this.closing||this.current)return;this.current=this.pending.shift()??null;this.emit();}
-  enqueue(title:string,message?:string,buttons?:AlertButton[],options?:AlertOptions){
+  enqueue(title:string,message?:string,buttons?:AlertButton[],options?:AppAlertOptions){
     this.pending.push({id:this.nextId++,title,message,buttons:buttons?.length?[...buttons]:[{text:"OK"}],options});
     this.advance();
   }
@@ -39,4 +41,26 @@ export class AlertQueue {
   }
 }
 export const appAlertQueue=new AlertQueue();
-export const AppAlert={alert:(title:string,message?:string,buttons?:AlertButton[],options?:AlertOptions)=>appAlertQueue.enqueue(title,message,buttons,options)};
+export const AppAlert={alert:(title:string,message?:string,buttons?:AlertButton[],options?:AppAlertOptions)=>appAlertQueue.enqueue(title,message,buttons,options)};
+
+/** Explicit context wins; legacy callers receive a conservative title/action
+ * based default. Destructive controls are always styled independently. */
+export function resolveAlertIcon(request:Pick<AppAlertRequest,"title"|"buttons"|"options">):AlertIconKind{
+ if(request.options?.icon)return request.options.icon;
+ const title=request.title.toLowerCase();
+ const destructive=request.buttons.some(b=>b.style==="destructive");
+ if(destructive&&/\b(delete|remove|clear|erase|discard|drop)\b/.test(title))return "delete";
+ if(/\b(disconnect|sign out|log out)\b/.test(title))return "logout";
+ if(/\b(error|failed|unable|could not|conflict|warning|invalid|unavailable|required|interrupted)\b/.test(title))return "warning";
+ if(/\b(reset|overwrite|replace)\b/.test(title)||destructive)return "warning";
+ if(/\b(restore|restoration)\b/.test(title))return "restore";
+ if(/\b(backup|backups)\b/.test(title))return "backup";
+ if(/\b(connect)\b/.test(title)&&/\b(google drive|cloud)\b/.test(title))return "cloud";
+ if(/\b(sync|synchronisation|synchronization|refresh cloud)\b/.test(title))return "sync";
+ if(/\b(publish|upload)\b/.test(title))return "upload";
+ if(/\b(download|retrieve)\b/.test(title))return "download";
+ if(/\b(update|updates)\b/.test(title))return "update";
+ if(/\b(annotation|annotations|layers)\b/.test(title))return "annotation";
+ if(/\b(saved|completed|complete|success|successful)\b/.test(title))return "success";
+ return request.buttons.length>1?"confirm":"info";
+}

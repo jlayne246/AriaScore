@@ -3,8 +3,14 @@ import {Modal,View,Text,ScrollView,TouchableOpacity,StyleSheet,useWindowDimensio
 import {Ionicons} from "@expo/vector-icons";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useAppTheme} from "../utils/theme/useAppTheme";
-import {appAlertQueue} from "../utils/appAlert";
+import {appAlertQueue,resolveAlertIcon,type AlertIconKind} from "../utils/appAlert";
 
+const iconNames:Record<AlertIconKind,keyof typeof Ionicons.glyphMap>={
+ cloud:"cloud-outline",sync:"sync-outline",delete:"trash-outline",warning:"warning-outline",
+ info:"information-circle-outline",confirm:"help-circle-outline",download:"cloud-download-outline",
+ upload:"cloud-upload-outline",backup:"archive-outline",restore:"reload-outline",annotation:"create-outline",
+ success:"checkmark-circle-outline",logout:"log-out-outline",update:"refresh-circle-outline",
+};
 export default function AppAlertHost(){
  const {colors}=useAppTheme();
  const request=useSyncExternalStore(appAlertQueue.subscribe,appAlertQueue.snapshot,appAlertQueue.snapshot);
@@ -25,15 +31,15 @@ export default function AppAlertHost(){
    requestAnimationFrame(()=>requestAnimationFrame(finish));
  };
  const destructive=request?.buttons.some(b=>b.style==="destructive")??false;
- const confirmation=(request?.buttons.length??0)>1;
+ const kind=request?resolveAlertIcon(request):"info";
  const stack=(request?.buttons.length??0)>2||width<360;
  const actions=request?.buttons.map((button,index)=>({button,index})).sort((a,b)=>Number(b.button.style==="cancel")-Number(a.button.style==="cancel"))??[];
- const tone=destructive?colors.danger:colors.accent;
+ const tone=destructive||kind==="delete"?colors.danger:kind==="warning"?colors.warning:kind==="success"?colors.success:colors.accent;
  return <Modal visible={!!request} transparent animationType="none" onRequestClose={()=>respond()} onDismiss={finish} statusBarTranslucent>
   {request&&<View style={[styles.overlay,{backgroundColor:colors.overlay,paddingTop:Math.max(insets.top,20),paddingBottom:Math.max(insets.bottom,20)}]}>
     <View accessibilityViewIsModal style={[styles.dialog,{backgroundColor:colors.elevated,borderColor:colors.border}]}>
       <View style={styles.header}>
-       <View style={[styles.icon,{backgroundColor:destructive?colors.dangerBackground:colors.selectedBackground}]}><Ionicons name={destructive?"alert-circle-outline":confirmation?"help-circle-outline":"information-circle-outline"} size={26} color={tone}/></View>
+       <View style={[styles.icon,{backgroundColor:destructive||kind==="delete"?colors.dangerBackground:kind==="warning"||kind==="success"?colors.surfaceSecondary:colors.selectedBackground}]}><Ionicons name={iconNames[kind]} size={26} color={tone}/></View>
        <Text accessibilityRole="header" style={[styles.title,{color:colors.text}]}>{request.title}</Text>
       </View>
       {!!request.message&&<ScrollView style={styles.scroll} contentContainerStyle={{paddingBottom:4}}><Text selectable={false} style={[styles.message,{color:colors.secondaryText,backgroundColor:"transparent"}]}>{request.message}</Text></ScrollView>}
