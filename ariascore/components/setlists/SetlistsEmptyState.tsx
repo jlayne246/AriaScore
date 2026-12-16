@@ -23,6 +23,7 @@ interface Props {
 
   onCreateSetlist: () => void;
   onCreateFolder?: () => void;
+  onAddExisting?: () => void;
   onClearSearch?: () => void;
 }
 
@@ -32,6 +33,7 @@ export default function SetlistsEmptyState({
 
   onCreateSetlist,
   onCreateFolder,
+  onAddExisting,
   onClearSearch,
 }: Props) {
   const { colors } = useAppTheme();
@@ -145,6 +147,18 @@ export default function SetlistsEmptyState({
                 New Setlist
               </Text>
             </TouchableOpacity>
+
+            {inFolder && onAddExisting && (
+              <TouchableOpacity
+                onPress={onAddExisting}
+                style={[styles.secondaryButton, { borderColor: colors.border }]}
+              >
+                <Ionicons name="list-outline" size={18} color={colors.accent} />
+                <Text style={[styles.buttonLabel, { color: colors.accent }]}>
+                  Add Existing Setlists
+                </Text>
+              </TouchableOpacity>
+            )}
 
             {onCreateFolder &&
               location.type !== "all" && (

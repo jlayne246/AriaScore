@@ -29,6 +29,7 @@ interface SetlistsAddMenuProps {
   onCreateFolder: () => void;
 
   allowCreateFolder?: boolean;
+  onAddExisting?: () => void;
 }
 
 export default function SetlistsAddMenu({
@@ -36,6 +37,7 @@ export default function SetlistsAddMenu({
   onCreateFolder,
 
   allowCreateFolder = true,
+  onAddExisting,
 }: SetlistsAddMenuProps) {
 
   const { colors } = useAppTheme();
@@ -99,6 +101,17 @@ export default function SetlistsAddMenu({
             </Text>
           </View>
         </MenuOption>
+
+        {onAddExisting && (
+          <MenuOption onSelect={onAddExisting}>
+            <View style={styles.menuRow}>
+              <Ionicons name="list-outline" size={22} color={colors.accent} />
+              <Text style={[styles.menuLabel, { color: colors.text }]}>
+                Add Existing Setlists
+              </Text>
+            </View>
+          </MenuOption>
+        )}
 
         {allowCreateFolder && (
           <MenuOption
