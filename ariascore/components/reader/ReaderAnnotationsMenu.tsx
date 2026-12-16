@@ -889,18 +889,17 @@ export default function ReaderAnnotationsMenu({
           </View>}
         </View>;
       };
-      return <View style={styles.layerPanel}>
-        <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{maxHeight:Math.max(90,menuMaxHeight-125)}}>
-          {layers.map(renderLayer)}
-        </ScrollView>
+      return <ScrollView keyboardShouldPersistTaps="handled" style={styles.scroll} contentContainerStyle={styles.layerListPanel}>
+        <Text accessibilityRole="header" style={[styles.clearSectionHeader,{color:colors.secondaryText}]}>MANAGE LAYERS</Text>
+        {layers.map(renderLayer)}
         {actionRow("add-circle-outline","Add layer",()=>beginName())}
-        {!!onClearAnnotations && <View style={{gap:4}}>
+        {!!onClearAnnotations && <View style={styles.layerClearActions}>
           <View style={[styles.layersEntryDivider,{backgroundColor:colors.separator}]}/>
           <Text accessibilityRole="header" style={[styles.clearSectionHeader,{color:colors.secondaryText}]}>CLEAR ANNOTATIONS</Text>
           {actionRow("trash-outline","Clear page annotations",()=>setClearRequest({pageIndex:currentAnnotationPage===undefined?undefined:currentAnnotationPage-1,count:clearPageCount}),currentAnnotationPage===undefined||!clearPageCount,true,"Remove unlocked markings on this page")}
           {actionRow("trash-outline","Clear score annotations",()=>setClearRequest({count:clearScoreCount}),!clearScoreCount,true,"Remove unlocked markings throughout the score")}
         </View>}
-      </View>;
+      </ScrollView>;
     }
     if (managingLinks) {
       return (
@@ -1323,6 +1322,8 @@ const styles = StyleSheet.create({
   layersEntryDescription: {fontSize:11,lineHeight:15},
   layersEntryDivider: {height:StyleSheet.hairlineWidth,marginHorizontal:10,marginTop:6},
   layerPanel: {padding:8,gap:6},
+  layerListPanel: {paddingHorizontal:8,paddingTop:8,paddingBottom:16,gap:2},
+  layerClearActions: {gap:2},
   layerRow: {flexDirection:"row",alignItems:"center",minHeight:58,borderRadius:9,borderBottomWidth:StyleSheet.hairlineWidth,paddingHorizontal:2},
   layerIcon: {width:38,height:44,alignItems:"center",justifyContent:"center"},
   layerTitle: {flex:1,minWidth:0,paddingVertical:8,gap:3},
