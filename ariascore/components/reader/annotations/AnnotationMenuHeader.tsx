@@ -32,6 +32,7 @@ interface Props {
   confirmLabel?: string;
   confirmDisabled?: boolean;
   onConfirm?: () => void;
+  onAdd?: () => void;
 }
 
 export default function AnnotationMenuHeader({
@@ -45,6 +46,7 @@ export default function AnnotationMenuHeader({
   confirmLabel = "Confirm",
   confirmDisabled = false,
   onConfirm,
+  onAdd,
 }: Props) {
   const { colors } = useAppTheme();
 
@@ -95,7 +97,11 @@ export default function AnnotationMenuHeader({
         {title}
       </Text>
 
-      {onConfirm ? (
+      {onAdd ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Add layer" onPress={onAdd} style={styles.confirmButton}>
+          <Ionicons name="add" size={25} color={colors.accent}/>
+        </Pressable>
+      ) : onConfirm ? (
         <Pressable
           accessibilityRole="button"
 
