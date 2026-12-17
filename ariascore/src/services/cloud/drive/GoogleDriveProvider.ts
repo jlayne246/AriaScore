@@ -103,7 +103,36 @@ export class GoogleDriveClient {
     return results;
   }
 
-  /** Read only direct, unmanaged PDF children of the bound library. */
+  /** Create the dedicated inbox using the app's drive.file grant. Never pick
+   * an arbitrary same-name folder or create duplicates on ordinary retries. */
+  async ensureImportInbox(rootId:string):Promise<string>{
+    const list=async()=>{
+      const found:DriveFile[]=[];
+      let pageToken:string|undefined;
+      do{
+        const page:DriveList=await this.json("/files",{
+          q:literal(rootId)+" in parents and trashed = false and mimeType = "+literal(FOLDER)+" and appProperties has { key='ariascoreInbox' and value='1' }",
+          fields:"nextPageToken,files("+FILE_FIELDS+")",pageSize:"100",pageToken,
+        });
+        found.push(...(page.files??[]).filter(f=>f.parents?.includes(rootId)&&!f.trashed&&f.mimeType===FOLDER&&f.appProperties?.ariascoreInbox==="1"));
+        if(page.nextPageToken&&page.nextPageToken===pageToken)throw Error("Drive inbox listing stalled");
+        pageToken=page.nextPageToken;
+      }while(pageToken);
+      return found;
+    };
+    let folders=await list();
+    if(!folders.length){
+      await this.json<DriveFile>("/files",{fields:FILE_FIELDS},{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({name:"Inbox",mimeType:FOLDER,parents:[rootId],appProperties:{ariascoreInbox:"1"}}),
+      });
+      folders=await list();
+    }
+    if(folders.length!==1||!folders[0].id)throw Error("AriaScore Inbox missing or duplicated; review the Drive folder.");
+    return folders[0].id;
+  }
+
+  /** Read only direct, unmanaged PDF children of the designated inbox. */
   async listImportPdfs(rootId:string):Promise<{id:string;name:string;sha256:string;bytes:number}[]> {
     const results:{id:string;name:string;sha256:string;bytes:number}[]=[];
     let pageToken:string|undefined;
