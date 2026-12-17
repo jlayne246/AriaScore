@@ -18,7 +18,7 @@ import type { CloudRevision, CloudQuota } from "../types";
 import { canonicalJson, revisionObjectName } from "../revisionCodec";
 import { uniqueIdentityMatches, fingerprintKey, type LocalCandidate, type RemoteCandidate } from "../identityReconciliation";
 import { automaticSyncEnabled,saveAutoStatus,discoveryEnabled,setDiscovery,type AutoStatus } from "../autoPreferences";
-import { rememberQuota } from "../cloudActivity";
+import { rememberQuota, rememberInboxResult, notifyInboxImports } from "../cloudActivity";
 import { safeBulkMessage, BulkSkip, makeBulkTasks, runBulkTasks, type BulkOptions, type BulkPlan, type BulkProgress } from "../bulkUpload";
 import { CLOUD_SCORE_TITLE_SQL } from "../scoreTitle";
 import { decodeExtra, emptyExtra, extraValue, sameExtra, type ExtraData, type ExtraKind, type PortableBookmark, type PortableLabel } from "../scoreExtras";
@@ -328,21 +328,23 @@ async function discoverPdfs(s:Session,interactive:boolean,canContinue=()=>true):
         await expoRevisionFiles.writeText(temp,canonicalJson(revision));
         await s.provider.verifyPublishedScore(blob,revisionObjectName(revision.revisionId),await fingerprintFile(temp));
       }finally{await expoRevisionFiles.remove(temp);}
-      if(canContinue()&&await discoveryEnabled(s.binding))await client.trashImportedPdf(s.binding.rootId,inboxId,file);
+      if(!canContinue()||!await discoveryEnabled(s.binding))return false;
+      await client.trashImportedPdf(s.binding.rootId,inboxId,file);
       return true;
     }
     return false;
   };
-  let imported=0,attempted=0,failed=0;
+  let imported=0,attempted=0,failed=0,processed=0;
   for(const file of await client.listImportPdfs(inboxId)){
     if(!canContinue()||!await discoveryEnabled(s.binding))break;
     if(!interactive&&attempted>=12)break;
     attempted++;
     let temp:string|undefined;
+    let success=false;
     try{
       if(hashes.has(file.sha256)){
         // Previously processed originals are retried without re-uploading.
-        if(!await clean(file))failed++;
+        success=await clean(file);if(!success)failed++;
         continue;
       }
       const entity={kind:"score" as const,id:"import-"+file.sha256};
@@ -355,7 +357,7 @@ async function discoverPdfs(s:Session,interactive:boolean,canContinue=()=>true):
       const existing=await store.resolve(entity);
       if(existing.status!=="empty"){
         if(existing.status==="current")register(existing.head);
-        if(!await clean(file))failed++;
+        success=await clean(file);if(!success)failed++;
         continue;
       }
       const revision:CloudRevision={schemaVersion:1,entity,revisionId:randomUUID(),deviceId:s.device,parentRevisionIds:[],operation:"put",value:scoreWireValue(payload)};
@@ -366,10 +368,15 @@ async function discoverPdfs(s:Session,interactive:boolean,canContinue=()=>true):
       await drain(s);
       const head=await store.resolve(entity);
       if(head.status==="current")register(head.head);
-      if(!await clean(file))failed++;
-    }catch{failed++;}finally{if(temp)await expoRevisionFiles.remove(temp);}
+      success=await clean(file);if(!success)failed++;
+    }catch{failed++;}finally{
+      if(success)processed++;
+      await rememberInboxResult(s.binding,{at:Date.now(),fileName:file.name,status:success?"processed":"failed",detail:success?undefined:"Import or cleanup needs review; retry sync."}).catch(()=>{});
+      if(temp)await expoRevisionFiles.remove(temp);
+    }
   }
   if(imported){clearCachedCatalogue();notifyCloudChanges();}
+  notifyInboxImports(processed);
   if(failed)throw Error(`${failed} Inbox PDF(s) need review or cleanup retry; unverified originals were retained.`);
   return imported;
 }

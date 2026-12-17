@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, AppState, Linking, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, StyleSheet, Text, View, Platform, ToastAndroid } from 'react-native';
 
 // Imports the navigation capabilitiies
 import {
@@ -39,6 +39,7 @@ import { MenuProvider } from 'react-native-popup-menu';
 import { RootStackParamList } from './types';
 import { useEffect, useState, useMemo } from 'react';
 import { runAutomaticSync } from "./src/services/cloud/drive/liveLibrary";
+import { subscribeInboxImports } from "./src/services/cloud/cloudActivity";
 import { initDB } from './utils/database';
 import { importPdfFromUri } from './utils/fileUtils';
 import { importPdfNative } from "./native/AriaScorePdfImport";
@@ -101,6 +102,7 @@ function AppContent(){
 
 
     const [dbReady, setDbReady] = useState(false);
+    useEffect(()=>subscribeInboxImports(count=>{if(Platform.OS==="android"&&AppState.currentState==="active")ToastAndroid.show(`${count} Inbox PDF${count===1?"":"s"} processed`,ToastAndroid.SHORT);}),[]);
     const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent();
     useEffect(()=>{
       if(!dbReady)return;

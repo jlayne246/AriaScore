@@ -7,7 +7,7 @@ import SettingsSection from "./SettingsSection";
 import BulkCloudUploadModal from "./BulkCloudUploadModal";
 import CloudDiagnosticsSection from "./CloudDiagnosticsSection";
 import {automaticSyncEnabled,setAutomaticSync,readAutoStatus,discoveryEnabled,type AutoStatus} from "../../src/services/cloud/autoPreferences";
-import {readCloudActivity,type UploadReceipt,type CachedQuota} from "../../src/services/cloud/cloudActivity";
+import {readCloudActivity,readInboxHistory,type InboxReceipt,type UploadReceipt,type CachedQuota} from "../../src/services/cloud/cloudActivity";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { googleDriveAuthAvailable, driveDiscoveryAvailable } from "../../src/services/cloud/drive/nativeAuth";
 import { configurePdfDiscovery, disconnectCloud, getCloudBinding, refreshCloud, resumeAutomaticSync, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
@@ -18,13 +18,15 @@ export default function CloudLibrarySection() {
   const [upload,setUpload]=useState<UploadReceipt>();
   const [storage,setStorage]=useState<CachedQuota>();
   const [advanced,setAdvanced]=useState(false);
+  const [history,setHistory]=useState<InboxReceipt[]>([]);
+  const [historyOpen,setHistoryOpen]=useState(false);
   const [automatic,setAutomatic]=useState(false);
   const [discovery,setDiscoveryEnabled]=useState(false);
   const [autoStatus,setAutoStatus]=useState<AutoStatus>();
   const [busy,setBusy] = useState(false);
   const [bulkOpen,setBulkOpen]=useState(false);
   const [error,setError] = useState<string>();
-  const loadActivity=async()=>{const current=await getCloudBinding();setBinding(current);if(current?.enabled){const activity=await readCloudActivity(current);setUpload(activity.upload);setStorage(activity.storage);setAutomatic(await automaticSyncEnabled(current));setDiscoveryEnabled(await discoveryEnabled(current));setAutoStatus(await readAutoStatus(current));}else{setUpload(undefined);setStorage(undefined);setAutomatic(false);setDiscoveryEnabled(false);setAutoStatus(undefined);}};
+  const loadActivity=async()=>{const current=await getCloudBinding();setBinding(current);if(current?.enabled){const activity=await readCloudActivity(current);setUpload(activity.upload);setStorage(activity.storage);setHistory(await readInboxHistory(current));setAutomatic(await automaticSyncEnabled(current));setDiscoveryEnabled(await discoveryEnabled(current));setAutoStatus(await readAutoStatus(current));}else{setHistory([]);setUpload(undefined);setStorage(undefined);setAutomatic(false);setDiscoveryEnabled(false);setAutoStatus(undefined);}};
   useEffect(() => { void loadActivity().catch(() => setError("Cloud connection could not be read.")); }, []);
   if (Constants.expoConfig?.extra?.appVariant !== "preview") return null;
   if(!googleDriveAuthAvailable())return <CloudDiagnosticsSection/>;
@@ -66,11 +68,16 @@ export default function CloudLibrarySection() {
         </View>
         <View style={{gap:5}}>
           <Text style={{fontSize:12,fontWeight:"600",color:colors.secondaryText}}>SYNCHRONISATION</Text>
-          <View style={{flexDirection:"row",alignItems:"center",gap:10}}><Ionicons name="sync-outline" size={21} color={colors.accent}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Automatic sync</Text><Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>{automatic?"Checks changes in foreground batches while browsing. Cloud-only PDFs remain on demand.":"Off · use Sync Library to transfer changes."}</Text></View><Switch accessibilityLabel="Automatic sync" value={automatic} disabled={busy} onValueChange={toggleAuto} trackColor={{true:colors.trackActive,false:colors.trackInactive}} thumbColor={automatic?colors.accent:colors.thumbInactive}/></View>
+          <View style={{flexDirection:"row",alignItems:"center",gap:10}}><Ionicons name="sync-outline" size={21} color={colors.accent}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Automatic sync</Text><Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>{automatic?"Checks every minute while browsing the Dashboard, Library or Setlists. Downloads cloud-only PDFs automatically.":"Off · use Sync Library to transfer changes."}</Text></View><Switch accessibilityLabel="Automatic sync" value={automatic} disabled={busy} onValueChange={toggleAuto} trackColor={{true:colors.trackActive,false:colors.trackInactive}} thumbColor={automatic?colors.accent:colors.thumbInactive}/></View>
           <View style={{flexDirection:"row",alignItems:"center",gap:10}}><Ionicons name="folder-open-outline" size={21} color={colors.accent}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Discover new PDFs</Text><Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>Import PDFs placed in AriaScore/Inbox on Google Drive. Requires full Google Drive permission to clear processed PDFs.{!driveDiscoveryAvailable()?" Available after the next native build.":""}</Text></View><Switch accessibilityLabel="Discover new PDFs" value={discovery} disabled={busy||!driveDiscoveryAvailable()} onValueChange={value=>{if(value)AppAlert.alert("Enable PDF discovery?","Google grants full Drive access. AriaScore only scans its own Inbox and moves processed PDFs to Trash after verifying the managed copy and published score entry. Failed imports remain in the Inbox.",[{text:"Cancel",style:"cancel"},{text:"Enable",onPress:()=>{void execute(()=>configurePdfDiscovery(true));}}]);else void execute(()=>configurePdfDiscovery(false));}} trackColor={{true:colors.trackActive,false:colors.trackInactive}} thumbColor={discovery?colors.accent:colors.thumbInactive}/></View>
           {automatic&&autoStatus&&<Text style={{color:colors.secondaryText,fontSize:12}}>{autoStatus.message} · {new Date(autoStatus.at).toLocaleString()}</Text>}
           <Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>Manual bidirectional synchronization remains available. Existing setlist updates and ambiguous copies may need review.</Text>
         </View>
+        {history.length>0&&<View style={{borderWidth:1,borderColor:colors.border,borderRadius:12,padding:12,gap:8}}>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{expanded:historyOpen}} onPress={()=>setHistoryOpen(v=>!v)} style={{flexDirection:"row",alignItems:"center",gap:8}}><Ionicons name="time-outline" size={20} color={colors.accent}/><Text style={{flex:1,color:colors.text,fontWeight:"600"}}>Inbox history</Text><Ionicons name={historyOpen?"chevron-up":"chevron-down"} size={18} color={colors.secondaryText}/></TouchableOpacity>
+          <Text style={{color:colors.secondaryText,fontSize:12}}>{history.filter(x=>x.status==="processed").length} processed · {history.filter(x=>x.status==="failed").length} unsuccessful attempts (last {history.length})</Text>
+          {historyOpen&&history.map((entry,i)=><View key={i} style={{borderTopWidth:1,borderTopColor:colors.separator,paddingTop:8,gap:3}}><Text style={{color:colors.text}}>{entry.fileName}</Text><Text style={{color:entry.status==="processed"?colors.success:colors.warning,fontSize:12}}>{entry.status==="processed"?"Processed":"Needs review"} · {new Date(entry.at).toLocaleString()}</Text>{entry.detail&&<Text style={{color:colors.secondaryText,fontSize:12}}>{entry.detail}</Text>}</View>)}
+        </View>}
         {upload&&<View style={{borderWidth:1,borderColor:colors.border,borderRadius:12,padding:12,gap:6}}>
           <View style={{flexDirection:"row",alignItems:"center",gap:8}}><Ionicons name={upload.outcome==="success"?"checkmark-circle-outline":"alert-circle-outline"} size={20} color={upload.outcome==="success"?colors.success:colors.warning}/><Text style={{flex:1,color:colors.text,fontWeight:"600"}}>{uploadTitle}</Text></View>
           <Text style={{color:colors.secondaryText,fontSize:13}}>{upload.scope==="entire"?"Entire library":"Selected scores"} · {new Date(upload.at).toLocaleString()}</Text>
