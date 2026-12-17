@@ -1,0 +1,172 @@
+# AriaScore Photo Import and Music Scanning — Living Design Document
+
+**Status:** Concept captured; pre-implementation  
+**Created / last reviewed:** 2026-12-17  
+**Scope:** JPG/PNG import, multi-page PDF creation and camera-based music scanning  
+**Scheduling:** Unscheduled; this document does not change the current Practice priority.
+
+This document preserves the concept and proposed delivery boundaries. Update it as technical experiments, product decisions and device testing resolve the open questions. Proposed behavior below is not implemented behavior or a fixed release commitment.
+
+## 1. Product intent
+
+Allow musicians to bring photographed or printed music directly into AriaScore without first using a separate converter or scanner app.
+
+Two entry points should converge on the existing score-import workflow:
+
+- **Import photos:** Select existing JPG/JPEG or PNG images and combine them into one score PDF.
+- **Scan music:** Photograph successive pages, review and adjust the images, then create one score PDF.
+
+The resulting PDF should behave like an ordinary imported score in the Library, Reader, annotations, folders, setlists, backup and cloud sync. Reuse those systems rather than introducing a separate class of photo-only scores.
+
+## 2. Scope and sequencing
+
+| Stage | Proposed scope | Delivery boundary |
+| --- | --- | --- |
+| P0 — Feasibility | Inspect current import, PDF generation and native dependencies; prototype representative music pages | Establish compatibility, output quality and resource use before choosing a library |
+| P1 — Import photos | Multi-select JPG/PNG, page thumbnails, reorder/remove, rotate, basic crop, preview and one multi-page PDF | Deliver a complete, useful image-import workflow |
+| P2 — Scan music | Repeated camera capture, page boundaries, perspective correction, optional filters, retake and review | Prefer an established native scanning implementation |
+| Later consideration | More advanced enhancement or bound-book handling, if real usage justifies it | Separate proposals with their own scope |
+
+The feature fits the score acquisition workflow. Keep delivery bounded so it does not create several concurrent major development streams alongside [Practice](practice-system.md).
+
+## 3. Proposed user journey
+
+1. Open the Library's existing add/import action and choose **Import photos** or **Scan music**. Labels are provisional.
+2. Select images or capture one or more pages.
+3. Review page thumbnails and order; add, remove, rotate, crop or retake pages as appropriate.
+4. For scans, correct the page boundary/perspective and optionally apply an available filter.
+5. Preview the result at sufficient zoom to check small musical markings.
+6. Enter a title, using a sensible provisional title if none is supplied. Other descriptive metadata remains optional and can be completed later.
+7. Create the PDF and hand it to the existing local import/persistence workflow.
+8. Show the imported Library entry and allow it to open immediately.
+
+Use AriaScore's own components for surrounding navigation, prompts and progress. An established scanner may provide its own native capture/editor interface; investigate its customization limits before promising visual parity.
+
+Do not block opening because composer, work or other optional metadata is missing. Preserve the destination folder or setlist context where the existing import flow supports it.
+
+## 4. Page review and PDF behavior
+
+- One selected or captured image becomes one PDF page, in the explicitly reviewed order.
+- Normalize image orientation, including camera orientation metadata.
+- Preserve aspect ratio and prevent unintended stretching, clipping, headers, footers or blank pages.
+- Decide whether page dimensions follow the image or a chosen paper size after testing musical readability.
+- Finalize rotation, crop, perspective and enhancement before creating the imported PDF.
+- Keep source images intact during review so edits can be revised and filters reverted.
+- Do not alter an existing annotated score as part of the initial feature. Replacing/reordering its PDF pages would need an explicit policy for annotations, bookmarks and page references.
+- Determine whether source images are retained after successful import; temporary session retention and permanent archival are separate decisions.
+
+## 5. Music-specific image quality
+
+Readability takes priority over a superficially clean page.
+
+| Concern | Proposed handling / verification |
+| --- | --- |
+| Faint notation | Inspect thin staff lines, ledger lines, stems, dots and accidentals after processing |
+| Pencil and colored markings | Keep an original/color option; enhancement must be optional |
+| Filters | Consider original/color, grayscale and document enhancement; exact controls depend on the selected implementation |
+| Cleanup | Evaluate stain/shadow removal on actual scores before enabling it by default |
+| Geometry | Check tilted photographs, page corners and perspective against manual correction |
+| Resolution | Preserve useful notation detail without retaining needlessly large images |
+| Compression | Compare output at normal reading size and zoom; avoid settings that damage small symbols |
+| Bound books | Test gutter shadows and curvature, but do not promise automatic book dewarping |
+
+Never infer that a general document scanner has been validated for sheet music. Test organ, piano and choral pages, dense engraving, older prints and handwritten annotations.
+
+## 6. Technical direction to investigate
+
+### Android scanner candidate
+
+Google ML Kit Document Scanner is a candidate for P2. Its documented capabilities include capture, gallery import, cropping, rotation, page reordering, filters, JPEG/PDF output and on-device processing. Its capture/editor flow and resources are delivered through Google Play services.
+
+This may reduce custom camera and image-processing work. It is not a selected dependency.
+
+Before adoption:
+
+- Verify a maintained React Native bridge or assess the cost of a small native module against AriaScore's actual Expo/React Native versions.
+- Check supported devices, Google Play services availability, resource-download behavior, first-use connectivity, cancellation and failure recovery.
+- Evaluate base-with-filter mode against full cleanup mode using notation samples.
+- Confirm which PDF/image outputs and editing controls the bridge exposes.
+- Determine fallback behavior for unavailable scanning services.
+- Treat a new native module as requiring a compatible native build; confirm actual runtime compatibility before considering subsequent OTA changes.
+
+### Image-to-PDF generation
+
+Inspect existing PDF export/generation code before adding another dependency. Compare a suitable existing generator with any native alternative using multipage, high-resolution inputs.
+
+Expo Print is one candidate to investigate, not an implementation decision. Verify pagination, image embedding, margins, orientation and memory behavior before choosing an HTML-to-PDF route.
+
+Keep image selection, page preparation and PDF creation separable so photo import can work independently of the camera scanner.
+
+### Platform boundaries
+
+Plan Android first, reflecting current device testing. Investigate an appropriate iOS scanning path separately before claiming feature parity; the Android scanner API is not itself an iOS implementation.
+
+## 7. Persistence, performance and failure handling
+
+- Process locally where feasible; do not require a new conversion server or account for local import.
+- Use existing cloud behavior only after a score has been imported. This concept does not introduce a new Google Drive permission requirement.
+- Use a temporary working area and bound memory use; avoid holding every full-resolution page in JavaScript memory simultaneously.
+- Provide meaningful progress during preparation/PDF generation and prevent duplicate saves from repeated taps.
+- Commit the Library record only when the final PDF is safely persisted, following existing import conventions.
+- Handle cancellation, unreadable images, low storage, scanner unavailability and generation failures without leaving broken Library entries.
+- Clean abandoned temporary files without deleting a successfully imported score or the user's originals.
+- Verify reader load time, page turning, file size and memory on real devices, including the tablets used for AriaScore.
+- Confirm generated PDFs survive backup/restore and normal cloud synchronization without creating a special parallel file lifecycle.
+
+## 8. Initial exclusions
+
+The first delivery does not include:
+
+- Optical music recognition, editable notation, MusicXML extraction or playback inferred from photographs.
+- Automatic musical metadata recognition.
+- A custom camera/scanner engine built from scratch.
+- Advanced curved-book restoration, arbitrary image editing or a standalone converter workspace.
+- Post-import PDF restructuring or destructive changes to existing annotations.
+
+Revisit these only when a concrete need justifies a separate proposal.
+
+## 9. Acceptance checklist for eventual implementation
+
+- [ ] One JPEG, one PNG and mixed multi-page selections import successfully.
+- [ ] Reviewed page order, rotation, crop and aspect ratio match the resulting PDF.
+- [ ] Notation remains readable at normal viewing size and zoom, including faint/small markings.
+- [ ] Original appearance remains available during review; enhancement is optional.
+- [ ] Minimal metadata permits immediate reading with a provisional title.
+- [ ] The result works with annotations, folders, setlists, backup/restore and applicable cloud sync.
+- [ ] Cancellation, import failure, insufficient storage and duplicate taps do not leave broken entries.
+- [ ] Large image batches have acceptable memory, generation time, PDF size and reader performance.
+- [ ] Camera capture, retake, filters and perspective correction are checked on physical Android devices.
+- [ ] Native dependency/build requirements and platform limitations are documented.
+
+These are future implementation checks; none are marked as completed by this concept document.
+
+## 10. Open decisions
+
+- Final action labels and placement within the existing add/import interface.
+- Shared page-review UI versus the scanner's native editor.
+- PDF generator and React Native scanner bridge.
+- Exact filter set and conservative default treatment for music.
+- Output dimensions, resolution/compression policy and practical batch limit.
+- Temporary image retention, interrupted-session recovery and optional archival of originals.
+- Unsupported-device fallback and eventual iOS behavior.
+- Delivery timing relative to Practice and ongoing reliability work.
+
+## 11. Decision log
+
+| Date | Direction | Status |
+| --- | --- | --- |
+| 2026-12-17 | Preserve JPG/PNG-to-PDF import and camera music scanning as an AriaScore concept | Requested; captured |
+| 2026-12-17 | Deliver photo import before scanning, sharing the existing PDF import flow | Proposed |
+| 2026-12-17 | Prefer established native scanning; investigate Google ML Kit for Android | Candidate; compatibility unverified |
+| 2026-12-17 | Keep enhancement optional and validate preservation of notation | Proposed quality requirement |
+| 2026-12-17 | Keep advanced restoration and music recognition outside the initial scope | Proposed boundary |
+
+Record accepted, rejected and superseded decisions here. When implementation begins, link the relevant issues/PRs and replace assumptions with measured results.
+
+## 12. Technical references
+
+Reviewed 2026-12-17; recheck documentation and compatibility when implementation starts.
+
+- [Google ML Kit Document Scanner overview](https://developers.google.com/ml-kit/vision/doc-scanner)
+- [Google ML Kit Android integration and output formats](https://developers.google.com/ml-kit/vision/doc-scanner/android)
+- [Expo Print documentation](https://docs.expo.dev/versions/latest/sdk/print/)
