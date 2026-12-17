@@ -38,7 +38,7 @@ import { MenuProvider } from 'react-native-popup-menu';
 
 import { RootStackParamList } from './types';
 import { useEffect, useState, useMemo } from 'react';
-import { runAutomaticSync } from "./src/services/cloud/drive/liveLibrary";
+import { runAutomaticSync, subscribeAutomaticSyncRequest } from "./src/services/cloud/drive/liveLibrary";
 import { subscribeInboxImports } from "./src/services/cloud/cloudActivity";
 import { initDB } from './utils/database';
 import { importPdfFromUri } from './utils/fileUtils';
@@ -107,12 +107,16 @@ function AppContent(){
     useEffect(()=>{
       if(!dbReady)return;
       let alive=true;
-      const safe=()=>alive&&AppState.currentState==="active"&&navigationRef.isReady()&&["Dashboard","Library","Setlists"].includes(navigationRef.getCurrentRoute()?.name??"");
-      const tick=()=>{if(safe())void runAutomaticSync(safe).catch(()=>{});};
+      const safe=()=>alive&&AppState.currentState==="active"&&navigationRef.isReady()&&["Dashboard","Library","Setlists","SetlistDetail","Settings"].includes(navigationRef.getCurrentRoute()?.name??"");
+      let eligible=false;
+      const tick=()=>{eligible=safe();if(eligible)void runAutomaticSync(safe).catch(()=>{});};
+      const onNavigation=()=>{const next=safe();if(next&&!eligible)tick();else eligible=next;};
       const timer=setInterval(tick,60000);
       const first=setTimeout(tick,5000);
-      const listener=AppState.addEventListener("change",state=>{if(state==="active")tick();});
-      return()=>{alive=false;clearInterval(timer);clearTimeout(first);listener.remove();};
+      const offNavigation=navigationRef.addListener("state",onNavigation);
+      const offRequest=subscribeAutomaticSyncRequest(tick);
+      const listener=AppState.addEventListener("change",state=>{if(state==="active")tick();else eligible=false;});
+      return()=>{alive=false;clearInterval(timer);clearTimeout(first);listener.remove();offNavigation();offRequest();};
     },[dbReady]);
 
     console.log("Share intent state:", {

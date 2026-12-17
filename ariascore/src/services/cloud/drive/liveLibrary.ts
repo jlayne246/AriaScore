@@ -63,6 +63,9 @@ function setCloudOperation(operation:CloudOperation){
   for(const listener of operationListeners)try{listener(operation);}catch{}
 }
 let autoPaused=false;
+const automaticRequests=new Set<()=>void>();
+export function subscribeAutomaticSyncRequest(listener:()=>void){automaticRequests.add(listener);return ()=>{automaticRequests.delete(listener);};}
+export function requestAutomaticSync(){for(const listener of automaticRequests)try{listener();}catch{}}
 let cachedAuthorization:{token:string;accountId:string;expires:number}|undefined;
 const autoListeners=new Set<()=>void>();
 export function subscribeCloudChanges(listener:()=>void){autoListeners.add(listener);return ()=>{autoListeners.delete(listener);};}
@@ -920,9 +923,12 @@ export async function runAutomaticSync(canContinue:()=>boolean):Promise<void>{
     if(canContinue()&&await automaticSyncEnabled(binding))await pullMissingSetlists(s,canContinue,3,(changed,error)=>{status.changed+=changed;if(error)status.needsReview++;});
     status.message=status.needsReview?"Some items need review":"Foreground sync pass complete";
   },"automatic");
- }catch{
-   autoPaused=true;cachedAuthorization=undefined;
-   status.message="Automatic sync paused. Refresh cloud library to reconnect.";
+ }catch(error){
+   cachedAuthorization=undefined;
+   const message=error instanceof Error?error.message:"";
+   const code=(error as {code?:string}|null)?.code??"";
+   autoPaused=/ERR_AUTH_CANCELLED|ERR_DRIVE_SCOPE|ERR_AUTH_INTERACTION_REQUIRED/.test(code)||/authorization was cancelled|permission was not granted|different Google account|cloud library missing or multiple/i.test(message);
+   status.message=autoPaused?"Automatic sync paused. Refresh cloud library to reconnect.":"Automatic sync interrupted. Retrying at the next check.";
  }finally{
    status.at=Date.now();await saveAutoStatus(binding,status).catch(()=>{});notifyCloudChanges();
  }
