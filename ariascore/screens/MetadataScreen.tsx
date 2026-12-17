@@ -156,6 +156,7 @@ export default function MetadataScreen({
           } = metadata;
 
           setFormData(prev => ({
+            ...prev,
             ...metadataOnly,
             page_count:
               prev.page_count ||
@@ -163,7 +164,7 @@ export default function MetadataScreen({
               0,
           }));
 
-          setSelectedLabels(existingLabels);
+          setSelectedLabels(existingLabels ?? []);
         }
 
         return;
@@ -231,7 +232,7 @@ export default function MetadataScreen({
   const handleSave = useCallback(async () => {
     if (mode === "view") return;
 
-    const title = formData.title.trim();
+    const title = (formData.title ?? '').trim();
 
     if (!title) {
       AppAlert.alert(

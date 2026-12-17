@@ -153,7 +153,7 @@ const MetadataEditor = ({
     ];
   
     const isCustomValue = (value: string, options: string[]) =>
-    value.trim() !== "" && !options.includes(value.trim());
+    typeof value === "string" && value.trim() !== "" && !options.includes(value.trim());
 
   const handleAddSetlist = () => {
     const name = newSetlistText.trim();

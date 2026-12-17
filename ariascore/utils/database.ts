@@ -1595,13 +1595,25 @@ export const getMusicWithMetadata = async (
             )
             : null;
         if (!metadata && !base) return null;
-        const resolvedMetadata = {
+        // Supply a complete virtual record, not a partial object cast to
+        // MusicMetadata. Imported PDFs may have no metadata row at all.
+        const now = new Date().toISOString();
+        const resolvedMetadata: MusicMetadata = {
             id: musicId,
-            document_type: 'Single Work',
-            ...metadata,
             title: metadata?.title?.trim() ? metadata.title :
                 (base?.title?.trim() || base?.original_filename?.replace(/\.pdf$/i, '').trim() || 'Untitled score'),
-        } as MusicMetadata;
+            document_type: metadata?.document_type || 'Single Work',
+            composer: metadata?.composer ?? '',
+            arranger: metadata?.arranger ?? '',
+            editor: metadata?.editor ?? '',
+            publisher: metadata?.publisher ?? '',
+            genre: metadata?.genre ?? '',
+            key_signature: metadata?.key_signature ?? '',
+            time_signature: metadata?.time_signature ?? '',
+            page_count: metadata?.page_count ?? 0,
+            created_at: metadata?.created_at ?? now,
+            updated_at: metadata?.updated_at ?? now,
+        };
 
         // Get labels
         const labels = await db.getAllAsync<{ name: string }>(
