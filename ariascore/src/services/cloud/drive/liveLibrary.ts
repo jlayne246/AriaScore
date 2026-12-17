@@ -15,6 +15,7 @@ import { SyncEngine } from "../syncEngine";
 import { ScoreBlobService } from "../scoreBlob";
 import { decodeScorePayload, sameScoreContent, scoreWireValue, type ScorePayload, type ScoreMetadata } from "../scorePayload";
 import type { CloudRevision, CloudQuota } from "../types";
+import { canonicalJson, revisionObjectName } from "../revisionCodec";
 import { uniqueIdentityMatches, fingerprintKey, type LocalCandidate, type RemoteCandidate } from "../identityReconciliation";
 import { automaticSyncEnabled,saveAutoStatus,discoveryEnabled,setDiscovery,type AutoStatus } from "../autoPreferences";
 import { rememberQuota } from "../cloudActivity";
@@ -292,6 +293,8 @@ export async function configurePdfDiscovery(enabled:boolean):Promise<CloudView>{
     return view(s);
   });
 }
+/** Only current, non-deleted score heads authorize cleanup. Historical or
+ * conflicted copies prevent duplicate registration but never justify trashing. */
 async function discoverPdfs(s:Session,interactive:boolean,canContinue=()=>true):Promise<number>{
   if(!await discoveryEnabled(s.binding))return 0;
   const inboxId=await s.client.ensureImportInbox(s.binding.rootId);
@@ -299,35 +302,75 @@ async function discoverPdfs(s:Session,interactive:boolean,canContinue=()=>true):
   const store=new RevisionStore(s.db,s.scope);
   const known=await s.db.getAllAsync<{entity_id:string}>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score'",scopeKey(s.scope));
   const hashes=new Set<string>();
+  const current=new Map<string,CloudRevision[]>();
+  const register=(rev:CloudRevision)=>{
+    if(rev.operation!=="put")return;
+    const hash=decodeScorePayload(rev.value).blob.sha256;
+    const candidates=current.get(hash)??[];
+    candidates.push(rev);current.set(hash,candidates);
+  };
   for(const {entity_id:id} of known){
     const revisions=await store.revisions({kind:"score",id});
     for(const r of revisions)if(r.operation==="put")hashes.add(decodeScorePayload(r.value).blob.sha256);
+    const h=await store.resolve({kind:"score",id});
+    if(h.status==="current")register(h.head);
   }
+  const clean=async(file:{id:string;sha256:string;bytes:number})=>{
+    for(const candidate of current.get(file.sha256)??[]){
+      // Re-read current head after drain; never rely on a stale or deleted head.
+      const h=await store.resolve(candidate.entity);
+      if(h.status!=="current"||h.head.operation!=="put"||h.head.revisionId!==candidate.revisionId)continue;
+      const revision=h.head;
+      const blob=decodeScorePayload(revision.value).blob;
+      if(blob.sha256!==file.sha256||blob.bytes!==file.bytes)continue;
+      const temp=await expoRevisionFiles.allocate();
+      try{
+        await expoRevisionFiles.writeText(temp,canonicalJson(revision));
+        await s.provider.verifyPublishedScore(blob,revisionObjectName(revision.revisionId),await fingerprintFile(temp));
+      }finally{await expoRevisionFiles.remove(temp);}
+      if(canContinue()&&await discoveryEnabled(s.binding))await client.trashImportedPdf(s.binding.rootId,inboxId,file);
+      return true;
+    }
+    return false;
+  };
   let imported=0,attempted=0,failed=0;
   for(const file of await client.listImportPdfs(inboxId)){
     if(!canContinue()||!await discoveryEnabled(s.binding))break;
-    if(hashes.has(file.sha256))continue;
-    const entity={kind:"score" as const,id:"import-"+file.sha256};
-    if((await store.resolve(entity)).status!=="empty")continue;
     if(!interactive&&attempted>=12)break;
     attempted++;
-    const temp=await expoRevisionFiles.allocate();
+    let temp:string|undefined;
     try{
+      if(hashes.has(file.sha256)){
+        // Previously processed originals are retried without re-uploading.
+        if(!await clean(file))failed++;
+        continue;
+      }
+      const entity={kind:"score" as const,id:"import-"+file.sha256};
+      if((await store.resolve(entity)).status!=="empty"){failed++;continue;}
+      temp=await expoRevisionFiles.allocate();
       await client.downloadImportPdf(inboxId,file,temp,expoDriveMedia);
       const blob=await s.blobs.publish(temp);
       const payload=decodeScorePayload({title:file.name.replace(/\.pdf$/i,"").trim()||"Untitled score",originalFilename:file.name,favourite:false,metadata:null,blob});
       await drain(s);
-      if((await store.resolve(entity)).status!=="empty")continue;
+      const existing=await store.resolve(entity);
+      if(existing.status!=="empty"){
+        if(existing.status==="current")register(existing.head);
+        if(!await clean(file))failed++;
+        continue;
+      }
       const revision:CloudRevision={schemaVersion:1,entity,revisionId:randomUUID(),deviceId:s.device,parentRevisionIds:[],operation:"put",value:scoreWireValue(payload)};
       await s.db.withExclusiveTransactionAsync(async tx=>{
         await new RevisionStore(tx,s.scope).recordLocal(revision);
       });
       hashes.add(file.sha256);imported++;
       await drain(s);
-    }catch{failed++;}finally{await expoRevisionFiles.remove(temp);}
+      const head=await store.resolve(entity);
+      if(head.status==="current")register(head.head);
+      if(!await clean(file))failed++;
+    }catch{failed++;}finally{if(temp)await expoRevisionFiles.remove(temp);}
   }
   if(imported){clearCachedCatalogue();notifyCloudChanges();}
-  if(failed)throw Error(`${failed} PDF import(s) need review; successfully registered PDFs were preserved.`);
+  if(failed)throw Error(`${failed} Inbox PDF(s) need review or cleanup retry; unverified originals were retained.`);
   return imported;
 }
 export async function refreshCloud(connect = false): Promise<CloudView> {

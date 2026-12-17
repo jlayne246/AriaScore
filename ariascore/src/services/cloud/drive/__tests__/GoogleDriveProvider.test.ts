@@ -101,3 +101,36 @@ describe("Google Drive REST transport", () => {
     await expect(f.client.downloadImportPdf("root",{id:"external",sha256:hash,bytes:3},"temp",f.media)).rejects.toThrow("integrity");
   });
 });
+
+describe("Verified Inbox cleanup",()=>{
+  const inbox={id:"inbox",name:"Inbox",parents:["root"],mimeType:"application/vnd.google-apps.folder",appProperties:{ariascoreInbox:"1"}};
+  const pdf={id:"external",name:"Score.pdf",size:"3",parents:["inbox"],sha256Checksum:hash,mimeType:"application/pdf"};
+  const expected={id:"external",sha256:hash,bytes:3};
+  it("moves an unchanged Inbox PDF to Trash, not permanent deletion",async()=>{
+    const f=fixture();
+    f.request.mockResolvedValueOnce(response(inbox)).mockResolvedValueOnce(response(pdf,200,{"ETag":"test-etag"})).mockResolvedValueOnce(response({id:"external",trashed:true}));
+    await f.client.trashImportedPdf("root","inbox",expected);
+    expect(f.request.mock.calls[2][1]).toMatchObject({method:"PATCH",body:JSON.stringify({trashed:true}),headers:{"If-Match":"test-etag"}});
+  });
+  it("refuses to trash a PDF moved out of Inbox or modified",async()=>{
+    for(const changed of [{...pdf,parents:["other"]},{...pdf,sha256Checksum:"b".repeat(64)},{...pdf,appProperties:{ariascoreObject:"1"}}]){
+      const f=fixture();f.request.mockResolvedValueOnce(response(inbox)).mockResolvedValueOnce(response(changed));
+      await expect(f.client.trashImportedPdf("root","inbox",expected)).rejects.toThrow("changed");
+      expect(f.request).toHaveBeenCalledTimes(2);
+    }
+  });
+  it("refuses an unmarked or moved Inbox",async()=>{
+    const f=fixture();f.request.mockResolvedValueOnce(response({...inbox,parents:["other"]}));
+    await expect(f.client.trashImportedPdf("root","inbox",expected)).rejects.toThrow("Inbox changed");
+    expect(f.request).toHaveBeenCalledTimes(1);
+  });
+  it("verifies both the managed PDF and the published revision",async()=>{
+    const f=fixture();const managed={...scoped,id:"blob",name:"score-"+hash+".pdf"};
+    f.request.mockResolvedValueOnce(response(managed)).mockResolvedValueOnce(response({files:[scoped]}));
+    await f.provider.verifyPublishedScore({objectId:"blob",sha256:hash,bytes:3},"revision-a.json",{sha256:hash,bytes:3});
+    f.request.mockResolvedValueOnce(response(managed)).mockResolvedValueOnce(response({files:[]}));
+    await expect(f.provider.verifyPublishedScore({objectId:"blob",sha256:hash,bytes:3},"revision-a.json",{sha256:hash,bytes:3})).rejects.toThrow("revision missing");
+    f.request.mockResolvedValueOnce(response({...managed,trashed:true}));
+    await expect(f.provider.verifyPublishedScore({objectId:"blob",sha256:hash,bytes:3},"revision-a.json",{sha256:hash,bytes:3})).rejects.toThrow("integrity");
+  });
+});

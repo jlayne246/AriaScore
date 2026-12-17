@@ -159,6 +159,23 @@ export class GoogleDriveClient {
     if(actual.sha256!==file.sha256||actual.bytes!==file.bytes)throw Error("Import PDF integrity check failed");
   }
 
+  /** Trash only an unchanged unmanaged PDF in the designated Inbox.
+   * The caller must first verify the live managed PDF and published revision. */
+  async trashImportedPdf(rootId:string,inboxId:string,file:{id:string;sha256:string;bytes:number}):Promise<void>{
+    const inbox=await this.json<DriveFile>("/files/"+encodeURIComponent(inboxId),{fields:FILE_FIELDS});
+    if(inbox.trashed||inbox.mimeType!==FOLDER||!inbox.parents?.includes(rootId)||inbox.appProperties?.ariascoreInbox!=="1")throw Error("Inbox changed; original retained.");
+    const path="/files/"+encodeURIComponent(file.id);
+    const result=await this.response(API+path+"?"+query({fields:FILE_FIELDS}));
+    const f=await result.json() as DriveFile;
+    if(f.trashed)return;
+    if(f.id!==file.id||f.parents?.length!==1||f.parents[0]!==inboxId||f.mimeType!=="application/pdf"||f.appProperties?.ariascoreObject==="1"||f.sha256Checksum?.toLowerCase()!==file.sha256||Number(f.size)!==file.bytes)throw Error("Inbox PDF changed; original retained.");
+    const etag=result.headers.get("ETag");
+    const updated=await this.json<DriveFile>(path,{fields:"id,trashed"},{
+      method:"PATCH",headers:{"Content-Type":"application/json",...(etag?{"If-Match":etag}:{})},body:JSON.stringify({trashed:true}),
+    });
+    if(updated.id!==file.id||updated.trashed!==true)throw Error("Inbox cleanup not confirmed; retry.");
+  }
+
   /** Root creation is explicit. Concurrent first-connect may create duplicate roots;
    * re-list and require selection/reconciliation before enabling sync. */
   async createLibraryRoot(): Promise<RemoteObject> {
@@ -279,6 +296,28 @@ export class GoogleDriveProvider implements CloudStorageProvider {
     const result = this.verify(uploaded, logicalKey, sha256, bytes);
     await this.ledger.observe(id);
     return result;
+  }
+
+  /** Recheck the actual managed PDF and revision on Drive, not cached journal
+   * entries alone. Both must still exist with the exact expected checksums. */
+  async verifyPublishedScore(blob:{objectId:string;sha256:string;bytes:number},revisionName:string,revisionFingerprint:{sha256:string;bytes:number}):Promise<void>{
+    const pdf=await this.metadata(blob.objectId);
+    if(!pdf)throw Error("Managed PDF missing; Inbox original retained.");
+    this.verify(pdf,"score-"+blob.sha256+".pdf",blob.sha256,blob.bytes);
+    let pageToken:string|undefined;
+    do{
+      const page:DriveList=await this.client.json("/files",{
+        q:literal(this.rootId)+" in parents and trashed = false and name = "+literal(revisionName)+" and appProperties has { key='ariascoreObject' and value='1' }",
+        fields:"nextPageToken,files("+FILE_FIELDS+")",pageSize:"100",pageToken,
+      });
+      for(const candidate of page.files??[]){
+        if(!this.inRoot(candidate)||candidate.name!==revisionName)continue;
+        try{this.verify(candidate,revisionName,revisionFingerprint.sha256,revisionFingerprint.bytes);return;}catch{/* Keep looking for an exact verified revision. */}
+      }
+      if(page.nextPageToken&&page.nextPageToken===pageToken)throw Error("Drive revision listing stalled");
+      pageToken=page.nextPageToken;
+    }while(pageToken);
+    throw Error("Published score revision missing or invalid; Inbox original retained.");
   }
 
   async downloadObject(objectId: string, temporaryDestinationUri: string): Promise<void> {

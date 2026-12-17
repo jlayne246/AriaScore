@@ -15,7 +15,7 @@ class AriaScoreCloudAuthModule : Module() {
   private var pending: Promise? = null
   private val requestCode = 27421
   private val driveScope = "https://www.googleapis.com/auth/drive.file"
-  private val readScope = "https://www.googleapis.com/auth/drive.readonly"
+  private val inboxScope = "https://www.googleapis.com/auth/drive"
   private var requestedScope = driveScope
 
   private fun reject(code: String, message: String) {
@@ -86,8 +86,8 @@ class AriaScoreCloudAuthModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("AriaScoreCloudAuth")
     AsyncFunction("authorize") { promise: Promise -> authorize(driveScope, promise) }.runOnQueue(Queues.MAIN)
-    AsyncFunction("authorizeDiscovery") { promise: Promise -> authorize(readScope, promise) }.runOnQueue(Queues.MAIN)
-    AsyncFunction("refreshDiscovery") { promise: Promise -> authorize(readScope, promise, false) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("authorizeDiscovery") { promise: Promise -> authorize(inboxScope, promise) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("refreshDiscovery") { promise: Promise -> authorize(inboxScope, promise, false) }.runOnQueue(Queues.MAIN)
 
     OnActivityResult { activity, result ->
       if (result.requestCode == requestCode && pending != null) {
