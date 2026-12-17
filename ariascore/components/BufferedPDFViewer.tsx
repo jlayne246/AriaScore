@@ -201,13 +201,13 @@ const getBuffer = (mode: ReaderDisplayMode) => {
   if (mode === "double") {
     return {
       behind: 4,
-      ahead: 6,
+      ahead: 12,
     };
   }
 
   return {
     behind: 2,
-    ahead: 4,
+    ahead: 8,
   };
 };
 
@@ -2391,79 +2391,51 @@ const handleReaderMenuClose = () => {
 
   const renderBufferAround = useCallback(
     async (page: number) => {
-      const requestId =
-        ++bufferRequestRef.current;
-
-      // Wait until the actual visible page is ready.
-      await renderPage(page, true);
-
-      if (
-        requestId !==
-        bufferRequestRef.current
-      ) {
-        return;
+      const requestId = ++bufferRequestRef.current;
+      const generation = renderGenerationRef.current;
+      const valid = () => requestId === bufferRequestRef.current &&
+        generation === renderGenerationRef.current;
+      const spread = spreadIndexToVisiblePages(
+        physicalPageToSpreadIndex(page, paginationOptions), paginationOptions
+      );
+      const visible = spread.pages.filter(p => p >= minimumPage && p <= maximumPage);
+      for (const p of visible) {
+        if (!valid()) return;
+        await renderPage(p, true);
       }
+      if (!valid()) return;
 
       const buffer = getBuffer(effectiveDisplayMode);
-
+      const first = Math.min(page, ...visible);
+      const last = Math.max(page, ...visible);
+      // Fill forward first. Backward pages are normally already cached.
       const pages: number[] = [];
-
-      // Nearest pages first.
-      const maxDistance = Math.max(
-        buffer.ahead,
-        buffer.behind
-      );
-
-      for (
-        let distance = 1;
-        distance <= maxDistance;
-        distance++
-      ) {
-        const ahead = page + distance;
-        const behind = page - distance;
-
-        if (
-          distance <= buffer.ahead &&
-          ahead <= totalPages
-        ) {
-          pages.push(ahead);
-        }
-
-        if (
-          distance <= buffer.behind &&
-          behind >= 1
-        ) {
-          pages.push(behind);
+      for (let p = last + 1; p <= Math.min(maximumPage, last + buffer.ahead); p++) pages.push(p);
+      for (let p = first - 1; p >= Math.max(minimumPage, first - buffer.behind); p--) pages.push(p);
+      let unpublished = 0;
+      for (const p of pages) {
+        if (!valid()) return;
+        const wasCached = !!pageImagesRef.current[p];
+        await renderPage(p, false);
+        if (!valid()) return;
+        if (!wasCached && pageImagesRef.current[p]) unpublished++;
+        // Make adjacent images available to the pager before turning; avoid
+        // publishing all 500 spread elements after each individual render.
+        if (unpublished >= 2) {
+          publishPageImages("buffer-batch");
+          unpublished = 0;
         }
       }
-
-      for (const bufferedPage of pages) {
-        // A newer page/navigation request superseded us.
-        if (
-          requestId !== bufferRequestRef.current
-        ) {
-          return;
-        }
-
-        await renderPage(
-          bufferedPage,
-          false,
-        );
-      }
-
-      // if (
-      //   requestId ===
-      //   bufferRequestRef.current
-      // ) {
-      //   publishPageImages();
-      // }
+      if (valid()) publishPageImages("buffer-complete");
     },
-    [
-      effectiveDisplayMode,
-      renderPage,
-      totalPages,
-    ],
+    [effectiveDisplayMode, renderPage, paginationOptions, minimumPage, maximumPage, publishPageImages],
   );
+
+  useEffect(() => () => {
+    bufferRequestRef.current++;
+    renderGenerationRef.current++;
+    thumbnailGenerationRef.current++;
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
