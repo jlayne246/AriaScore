@@ -49,6 +49,19 @@ export async function getCloudBinding(): Promise<CloudBinding | null> {
 }
 
 let running = false;
+export type CloudOperation = "idle" | "automatic" | "manual";
+let cloudOperation:CloudOperation="idle";
+const operationListeners=new Set<(operation:CloudOperation)=>void>();
+export function getCloudOperation():CloudOperation{return cloudOperation;}
+export function subscribeCloudOperation(listener:(operation:CloudOperation)=>void){
+  operationListeners.add(listener);
+  listener(cloudOperation);
+  return ()=>{operationListeners.delete(listener);};
+}
+function setCloudOperation(operation:CloudOperation){
+  cloudOperation=operation;
+  for(const listener of operationListeners)try{listener(operation);}catch{}
+}
 let autoPaused=false;
 let cachedAuthorization:{token:string;accountId:string;expires:number}|undefined;
 const autoListeners=new Set<()=>void>();
@@ -56,10 +69,11 @@ export function subscribeCloudChanges(listener:()=>void){autoListeners.add(liste
 function notifyCloudChanges(){for(const listener of autoListeners)try{listener();}catch{}}
 export function resumeAutomaticSync(){autoPaused=false;}
 
-async function exclusive<T>(task: () => Promise<T>): Promise<T> {
+async function exclusive<T>(task: () => Promise<T>,operation:"automatic"|"manual"="manual"): Promise<T> {
   if (running) throw new Error("Cloud operation already running");
   running = true;
-  try { return await task(); } finally { running = false; }
+  setCloudOperation(operation);
+  try { return await task(); } finally { running = false;setCloudOperation("idle"); }
 }
 export async function disconnectCloud(): Promise<void> {
   await exclusive(async () => {
@@ -905,7 +919,7 @@ export async function runAutomaticSync(canContinue:()=>boolean):Promise<void>{
     }
     if(canContinue()&&await automaticSyncEnabled(binding))await pullMissingSetlists(s,canContinue,3,(changed,error)=>{status.changed+=changed;if(error)status.needsReview++;});
     status.message=status.needsReview?"Some items need review":"Foreground sync pass complete";
-  });
+  },"automatic");
  }catch{
    autoPaused=true;cachedAuthorization=undefined;
    status.message="Automatic sync paused. Refresh cloud library to reconnect.";

@@ -10,7 +10,7 @@ import {automaticSyncEnabled,setAutomaticSync,readAutoStatus,discoveryEnabled,ty
 import {readCloudActivity,readInboxHistory,type InboxReceipt,type UploadReceipt,type CachedQuota} from "../../src/services/cloud/cloudActivity";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { googleDriveAuthAvailable, driveDiscoveryAvailable } from "../../src/services/cloud/drive/nativeAuth";
-import { configurePdfDiscovery, disconnectCloud, getCloudBinding, refreshCloud, resumeAutomaticSync, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
+import { configurePdfDiscovery, disconnectCloud, getCloudBinding, refreshCloud, resumeAutomaticSync, getCloudOperation, subscribeCloudOperation, subscribeCloudChanges, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
 
 export default function CloudLibrarySection() {
   const { colors } = useAppTheme();
@@ -24,10 +24,20 @@ export default function CloudLibrarySection() {
   const [discovery,setDiscoveryEnabled]=useState(false);
   const [autoStatus,setAutoStatus]=useState<AutoStatus>();
   const [busy,setBusy] = useState(false);
+  const [operation,setOperation]=useState(getCloudOperation);
+  const syncing=operation!=="idle";
+  const blocked=busy||syncing;
   const [bulkOpen,setBulkOpen]=useState(false);
   const [error,setError] = useState<string>();
   const loadActivity=async()=>{const current=await getCloudBinding();setBinding(current);if(current?.enabled){const activity=await readCloudActivity(current);setUpload(activity.upload);setStorage(activity.storage);setHistory(await readInboxHistory(current));setAutomatic(await automaticSyncEnabled(current));setDiscoveryEnabled(await discoveryEnabled(current));setAutoStatus(await readAutoStatus(current));}else{setHistory([]);setUpload(undefined);setStorage(undefined);setAutomatic(false);setDiscoveryEnabled(false);setAutoStatus(undefined);}};
-  useEffect(() => { void loadActivity().catch(() => setError("Cloud connection could not be read.")); }, []);
+  useEffect(() => {
+    let alive=true;
+    const reload=()=>{if(alive)void loadActivity().catch(()=>{});};
+    const offOperation=subscribeCloudOperation(setOperation);
+    const offChanges=subscribeCloudChanges(reload);
+    reload();
+    return()=>{alive=false;offOperation();offChanges();};
+  }, []);
   if (Constants.expoConfig?.extra?.appVariant !== "preview") return null;
   if(!googleDriveAuthAvailable())return <CloudDiagnosticsSection/>;
   const execute = async (action: () => Promise<CloudView>) => {
@@ -39,7 +49,7 @@ export default function CloudLibrarySection() {
       void getCloudBinding().then(setBinding).catch(() => {});
     } finally { setBusy(false); }
   };
-  const row=(label:string,detail:string,icon:keyof typeof Ionicons.glyphMap,action:()=>void,destructive=false)=><TouchableOpacity accessibilityRole="button" disabled={busy} onPress={action} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:13,opacity:busy?0.5:1}}>
+  const row=(label:string,detail:string,icon:keyof typeof Ionicons.glyphMap,action:()=>void,destructive=false)=><TouchableOpacity accessibilityRole="button" disabled={blocked} onPress={action} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:13,opacity:blocked?0.5:1}}>
     <Ionicons name={icon} size={23} color={destructive?colors.danger:colors.accent}/><View style={{flex:1,gap:4}}><Text style={{color:destructive?colors.danger:colors.text,fontSize:15,fontWeight:"600"}}>{label}</Text><Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>{detail}</Text></View><Ionicons name="chevron-forward" size={18} color={colors.tertiaryText}/>
   </TouchableOpacity>;
   const divider=<View style={{height:1,backgroundColor:colors.separator}}/>;
@@ -57,7 +67,7 @@ export default function CloudLibrarySection() {
           <Text style={{fontSize:17,fontWeight:"600",color:colors.text}}>Google Drive</Text>
           <Text selectable style={{color:colors.secondaryText,fontSize:13}}>{enabled?binding?.account:"Not connected"}</Text>
         </View>
-        <View style={{flexDirection:"row",alignItems:"center",gap:5}}><Ionicons name={enabled?"checkmark-circle":"ellipse-outline"} size={16} color={enabled?colors.success:colors.tertiaryText}/><Text style={{color:enabled?colors.success:colors.secondaryText,fontSize:12,fontWeight:"600"}}>{enabled?"Connected":"Offline"}</Text></View>
+        <View accessibilityLiveRegion="polite" style={{flexDirection:"row",alignItems:"center",gap:5}}>{enabled&&syncing?<ActivityIndicator size="small" color={colors.accent}/>:<Ionicons name={enabled?"checkmark-circle":"ellipse-outline"} size={16} color={enabled?colors.success:colors.tertiaryText}/>}<Text style={{color:enabled&&syncing?colors.accent:enabled?colors.success:colors.secondaryText,fontSize:12,fontWeight:"600"}}>{enabled?(syncing?"Syncing":"Connected"):"Offline"}</Text></View>
       </View>
       {enabled?<>
         <View style={{backgroundColor:colors.surfaceSecondary,borderRadius:12,padding:14,gap:10}}>
@@ -68,9 +78,13 @@ export default function CloudLibrarySection() {
         </View>
         <View style={{gap:5}}>
           <Text style={{fontSize:12,fontWeight:"600",color:colors.secondaryText}}>SYNCHRONISATION</Text>
-          <View style={{flexDirection:"row",alignItems:"center",gap:10}}><Ionicons name="sync-outline" size={21} color={colors.accent}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Automatic sync</Text><Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>{automatic?"Checks every minute while browsing the Dashboard, Library or Setlists. Downloads cloud-only PDFs automatically.":"Off · use Sync Library to transfer changes."}</Text></View><Switch accessibilityLabel="Automatic sync" value={automatic} disabled={busy} onValueChange={toggleAuto} trackColor={{true:colors.trackActive,false:colors.trackInactive}} thumbColor={automatic?colors.accent:colors.thumbInactive}/></View>
-          <View style={{flexDirection:"row",alignItems:"center",gap:10}}><Ionicons name="folder-open-outline" size={21} color={colors.accent}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Discover new PDFs</Text><Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>Import PDFs placed in AriaScore/Inbox on Google Drive. Requires full Google Drive permission to clear processed PDFs.{!driveDiscoveryAvailable()?" Available after the next native build.":""}</Text></View><Switch accessibilityLabel="Discover new PDFs" value={discovery} disabled={busy||!driveDiscoveryAvailable()} onValueChange={value=>{if(value)AppAlert.alert("Enable PDF discovery?","Google grants full Drive access. AriaScore only scans its own Inbox and moves processed PDFs to Trash after verifying the managed copy and published score entry. Failed imports remain in the Inbox.",[{text:"Cancel",style:"cancel"},{text:"Enable",onPress:()=>{void execute(()=>configurePdfDiscovery(true));}}]);else void execute(()=>configurePdfDiscovery(false));}} trackColor={{true:colors.trackActive,false:colors.trackInactive}} thumbColor={discovery?colors.accent:colors.thumbInactive}/></View>
-          {automatic&&autoStatus&&<Text style={{color:colors.secondaryText,fontSize:12}}>{autoStatus.message} · {new Date(autoStatus.at).toLocaleString()}</Text>}
+          <View style={{flexDirection:"row",alignItems:"center",gap:10}}><Ionicons name="sync-outline" size={21} color={colors.accent}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Automatic sync</Text><Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>{automatic?"Checks every minute while browsing the Dashboard, Library or Setlists. Downloads cloud-only PDFs automatically.":"Off · use Sync Library to transfer changes."}</Text></View><Switch accessibilityLabel="Automatic sync" value={automatic} disabled={blocked} onValueChange={toggleAuto} trackColor={{true:colors.trackActive,false:colors.trackInactive}} thumbColor={automatic?colors.accent:colors.thumbInactive}/></View>
+          <View style={{flexDirection:"row",alignItems:"center",gap:10}}><Ionicons name="folder-open-outline" size={21} color={colors.accent}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Discover new PDFs</Text><Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>Import PDFs placed in AriaScore/Inbox on Google Drive. Requires full Google Drive permission to clear processed PDFs.{!driveDiscoveryAvailable()?" Available after the next native build.":""}</Text></View><Switch accessibilityLabel="Discover new PDFs" value={discovery} disabled={blocked||!driveDiscoveryAvailable()} onValueChange={value=>{if(value)AppAlert.alert("Enable PDF discovery?","Google grants full Drive access. AriaScore only scans its own Inbox and moves processed PDFs to Trash after verifying the managed copy and published score entry. Failed imports remain in the Inbox.",[{text:"Cancel",style:"cancel"},{text:"Enable",onPress:()=>{void execute(()=>configurePdfDiscovery(true));}}]);else void execute(()=>configurePdfDiscovery(false));}} trackColor={{true:colors.trackActive,false:colors.trackInactive}} thumbColor={discovery?colors.accent:colors.thumbInactive}/></View>
+          <View accessibilityLiveRegion="polite" style={{flexDirection:"row",alignItems:"center",gap:9,backgroundColor:colors.surfaceSecondary,borderRadius:10,padding:10}}>
+            {syncing?<ActivityIndicator size="small" color={colors.accent}/>:<Ionicons name="time-outline" size={19} color={colors.secondaryText}/>}
+            <View style={{flex:1,gap:3}}><Text style={{fontSize:13,fontWeight:"600",color:syncing?colors.accent:colors.text}}>{operation==="automatic"?"Automatic sync in progress":operation==="manual"?"Cloud operation in progress":automatic?"Automatic sync idle":"Automatic sync off"}</Text>
+            <Text style={{color:colors.secondaryText,fontSize:12}}>{syncing?"Checking and transferring library changes.":automatic&&autoStatus?autoStatus.message+" · "+new Date(autoStatus.at).toLocaleString():automatic?"Waiting for the next eligible sync check.":"Use Sync Library to synchronize manually."}</Text></View>
+          </View>
           <Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>Manual bidirectional synchronization remains available. Existing setlist updates and ambiguous copies may need review.</Text>
         </View>
         {history.length>0&&<View style={{borderWidth:1,borderColor:colors.border,borderRadius:12,padding:12,gap:8}}>
@@ -83,7 +97,7 @@ export default function CloudLibrarySection() {
           <Text style={{color:colors.secondaryText,fontSize:13}}>{upload.scope==="entire"?"Entire library":"Selected scores"} · {new Date(upload.at).toLocaleString()}</Text>
           <Text style={{color:colors.secondaryText,fontSize:13}}>{upload.done}/{upload.total} checked · {upload.published} published · {upload.skipped} skipped</Text>
         </View>}
-        <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={()=>setBulkOpen(true)} style={{minHeight:48,flexDirection:"row",justifyContent:"center",alignItems:"center",gap:10,backgroundColor:colors.accent,borderRadius:10,padding:12,opacity:busy?0.5:1}}><Ionicons name="sync-outline" size={22} color={colors.onAccent}/><Text style={{color:colors.onAccent,fontSize:15,fontWeight:"700"}}>Sync Library</Text></TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" disabled={blocked} onPress={()=>setBulkOpen(true)} style={{minHeight:48,flexDirection:"row",justifyContent:"center",alignItems:"center",gap:10,backgroundColor:colors.accent,borderRadius:10,padding:12,opacity:blocked?0.5:1}}><Ionicons name="sync-outline" size={22} color={colors.onAccent}/><Text style={{color:colors.onAccent,fontSize:15,fontWeight:"700"}}>Sync Library</Text></TouchableOpacity>
         {row("Refresh cloud library","Check for remote revisions and send queued changes.","sync-outline",()=>{void execute(()=>refreshCloud());})}
       </>:<>{row("Connect Google Drive","Use your own cloud storage. No automatic library upload.", "log-in-outline",()=>AppAlert.alert("Connect Google Drive","Creates or opens your separate AriaScore cloud library. No existing scores are uploaded automatically.",[{text:"Cancel",style:"cancel"},{text:"Connect",onPress:()=>{void execute(()=>refreshCloud(true));}}],{icon:"cloud"}))}</>}
       {divider}
