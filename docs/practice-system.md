@@ -1,7 +1,7 @@
 # AriaScore Practice System — Living Design Document
 
 **Status:** Proposed; pre-implementation  
-**Last reviewed:** 2026-12-15  
+**Last reviewed:** 2026-12-17  
 **Target:** AriaScore 2.x, following the musical utilities preview  
 **Scope:** Product design, data model, scheduling, reader integration and delivery roadmap.
 
@@ -38,7 +38,45 @@ The existing reader, keyboard, metronome, pitch reference, tuner and score audio
 
 The Practice section should expose today's due targets, active repertoire, upcoming deadlines, daily time goal and recent practice. Each recommendation should show the score, target passage/parts, phase, perceived difficulty, current proficiency, proposed duration and reason for recommendation (e.g. overdue, weak pedals, approaching performance).
 
-Suggested navigation: Today / Repertoire / History (names provisional). A calendar or planning view may be added as the workflow matures.
+Suggested primary navigation: Today / Repertoire / History. Schedule and Practice settings are secondary destinations. The previously generated dashboard, score profile, planned-session, completion and contextual reader mockups selected by the user on 2026-12-17 are the visual design references. The following written specifications preserve their key characteristics; the original screenshot files are not embedded in this document.
+
+### Visual design direction
+
+Use the existing AriaScore theme tokens and components rather than hard-coded dark-only colours. In dark mode, preserve the reference designs' black/charcoal surfaces, white primary text, muted grey secondary text, blue action and progress accents, rounded cards, restrained borders, clear headings and generous spacing. Use semantic warning/error/success colours sparingly. Provide equivalent light-mode contrast, responsive tablet layouts, accessible touch targets and textual alternatives to charts and progress indicators. Avoid dense tables, excessive chips, and permanent reader chrome. Dashboard cards must be driven by persisted data, with meaningful empty/loading/error states rather than sample statistics.
+
+### Page set and navigation
+
+| Page | Primary content and actions |
+| --- | --- |
+| Practice / Today | Three compact summary cards: due today, active pieces, time practised this week; today's recommendations; prominent Start Practice Session action; weekly activity chart; links to schedule and settings. |
+| Repertoire | Search/filter/sort active and archived scores; show title, composer, phase, due status and next review; add from Library; open score profile or practise directly. |
+| Score practice profile | Score identity, phase, difficulty, proficiency, priority, optional performance deadline; whole-score and granular practice targets; recent sessions; add target and start practice actions. |
+| Practice target editor | Named passage, inclusive PDF page range, optional measure labels, musical parts/combination, phase, ratings and tempo goals; whole-score default. |
+| Practice session planner | Named reusable routine or one-off plan, ordered activities and planned minutes; add/reorder/remove score targets or freeform exercises; show planned total and completion count. |
+| Active session | Current activity, active elapsed time, planned duration, pause/resume, complete and skip; open existing Reader for score activities; standalone timer for freeform activities. |
+| Complete Practice / review | Score/activity identity, actual active duration, concise outcome choices, optional notes and achieved tempo, suggested next practice with override; explicit save. |
+| History / session detail | Chronological sessions, duration, activities, outcomes and notes; distinguish completed, partial and abandoned sessions; inspect historical assessments. |
+| Schedule / Practice settings | Due and upcoming targets, manual rescheduling, daily goal, configurable general practice reminders; richer calendar and analytics deferred. |
+
+### Dashboard card composition
+
+Each recommended score/target card shows title, composer when available, passage/parts when relevant, due or overdue status, planned minutes, a concise scheduling reason and a direct play action. Show proficiency/phase as a readable label; any bar must represent a clearly labelled self-assessed ordinal proficiency or actual measurable completion, not fabricated percentage mastery. Unknown proficiency is unrated, not zero. Multiple targets for one piece may be grouped without hiding urgent passages. The activity chart shows actual active practice minutes by local calendar day, with no double-counting across overlapping targets. Distinguish number of due targets from number of active scores; if the dashboard counts targets, label that explicitly. Daily goal may appear alongside the weekly summary where space permits.
+
+### Score profile and target cards
+
+Use the selected Prelude and Fugue mockup as a layout reference: learning stage near the score heading, followed by named targets such as Prelude (pages 1–2), Fugue exposition (page 3), Pedal passage (pages 4–5), and Final section (page 6). Each card shows range, parts, phase/proficiency, next review and a start action. Add Practice Target is a visible action after the list. The percentages in the mockup are illustrative only; use the ordinal proficiency scale and labelled bars without asserting objective accuracy. Keep score identity and bibliographic editing separate from personal practice records.
+
+### Planned sessions and routines
+
+A setlist represents what the musician intends to perform; a practice plan represents what the musician intends to work on. Preserve this distinction. A reusable plan is separate from an executed session and may contain freeform activities without a PDF or scheduled target. Example: Saturday Organ Practice — 60 minutes, comprising warm-up/pedal exercises (10), Bach prelude and fugue (20), Advent chorale prelude (15), Sunday hymns (10), and sight-reading (5). Show completed activity count, actual active minutes versus planned minutes, and per-activity start controls. Starting an activity does not mark it complete; skipping or abandoning must remain distinct from successful review. Snapshot the ordered plan when a session begins so later edits do not rewrite history. Allow ad hoc sessions and avoid requiring a routine for simple whole-score practice.
+
+### Review presentation
+
+The selected Complete Practice mockup uses four low-friction outcomes: Again (significant difficulties), Hard (inconsistent execution), Good (satisfactory progress), Easy (confident execution). Prefer these labels in the initial review UI; the underlying mapping to the proposed quality scale and interval factors remains an explicit open decision, not a silent conversion. Display the actual elapsed practice time, optional notes, suggested next review date/interval, and allow manual override. Do not advance mastery or schedule a successful review solely because the timer ended. Freeform activities can be logged without a repertoire outcome or next review.
+
+### Reminders
+
+Provide configurable general practice reminders, rather than defaulting to a notification for each due piece. Allow disabling reminders and choosing a time; notification delivery and any native permission/build requirements must be validated separately. Reminders are not required for the first local MVP.
 
 ### Repertoire
 
@@ -150,10 +188,12 @@ Align with existing `music`, `music_metadata`, `reader_settings` and database co
 | `practice_sessions` | Start/end, active duration, notes and session status |
 | `practice_session_items` | Target-specific activity and assessment within a session; optional tempo and recording reference |
 | `practice_target_parts` | Optional join table if normalized part sets are preferred over bitmasks |
+| `practice_plans` | Proposed reusable named routines, distinct from executed sessions |
+| `practice_plan_items` | Proposed ordered score-target or freeform activities with planned duration |
 
 Suggested target fields: id, music_id, segment_id (nullable), part_mask or canonical part-set reference, difficulty, proficiency, phase, priority override, current_tempo, target_tempo, last_practised_at, next_review_at, review_interval, optional stability, algorithm_version, archived_at.
 
-Suggested session item fields: session_id, target_id, start/end or duration, outcome/quality, tempo achieved, notes, and snapshots of relevant ratings/phase before and after review. Retain enough score/target identity to preserve meaningful history if archived. Determine deletion behavior explicitly rather than accidentally losing history through cascades.
+Suggested session item fields: session_id, target_id, start/end or duration, outcome/quality, tempo achieved, notes, and snapshots of relevant ratings/phase before and after review. Allow session items without a target for freeform exercises; snapshot activity label, planned duration, and order as well as actual duration and completion status. Retain enough score/target identity to preserve meaningful history if archived. Determine deletion behavior explicitly rather than accidentally losing history through cascades.
 
 ```mermaid
 erDiagram
@@ -177,6 +217,7 @@ Use foreign keys, constraints for scales and valid page ranges, indexes on due d
 - Allow metronome tempo and tuner use without coupling them to the scheduler. A user-confirmed achieved tempo is not inferred simply from the metronome setting.
 - Audio recording/playback is optional; respect permission, storage, ownership and backup behavior. Do not automatically record.
 - Keep practice-specific controls unobtrusive during normal reader use. Practice should not accidentally start during a service or performance.
+- Follow the selected reader mockup: contextual header subtitle such as Practice · Fugue exposition and a compact bottom panel with elapsed timer, current target, target tempo, page range, pause/resume and complete actions. No permanent additional top-bar button. Coordinate panel placement with reader navigation, annotation chrome, keyboard dock and safe-area insets; keep the score as large as practical. Completion opens the review flow; ordinary reader exit must preserve or explicitly resolve an incomplete session.
 - Handle app backgrounding, screen focus, interruptions, duplicate taps, navigation replacement and manual completion consistently.
 
 ## 10. Backup, privacy and testing
@@ -191,6 +232,7 @@ Tests should cover migrations, target uniqueness and part mappings, range valida
 - Audit existing navigation, database migrations, reader session state and backup format.
 - Define practice domain types, default whole-score target and migrations.
 - Implement CRUD, active repertoire and rating/phase editing.
+- Establish the visual page skeleton (Today, Repertoire, score profile and Complete Practice) using the selected references; no fabricated metrics in production.
 - Add focused unit and migration tests.
 
 ### P1 — Usable Practice MVP
@@ -204,10 +246,11 @@ Tests should cover migrations, target uniqueness and part mappings, range valida
 - Named passage targets and piano/organ/choral/custom part templates.
 - Independently tracked part combinations and per-target progress.
 - Better daily planning, deadlines, tempo goals and readiness summaries.
+- Named session planner and reusable routines with freeform exercises, per-activity completion and immutable session snapshots.
 - Refine scheduling based on practical usage.
 
 ### P3 — Refinement
-- Calendar, trends, configurable practice goals and richer recommendations.
+- Calendar, trends, configurable practice goals, general practice reminders and richer recommendations.
 - More sophisticated retention modeling, only where supported by evidence.
 - Optional recording review integration and deeper analytics.
 - Consider MIDI/structured-score assessment later; not a prerequisite for 2.x feature completeness.
@@ -216,7 +259,7 @@ Milestones may be reordered after implementation discovery. Avoid requiring nati
 
 ## 12. Open decisions
 
-- Final rating scale/labels and whether personal star ratings belong to bibliographic or personal metadata.
+- Final rating scale/labels, mapping of Again/Hard/Good/Easy to scheduling inputs, and whether personal star ratings belong to bibliographic or personal metadata.
 - Phase transition criteria, default schedules and interval limits.
 - Part-mask versus normalized join table, stable part identities and UI for combinations.
 - Whole-score summary and critical target readiness rules.
@@ -236,5 +279,11 @@ Milestones may be reordered after implementation discovery. Avoid requiring nati
 | 2026-12-15 | Support separate hands, pedals and musical parts/combinations for selected repertoire. | Agreed direction |
 | 2026-12-15 | Generalize the scheduling unit to a target defined by score, optional passage and part set. | Proposed architecture |
 | 2026-12-15 | Start with a lean workflow; defer automated performance assessment. | Proposed scope |
+
+| 2026-12-17 | Use the user-selected dashboard, score profile, routine planner, review and reader mockups as the Practice visual direction; adapt to existing theme and accessibility. | Agreed direction |
+| 2026-12-17 | Establish Today, Repertoire and History with associated profile, target, planner, active session and review pages. | Agreed direction |
+| 2026-12-17 | Distinguish reusable practice plans from executed sessions and support non-score activities. | Agreed direction |
+| 2026-12-17 | Prefer contextual reader controls and the four-choice review presentation; scheduling mapping remains open. | Agreed design direction |
+| 2026-12-17 | Build the page skeleton and local data foundation first; defer reader performance optimization and advanced analytics. | Agreed direction |
 
 Update this log when decisions are accepted, rejected or superseded. Keep implementation status explicit; this document does not indicate that Practice has been implemented.
