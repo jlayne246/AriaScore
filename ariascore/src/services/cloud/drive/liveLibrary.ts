@@ -105,7 +105,7 @@ async function openSession(connect = false, automatic=false) {
   const provider = new GoogleDriveProvider(client, binding.rootId, expoDriveMedia, new SQLiteDriveLedger(db, scope));
   const engine = new SyncEngine(db, scope, provider, expoRevisionFiles);
   const blobs = new ScoreBlobService(provider, { fingerprint: fingerprintFile, allocate: expoRevisionFiles.allocate, remove: expoRevisionFiles.remove });
-  return { binding, scope, db, provider, engine, blobs, device };
+  return { binding, scope, db, provider, engine, blobs, device, client };
 }
 type Session = Awaited<ReturnType<typeof openSession>>;
 async function drain(s: Session) {
@@ -294,6 +294,7 @@ export async function configurePdfDiscovery(enabled:boolean):Promise<CloudView>{
 }
 async function discoverPdfs(s:Session,interactive:boolean,canContinue=()=>true):Promise<number>{
   if(!await discoveryEnabled(s.binding))return 0;
+  const inboxId=await s.client.ensureImportInbox(s.binding.rootId);
   const client=await discoveryClient(s.binding,interactive);
   const store=new RevisionStore(s.db,s.scope);
   const known=await s.db.getAllAsync<{entity_id:string}>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score'",scopeKey(s.scope));
@@ -303,7 +304,7 @@ async function discoverPdfs(s:Session,interactive:boolean,canContinue=()=>true):
     for(const r of revisions)if(r.operation==="put")hashes.add(decodeScorePayload(r.value).blob.sha256);
   }
   let imported=0,attempted=0,failed=0;
-  for(const file of await client.listImportPdfs(s.binding.rootId)){
+  for(const file of await client.listImportPdfs(inboxId)){
     if(!canContinue()||!await discoveryEnabled(s.binding))break;
     if(hashes.has(file.sha256))continue;
     const entity={kind:"score" as const,id:"import-"+file.sha256};
@@ -312,7 +313,7 @@ async function discoverPdfs(s:Session,interactive:boolean,canContinue=()=>true):
     attempted++;
     const temp=await expoRevisionFiles.allocate();
     try{
-      await client.downloadImportPdf(s.binding.rootId,file,temp,expoDriveMedia);
+      await client.downloadImportPdf(inboxId,file,temp,expoDriveMedia);
       const blob=await s.blobs.publish(temp);
       const payload=decodeScorePayload({title:file.name.replace(/\.pdf$/i,"").trim()||"Untitled score",originalFilename:file.name,favourite:false,metadata:null,blob});
       await drain(s);
