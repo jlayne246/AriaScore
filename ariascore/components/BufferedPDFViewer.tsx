@@ -201,13 +201,13 @@ const getBuffer = (mode: ReaderDisplayMode) => {
   if (mode === "double") {
     return {
       behind: 4,
-      ahead: 12,
+      ahead: 6,
     };
   }
 
   return {
     behind: 2,
-    ahead: 8,
+    ahead: 4,
   };
 };
 
@@ -2412,23 +2412,15 @@ const handleReaderMenuClose = () => {
       const pages: number[] = [];
       for (let p = last + 1; p <= Math.min(maximumPage, last + buffer.ahead); p++) pages.push(p);
       for (let p = first - 1; p >= Math.max(minimumPage, first - buffer.behind); p--) pages.push(p);
-      let unpublished = 0;
+      // Keep speculative images in the ref cache. Visible-page requests
+      // promote them when needed, without rerendering the entire pager
+      // during background prefetch.
       for (const p of pages) {
         if (!valid()) return;
-        const wasCached = !!pageImagesRef.current[p];
         await renderPage(p, false);
-        if (!valid()) return;
-        if (!wasCached && pageImagesRef.current[p]) unpublished++;
-        // Make adjacent images available to the pager before turning; avoid
-        // publishing all 500 spread elements after each individual render.
-        if (unpublished >= 2) {
-          publishPageImages("buffer-batch");
-          unpublished = 0;
-        }
       }
-      if (valid()) publishPageImages("buffer-complete");
     },
-    [effectiveDisplayMode, renderPage, paginationOptions, minimumPage, maximumPage, publishPageImages],
+    [effectiveDisplayMode, renderPage, paginationOptions, minimumPage, maximumPage],
   );
 
   useEffect(() => () => {
@@ -4726,7 +4718,7 @@ const handleDeleteBookmark = async (
               ref={pagerRef}
               style={{ flex: 1, backgroundColor:"white" }}
               initialPage={initialPagerIndex}
-              offscreenPageLimit={5}
+              offscreenPageLimit={2}
               scrollEnabled={false}
               onPageSelected={(event) => {
                 const spread = spreadIndexToVisiblePages(
