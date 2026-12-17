@@ -1587,7 +1587,21 @@ export const getMusicWithMetadata = async (
             'SELECT * FROM music_metadata WHERE id = ?', [musicId]
         );
 
-        if (!metadata) return null;
+        // A score can be opened before its catalogue metadata is completed.
+        // Keep the fallback virtual so incomplete-metadata indicators remain accurate.
+        const base = !metadata || !metadata.title?.trim()
+            ? await db.getFirstAsync<MusicItem>(
+                'SELECT * FROM music WHERE id = ?', [musicId]
+            )
+            : null;
+        if (!metadata && !base) return null;
+        const resolvedMetadata = {
+            id: musicId,
+            document_type: 'Single Work',
+            ...metadata,
+            title: metadata?.title?.trim() ? metadata.title :
+                (base?.title?.trim() || base?.original_filename?.replace(/\.pdf$/i, '').trim() || 'Untitled score'),
+        } as MusicMetadata;
 
         // Get labels
         const labels = await db.getAllAsync<{ name: string }>(
@@ -1599,7 +1613,7 @@ export const getMusicWithMetadata = async (
         );
 
         return {
-            ...metadata,
+            ...resolvedMetadata,
             labels: labels.map(l => l.name)
         };
     } catch (error) {
