@@ -85,6 +85,13 @@ jobs:
       - name: iOS JavaScript and assets export
         run: npx --no-install expo export --platform ios --output-dir dist/ci-ios
 
+      - name: Beta Android JavaScript and assets export
+        if: github.ref == 'refs/heads/release/2.0.0-beta'
+        env:
+          APP_VARIANT: production
+          EXPO_PUBLIC_BUILD_MODE: production
+        run: npx --no-install expo export --platform android --output-dir dist/ci-beta
+
       - name: Confirm native configuration is unchanged
         run: git diff --exit-code -- android/app/src/main/AndroidManifest.xml android/app/src/main/res/values/strings.xml ios/AriaScorePreview/Supporting/Expo.plist app.config.js eas.json
 
@@ -134,7 +141,7 @@ jobs:
   eas-preview:
     name: EAS Android preview deployment
     needs: validate
-    if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/feature/cloud-sync') && (contains(github.event.head_commit.message, '[preview-ota]') || contains(github.event.head_commit.message, '[preview-build]'))) || (github.event_name == 'workflow_dispatch' && inputs.eas_action != 'none' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/feature/ota-updates' || github.ref == 'refs/heads/feature/cloud-sync' || github.ref == 'refs/heads/main')) }}
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/development' && contains(github.event.head_commit.message, '[preview-ota]')) || (github.event_name == 'workflow_dispatch' && inputs.eas_action != 'none' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/feature/ota-updates' || github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment: eas-preview
@@ -167,7 +174,7 @@ jobs:
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Verify OTA native compatibility against completed preview build
-        if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[preview-ota]') && !contains(github.event.head_commit.message, '[preview-build]')) || inputs.eas_action == 'preview-update' }}
+        if: ${{ github.event_name == 'push' || inputs.eas_action == 'preview-update' }}
         env:
           NATIVE_BUILD_SHA: ${{ inputs.native_build_sha }}
         run: |
@@ -192,9 +199,68 @@ jobs:
 
 
       - name: Build signed Android preview APK
-        if: ${{ inputs.eas_action == 'preview-build' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[preview-build]')) }}
+        if: ${{ inputs.eas_action == 'preview-build' }}
         run: eas build --platform android --profile preview --non-interactive --wait
 
       - name: Publish Android preview OTA
-        if: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[preview-ota]') && !contains(github.event.head_commit.message, '[preview-build]')) || inputs.eas_action == 'preview-update' }}
+        if: ${{ github.event_name == 'push' || inputs.eas_action == 'preview-update' }}
         run: eas update --channel preview --environment preview --platform android --non-interactive --message "CI preview ${GITHUB_SHA}"
+
+  eas-beta:
+    name: EAS Android internal beta
+    needs: validate
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/release/2.0.0-beta' && contains(github.event.head_commit.message, '[beta-build]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # Reuse the existing Expo credential environment; the EAS channel is beta.
+    environment: eas-preview
+    concurrency:
+      group: ariascore-eas-beta
+      cancel-in-progress: false
+    env:
+      APP_VARIANT: production
+      EXPO_PUBLIC_BUILD_MODE: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ariascore/package-lock.json
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Set up Expo and EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Build signed beta AAB (no Play submission)
+        run: |
+          eas build --platform android --profile beta --non-interactive --wait --json > "$RUNNER_TEMP/beta-build.json"
+          node -e 'const fs = require("fs"); const j = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const b = Array.isArray(j) ? j[0] : j; if (!b || b.status !== "FINISHED" || !b.artifacts?.buildUrl) throw Error("No finished AAB"); fs.writeFileSync(process.argv[2], b.artifacts.buildUrl); console.log("EAS build ID:", b.id); fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "Signed beta build ID: " + b.id + "\n");' "$RUNNER_TEMP/beta-build.json" "$RUNNER_TEMP/beta-url"
+
+      - name: Check AAB integrity and signature
+        run: |
+          curl --fail --silent --show-error --location "$(cat "$RUNNER_TEMP/beta-url")" -o "$RUNNER_TEMP/beta.aab"
+          unzip -tq "$RUNNER_TEMP/beta.aab"
+          unzip -Z1 "$RUNNER_TEMP/beta.aab" | grep -Fx 'BundleConfig.pb'
+          jarsigner -verify "$RUNNER_TEMP/beta.aab" | tee "$RUNNER_TEMP/beta-signature.txt"
+          grep -q "jar verified" "$RUNNER_TEMP/beta-signature.txt"
+          keytool -printcert -jarfile "$RUNNER_TEMP/beta.aab" > "$RUNNER_TEMP/beta-signer.txt"
+          grep -q "Owner:" "$RUNNER_TEMP/beta-signer.txt"
+          if grep -qi 'CN=Android Debug' "$RUNNER_TEMP/beta-signer.txt"; then
+            echo "::error::AAB signed with debug key; do not distribute"
+            exit 1
+          fi
+          echo "AAB integrity and non-debug signature checked. Verify its upload certificate and version code in Play Console before release." >> "$GITHUB_STEP_SUMMARY"
