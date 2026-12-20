@@ -1,13 +1,14 @@
 # AriaScore 2.0.0 — Android internal beta 1
 
-Release branch: `release/2.0.0-beta`. This is a stabilisation baseline from the validated themed-icons commit (development plus the icon change); the separate cloud-sync, gesture research, scanning and practice R&D branches are deliberately not merged.
+Release branch: `release/2.0.0-beta`. This is a stabilisation baseline from the validated themed-icons commit (development plus the icon change); the functional cloud-sync branch is included; gesture research, scanning and practice R&D remain separate.
 
 ## Release notes
 - Offline score library, PDF import, single/double-page reader, bookmarks, setlists and reader display controls.
 - Layered pen/highlighter annotations and score/setlist PDF export.
 - Metronome, pitch keyboard and chromatic tuner.
 - Android themed launcher icon.
-- Beta-only OTA delivery on runtime `2.0.0-beta.1`.
+- Optional Google Drive cloud library, manual/bulk transfer, metadata and supported extras, setlists and opt-in automatic sync/discovery (subject to Google OAuth test-user access).
+- Beta-only OTA delivery on runtime `2.0.0-beta.2`.
 
 ## Build/distribution
 The `beta` EAS build profile uses the existing Play Store application ID and remote upload credentials, a production AAB and the isolated `beta` update channel (production EAS environment; no preview or production-channel publish). Build after CI with:
@@ -35,4 +36,4 @@ bash ariascore/scripts/publish-beta-ota.sh TESTED_BUILD_SHA
 - Verify OTA check/download/restart on the beta channel, with no update served to preview or production.
 - Testers should retain independent copies of their PDFs/backups and not rely on the beta as their sole performance copy.
 
-Google Drive synchronisation is excluded from the initial release; continue that work separately. Known issues are not presumed fixed merely because CI passes.
+Cloud sync acceptance: register a Google Android OAuth client for `com.jlayne246.ariascore` with the SHA-1 of the Google Play **app signing** certificate (not the upload key); add every beta tester to the OAuth test audience and confirm Drive access on a Play-installed build. The optional Inbox discovery uses the broad Drive scope, so retain explicit consent and test-only access until Google OAuth verification and privacy requirements are satisfied. Verify initial connection, permission refusal, expiry/reconnect, two-device uploads/downloads, conflict preservation, offline behavior and backup/restore reconciliation with disposable scores. Do not enable or rely on automatic syncing as a sole backup. Known issues are not presumed fixed merely because CI passes.
