@@ -92,12 +92,29 @@
       },
       "channel": "production",
       "environment": "production"
+    },
+    "beta": {
+      "extends": "production",
+      "channel": "beta",
+      "environment": "production",
+      "credentialsSource": "remote",
+      "android": {
+        "gradleCommand": ":app:bundleProductionRelease",
+        "buildType": "app-bundle",
+        "resourceClass": "large"
+      }
     }
   },
   "submit": {
     "beta": {
       "android": {
         "track": "alpha",
+        "releaseStatus": "draft"
+      }
+    },
+    "internal-beta": {
+      "android": {
+        "track": "internal",
         "releaseStatus": "draft"
       }
     }
