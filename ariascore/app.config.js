@@ -111,6 +111,7 @@ export default ({ config }) => {
       adaptiveIcon: {
         foregroundImage:
           "./assets/adaptive-icon.png",
+        monochromeImage: "./assets/adaptive-monochrome.png",
         backgroundColor: "#0099FF",
       },
 
@@ -123,7 +124,7 @@ export default ({ config }) => {
     },
 
     // Bump this runtime whenever native code or native dependencies change.
-    runtimeVersion: "2.0.0-cloud.4",
+    runtimeVersion: "2.0.0-beta.2",
 
     updates: {
       ...config.updates,
