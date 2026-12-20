@@ -1,0 +1,38 @@
+# AriaScore 2.0.0 — Android internal beta 1
+
+Release branch: `release/2.0.0-beta`. This is a stabilisation baseline from the validated themed-icons commit (development plus the icon change); the separate cloud-sync, gesture research, scanning and practice R&D branches are deliberately not merged.
+
+## Release notes
+- Offline score library, PDF import, single/double-page reader, bookmarks, setlists and reader display controls.
+- Layered pen/highlighter annotations and score/setlist PDF export.
+- Metronome, pitch keyboard and chromatic tuner.
+- Android themed launcher icon.
+- Beta-only OTA delivery on runtime `2.0.0-beta.1`.
+
+## Build/distribution
+The `beta` EAS build profile uses the existing Play Store application ID and remote upload credentials, a production AAB and the isolated `beta` update channel (production EAS environment; no preview or production-channel publish). Build after CI with:
+
+```sh
+cd ariascore
+npx eas-cli build --platform android --profile beta
+```
+
+Before upload, confirm the AAB version code is greater than all previous Play uploads and its certificate matches the registered upload key. Verify package ID, runtime, channel, and permission declarations in the actual signed artifact. Upload via Play Console > Testing > Internal testing. The optional `internal-beta` submission profile is draft-only; there is no automatic Play submission. Do not promote to public production.
+
+## OTA procedure
+No OTA is published by this initial build. Before requesting a beta update, verify the completed beta build's exact Git SHA and channel mapping, install it and confirm native behavior. From the release branch, compare that build SHA through HEAD (including all native files, config, dependencies and lockfiles). If native inputs differ, produce a new signed AAB and bump the runtime; never send incompatible JavaScript to the installed build. Verify the beta EAS channel is mapped only to the beta update branch before publishing. Use the guarded script below from the repository root with a full tested build SHA; it refuses dirty trees, incorrect branches and native changes. Publication is an explicit separate action.
+
+```sh
+bash ariascore/scripts/publish-beta-ota.sh TESTED_BUILD_SHA
+```
+
+## Physical device release gates (not yet certified)
+- Upgrade an existing Play installation without losing scores, metadata, annotations, layers, bookmarks or setlists.
+- Fresh install, import, annotate, close/restart, export/restore and use fully offline.
+- Validate backup/restore compatibility, two-page resume (#40), large scores and extended reading (#45).
+- Test the metronome/tuner and denied microphone permission.
+- Test small phone and large tablet, orientation, Bluetooth page turning if applicable.
+- Verify OTA check/download/restart on the beta channel, with no update served to preview or production.
+- Testers should retain independent copies of their PDFs/backups and not rely on the beta as their sole performance copy.
+
+Google Drive synchronisation is excluded from the initial release; continue that work separately. Known issues are not presumed fixed merely because CI passes.
