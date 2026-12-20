@@ -111,6 +111,7 @@ export default ({ config }) => {
       adaptiveIcon: {
         foregroundImage:
           "./assets/adaptive-icon.png",
+        monochromeImage: "./assets/adaptive-monochrome.png",
         backgroundColor: "#0099FF",
       },
 
