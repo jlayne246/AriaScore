@@ -34,6 +34,7 @@ configs = {}
 for name, variant, channel in [
     ("preview", "preview", "preview"),
     ("production", "production", "production"),
+    ("beta", "production", "beta"),
     ("production-apk", "production", "production"),
     ("ios-simulator", "preview", "preview"),
     ("development", "development", None),
@@ -42,13 +43,23 @@ for name, variant, channel in [
     if name == "diagnostic" and name not in profiles:
         continue
     profile = profiles[name]
+    if name == "beta":
+        require(profile.get("extends") == "production", "beta must inherit the store build")
+        profile = {**profiles["production"], **profile, "env": {**profiles["production"].get("env", {}), **profile.get("env", {})}}
     config = resolve_config(profile)
     configs[name] = config
     require(config["extra"]["appVariant"] == variant, f"{name}: wrong app variant")
     require(config["updates"]["enabled"] is (channel is not None), f"{name}: wrong update state")
     require(profile.get("channel") == channel, f"{name}: wrong EAS channel")
     if channel:
-        require(profile.get("environment") == channel, f"{name}: wrong EAS environment")
+        require(profile.get("environment") == ("production" if name == "beta" else channel), f"{name}: wrong EAS environment")
+
+require(configs["beta"]["android"]["package"] == "com.jlayne246.ariascore", "beta must use Play Store package")
+require(profiles["beta"]["android"]["gradleCommand"] == ":app:bundleProductionRelease", "beta must build production AAB")
+require(profiles["beta"]["android"]["buildType"] == "app-bundle", "beta artifact must be an AAB")
+require(profiles["production"]["distribution"] == "store", "beta must inherit store distribution")
+require(profiles["production"]["autoIncrement"] is True, "beta must inherit remote version increment")
+require(json.loads((ROOT / "eas.json").read_text())["submit"]["internal-beta"]["android"] == {"track": "internal", "releaseStatus": "draft"}, "internal-beta submission must remain a draft")
 
 preview = configs["preview"]
 runtime = preview["runtimeVersion"]
