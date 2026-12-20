@@ -13,6 +13,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import { randomUUID } from "expo-crypto";
 import { recoverAnnotationRestore, withAnnotationReplacement } from "../src/services/annotations/annotationRepository";
 
+import { requireCloudDisconnected } from "../src/services/cloud/connectionGuard";
 import * as troubleshooting from "./troubleshooting";
 
 import {
@@ -1387,6 +1388,7 @@ async function dropDatabaseTables(
  * Reset the database by dropping app tables and reinitializing the schema.
  */
 export const resetDatabase = async () => {
+  await requireCloudDisconnected();
   await _initPromise;
   const db = await openDatabase();
   const token = randomUUID();
@@ -1450,7 +1452,15 @@ export const saveMusicMetadata = async (
             metadata.created_at ?? new Date().toISOString()
         ]);
 
+        // Keep the base title and metadata title consistent for readers, setlists,
+        // backups and cloud sync. The rename commits with the metadata edit.
+        await db.runAsync(
+            "UPDATE music SET title = ?, updated_at = ? WHERE id = ?",
+            [metadata.title, metadata.updated_at ?? new Date().toISOString(), musicId]
+        );
+
         await db.execAsync('COMMIT');
+        clearCachedCatalogue();
         console.log(`Metadata saved for music ID: ${musicId}`);
     } catch (error) {
         await db.execAsync('ROLLBACK');
@@ -1577,7 +1587,33 @@ export const getMusicWithMetadata = async (
             'SELECT * FROM music_metadata WHERE id = ?', [musicId]
         );
 
-        if (!metadata) return null;
+        // A score can be opened before its catalogue metadata is completed.
+        // Keep the fallback virtual so incomplete-metadata indicators remain accurate.
+        const base = !metadata || !metadata.title?.trim()
+            ? await db.getFirstAsync<MusicItem>(
+                'SELECT * FROM music WHERE id = ?', [musicId]
+            )
+            : null;
+        if (!metadata && !base) return null;
+        // Supply a complete virtual record, not a partial object cast to
+        // MusicMetadata. Imported PDFs may have no metadata row at all.
+        const now = new Date().toISOString();
+        const resolvedMetadata: MusicMetadata = {
+            id: musicId,
+            title: metadata?.title?.trim() ? metadata.title :
+                (base?.title?.trim() || base?.original_filename?.replace(/\.pdf$/i, '').trim() || 'Untitled score'),
+            document_type: metadata?.document_type || 'Single Work',
+            composer: metadata?.composer ?? '',
+            arranger: metadata?.arranger ?? '',
+            editor: metadata?.editor ?? '',
+            publisher: metadata?.publisher ?? '',
+            genre: metadata?.genre ?? '',
+            key_signature: metadata?.key_signature ?? '',
+            time_signature: metadata?.time_signature ?? '',
+            page_count: metadata?.page_count ?? 0,
+            created_at: metadata?.created_at ?? now,
+            updated_at: metadata?.updated_at ?? now,
+        };
 
         // Get labels
         const labels = await db.getAllAsync<{ name: string }>(
@@ -1589,7 +1625,7 @@ export const getMusicWithMetadata = async (
         );
 
         return {
-            ...metadata,
+            ...resolvedMetadata,
             labels: labels.map(l => l.name)
         };
     } catch (error) {

@@ -1,3 +1,4 @@
+import { AppAlert } from "../../utils/appAlert";
 import React, {
   useCallback,
   useEffect,
@@ -7,7 +8,6 @@ import React, {
 } from "react";
 
 import {
-  Alert,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -324,7 +324,7 @@ export default function FaceGestureDebugScreen() {
           await requestPermission();
 
         if (!granted) {
-          Alert.alert(
+          AppAlert.alert(
             "Camera permission required",
             "AriaScore needs camera access to detect face gestures for hands-free page turning.",
           );
@@ -624,7 +624,7 @@ export default function FaceGestureDebugScreen() {
 
   const forgetCalibration =
     (): void => {
-      Alert.alert(
+      AppAlert.alert(
         "Reset face calibration?",
         "The saved face-gesture calibration will be removed and you will need to calibrate again.",
         [

@@ -1,3 +1,4 @@
+import { AppAlert } from "../utils/appAlert";
 import React, { useEffect, useLayoutEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, TouchableOpacity, View, Text } from "react-native";
 
@@ -13,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Alert } from "react-native";
 
+import CloudLibrarySection from "../components/settings/CloudLibrarySection";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import { ThemePreference } from "../utils/theme/types";
 
@@ -146,7 +148,7 @@ const SettingsScreen = () => {
           ]}
           onValueChange={value => {
             void setPreference(value).catch(() => {
-              Alert.alert(
+              AppAlert.alert(
                 "Appearance",
                 "The theme changed, but the preference could not be saved."
               );
@@ -154,6 +156,8 @@ const SettingsScreen = () => {
           }}
         />
       </SettingsSection>
+
+      <CloudLibrarySection />
 
       <SettingsSection title="Reading">
         <SettingsToggleRow

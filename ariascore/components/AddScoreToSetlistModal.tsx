@@ -1,6 +1,6 @@
+import { AppAlert } from "../utils/appAlert";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import {
-  Alert,
   FlatList,
   Modal,
   Text,
@@ -249,7 +249,7 @@ const AddScoreToSetlistModal = ({
           error
         );
 
-        Alert.alert(
+        AppAlert.alert(
           "Error",
           "Failed to add the selected scores."
         );
@@ -281,7 +281,7 @@ const AddScoreToSetlistModal = ({
         !Number.isInteger(startPage) ||
         startPage < 1
       ) {
-        Alert.alert(
+        AppAlert.alert(
           "Invalid start page",
           "Start page must be a positive whole number."
         );
@@ -301,7 +301,7 @@ const AddScoreToSetlistModal = ({
           ) ||
           parsedEndPage < 1
         ) {
-          Alert.alert(
+          AppAlert.alert(
             "Invalid end page",
             "End page must be a positive whole number."
           );
@@ -313,7 +313,7 @@ const AddScoreToSetlistModal = ({
       }
 
       if (endPage < startPage) {
-        Alert.alert(
+        AppAlert.alert(
           "Invalid page range",
           "The end page cannot be before the start page."
         );
@@ -361,7 +361,7 @@ const AddScoreToSetlistModal = ({
           error
         );
 
-        Alert.alert(
+        AppAlert.alert(
           "Error",
           "Failed to add excerpt."
         );

@@ -2391,79 +2391,43 @@ const handleReaderMenuClose = () => {
 
   const renderBufferAround = useCallback(
     async (page: number) => {
-      const requestId =
-        ++bufferRequestRef.current;
-
-      // Wait until the actual visible page is ready.
-      await renderPage(page, true);
-
-      if (
-        requestId !==
-        bufferRequestRef.current
-      ) {
-        return;
+      const requestId = ++bufferRequestRef.current;
+      const generation = renderGenerationRef.current;
+      const valid = () => requestId === bufferRequestRef.current &&
+        generation === renderGenerationRef.current;
+      const spread = spreadIndexToVisiblePages(
+        physicalPageToSpreadIndex(page, paginationOptions), paginationOptions
+      );
+      const visible = spread.pages.filter(p => p >= minimumPage && p <= maximumPage);
+      for (const p of visible) {
+        if (!valid()) return;
+        await renderPage(p, true);
       }
+      if (!valid()) return;
 
       const buffer = getBuffer(effectiveDisplayMode);
-
+      const first = Math.min(page, ...visible);
+      const last = Math.max(page, ...visible);
+      // Fill forward first. Backward pages are normally already cached.
       const pages: number[] = [];
-
-      // Nearest pages first.
-      const maxDistance = Math.max(
-        buffer.ahead,
-        buffer.behind
-      );
-
-      for (
-        let distance = 1;
-        distance <= maxDistance;
-        distance++
-      ) {
-        const ahead = page + distance;
-        const behind = page - distance;
-
-        if (
-          distance <= buffer.ahead &&
-          ahead <= totalPages
-        ) {
-          pages.push(ahead);
-        }
-
-        if (
-          distance <= buffer.behind &&
-          behind >= 1
-        ) {
-          pages.push(behind);
-        }
+      for (let p = last + 1; p <= Math.min(maximumPage, last + buffer.ahead); p++) pages.push(p);
+      for (let p = first - 1; p >= Math.max(minimumPage, first - buffer.behind); p--) pages.push(p);
+      // Keep speculative images in the ref cache. Visible-page requests
+      // promote them when needed, without rerendering the entire pager
+      // during background prefetch.
+      for (const p of pages) {
+        if (!valid()) return;
+        await renderPage(p, false);
       }
-
-      for (const bufferedPage of pages) {
-        // A newer page/navigation request superseded us.
-        if (
-          requestId !== bufferRequestRef.current
-        ) {
-          return;
-        }
-
-        await renderPage(
-          bufferedPage,
-          false,
-        );
-      }
-
-      // if (
-      //   requestId ===
-      //   bufferRequestRef.current
-      // ) {
-      //   publishPageImages();
-      // }
     },
-    [
-      effectiveDisplayMode,
-      renderPage,
-      totalPages,
-    ],
+    [effectiveDisplayMode, renderPage, paginationOptions, minimumPage, maximumPage],
   );
+
+  useEffect(() => () => {
+    bufferRequestRef.current++;
+    renderGenerationRef.current++;
+    thumbnailGenerationRef.current++;
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -4754,7 +4718,7 @@ const handleDeleteBookmark = async (
               ref={pagerRef}
               style={{ flex: 1, backgroundColor:"white" }}
               initialPage={initialPagerIndex}
-              offscreenPageLimit={5}
+              offscreenPageLimit={2}
               scrollEnabled={false}
               onPageSelected={(event) => {
                 const spread = spreadIndexToVisiblePages(

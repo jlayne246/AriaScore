@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, StyleSheet, Text, View, Platform, ToastAndroid } from 'react-native';
 
 // Imports the navigation capabilitiies
 import {
@@ -38,10 +38,13 @@ import { MenuProvider } from 'react-native-popup-menu';
 
 import { RootStackParamList } from './types';
 import { useEffect, useState, useMemo } from 'react';
+import { runAutomaticSync, subscribeAutomaticSyncRequest } from "./src/services/cloud/drive/liveLibrary";
+import { subscribeInboxImports } from "./src/services/cloud/cloudActivity";
 import { initDB } from './utils/database';
 import { importPdfFromUri } from './utils/fileUtils';
 import { importPdfNative } from "./native/AriaScorePdfImport";
 
+import AppAlertHost from "./components/AppAlertHost";
 import ThemeProvider from "./utils/theme/ThemeProvider";
 import { useAppTheme } from "./utils/theme/useAppTheme";
 import * as SystemUI from "expo-system-ui";
@@ -99,7 +102,22 @@ function AppContent(){
 
 
     const [dbReady, setDbReady] = useState(false);
+    useEffect(()=>subscribeInboxImports(count=>{if(Platform.OS==="android"&&AppState.currentState==="active")ToastAndroid.show(`${count} Inbox PDF${count===1?"":"s"} processed`,ToastAndroid.SHORT);}),[]);
     const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent();
+    useEffect(()=>{
+      if(!dbReady)return;
+      let alive=true;
+      const safe=()=>alive&&AppState.currentState==="active"&&navigationRef.isReady()&&["Dashboard","Library","Setlists","SetlistDetail","Settings"].includes(navigationRef.getCurrentRoute()?.name??"");
+      let eligible=false;
+      const tick=()=>{eligible=safe();if(eligible)void runAutomaticSync(safe).catch(()=>{});};
+      const onNavigation=()=>{const next=safe();if(next&&!eligible)tick();else eligible=next;};
+      const timer=setInterval(tick,60000);
+      const first=setTimeout(tick,5000);
+      const offNavigation=navigationRef.addListener("state",onNavigation);
+      const offRequest=subscribeAutomaticSyncRequest(tick);
+      const listener=AppState.addEventListener("change",state=>{if(state==="active")tick();else eligible=false;});
+      return()=>{alive=false;clearInterval(timer);clearTimeout(first);listener.remove();offNavigation();offRequest();};
+    },[dbReady]);
 
     console.log("Share intent state:", {
         hasShareIntent,
@@ -351,6 +369,7 @@ function AppContent(){
             
 
             {showDevTools && <DevToolsButton />}
+            <AppAlertHost />
           </View>
         </SafeAreaProvider>
       </GestureHandlerRootView>

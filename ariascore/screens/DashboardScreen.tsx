@@ -1,3 +1,4 @@
+import { AppAlert } from "../utils/appAlert";
 
 import React, {
   useCallback,
@@ -14,8 +15,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   StyleSheet,
-  Alert,
-} from "react-native";
+  } from "react-native";
 
 import {
   useFocusEffect,
@@ -288,7 +288,7 @@ const DashboardScreen = () => {
           error
         );
 
-        Alert.alert(
+        AppAlert.alert(
           "Import Failed",
           "Unable to import the selected PDF. Please try again."
         );
@@ -377,7 +377,7 @@ const DashboardScreen = () => {
           error
         );
 
-        Alert.alert(
+        AppAlert.alert(
           "Unable to Open Score",
           "Please try opening the score again."
         );
@@ -436,7 +436,7 @@ const DashboardScreen = () => {
             error
           );
 
-          Alert.alert(
+          AppAlert.alert(
             "Unable to Resume Score",
             "Please try opening the score again."
           );
@@ -479,7 +479,7 @@ const DashboardScreen = () => {
             error
           );
 
-          Alert.alert(
+          AppAlert.alert(
             "Unable to Open Setlist",
             "Please try opening the setlist again."
           );

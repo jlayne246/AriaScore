@@ -1,3 +1,4 @@
+import { AppAlert } from "../utils/appAlert";
 
 import React, {
   useCallback,
@@ -8,7 +9,7 @@ import React, {
 } from "react";
 
 import {
-  Alert,
+  ActivityIndicator,
   Keyboard,
   RefreshControl,
   FlatList,
@@ -57,6 +58,9 @@ import {
 } from "../utils/database";
 
 import MusicItemCard from "../components/MusicItemCard";
+import BulkCloudUploadModal from "../components/settings/BulkCloudUploadModal";
+import { subscribeCloudChanges, readCachedCloudView, refreshCloud, downloadCloudScore, resolveScoreIdentityDetails, publishLocalScore, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
+import { mergeCloudCatalogue, filterCloudAvailability, type CloudAvailability } from "../utils/library/cloudCatalogue";
 import LibraryScoreExportModal from "../components/library/LibraryScoreExportModal";
 import DeleteModal from "../components/DeleteModal";
 
@@ -154,6 +158,14 @@ const LibraryScreen = () => {
       () => getCachedCatalogue() === null
     );
 
+  const [cloudView,setCloudView]=useState<CloudView|null>(null);
+  const [cloudBusy,setCloudBusy]=useState(false);
+  const [bulkSelection,setBulkSelection]=useState(false);
+  const [selectedCloudIds,setSelectedCloudIds]=useState<Set<string>>(new Set());
+  const [bulkOpen,setBulkOpen]=useState(false);
+  const [bulkSnapshot,setBulkSnapshot]=useState<string[]>([]);
+  const cloudLock=useRef(false);
+  const [availability,setAvailability]=useState<CloudAvailability>("all");
   const [refreshing, setRefreshing] =
     useState(false);
 
@@ -246,13 +258,14 @@ const LibraryScreen = () => {
         );
 
         setMusicList(results);
+        try { setCloudView(await readCachedCloudView()); } catch { setCloudView(null); }
       } catch (error) {
         console.error(
           "Failed to load music:",
           error
         );
 
-        Alert.alert(
+        AppAlert.alert(
           "Library",
           "Unable to load your music library."
         );
@@ -266,8 +279,21 @@ const LibraryScreen = () => {
   useFocusEffect(
     useCallback(() => {
       void loadMusic();
+      return subscribeCloudChanges(()=>{void loadMusic();});
     }, [loadMusic])
   );
+
+  const runCloud=async (action:()=>Promise<CloudView>,openId?:string)=>{
+    if(cloudLock.current)return;
+    cloudLock.current=true;setCloudBusy(true);
+    try{
+      const result=await action();
+      setCloudView(result);
+      const local=await getMusicWithAllData();setMusicList(local);
+      if(openId){const id=result.local.find(x=>x.cloudId===openId)?.id;const item=local.find(x=>x.id===id);if(item?.uri&&item.id!=null){Keyboard.dismiss();navigation.navigate("Reader",{uri:item.uri,musicId:item.id,origin:"library"});}}
+    }catch(e){const message=e instanceof Error?e.message:"Cloud operation failed";AppAlert.alert("Cloud & Sync",/https?:|Bearer |access_token|upload_id/i.test(message)?"Cloud operation failed. Check connectivity and authorization.":message);}
+    finally{cloudLock.current=false;setCloudBusy(false);}
+  };
 
   const refreshMusicList =
     useCallback(async () => {
@@ -342,14 +368,17 @@ const LibraryScreen = () => {
   // Derived catalogue data
   // -----------------------------
 
+  const unifiedMusic=useMemo(()=>mergeCloudCatalogue(musicList,cloudView),[musicList,cloudView]);
+  const visibleMusic=useMemo(()=>filterCloudAvailability(unifiedMusic,cloudView?availability:"all"),[unifiedMusic,cloudView,availability]);
+
   const collectionMusic = useMemo(
     () =>
       filterByCollection(
-        musicList,
+        visibleMusic,
         libraryQuery.collection
       ),
     [
-      musicList,
+      visibleMusic,
       libraryQuery.collection,
     ]
   );
@@ -365,9 +394,9 @@ const LibraryScreen = () => {
   const filterCategories = useMemo(
     () =>
       buildAllLibraryCategories(
-        musicList
+        visibleMusic
       ),
-    [musicList]
+    [visibleMusic]
   );
 
   const {
@@ -377,12 +406,15 @@ const LibraryScreen = () => {
   } = useMemo(
     () =>
       processLibraryMusic(
-        musicList,
+        visibleMusic,
         libraryQuery
       ),
-    [musicList, libraryQuery]
+    [visibleMusic, libraryQuery]
   );
 
+  const selectable=useMemo(()=>filteredMusic.flatMap(item=>item.id!=null&&item.cloud?[item.cloud.cloudId]:[]),[filteredMusic]);
+  useEffect(()=>{if(!cloudView){setBulkSelection(false);setSelectedCloudIds(new Set());}},[cloudView]);
+  const toggleSelected=(id:string)=>setSelectedCloudIds(previous=>{const next=new Set(previous);if(next.has(id))next.delete(id);else next.add(id);return next;});
   const layout = useMemo(
     () => buildLibraryLayout(sections, fontScale),
     [sections, fontScale]
@@ -554,7 +586,7 @@ const LibraryScreen = () => {
         error
       );
 
-      Alert.alert(
+      AppAlert.alert(
         "Import Score",
         "Unable to import the selected PDF."
       );
@@ -568,6 +600,11 @@ const LibraryScreen = () => {
   const openPDF = (
     item: MusicItemWithAllData
   ) => {
+    if(item.id==null&&item.cloud?.remote){
+      const r=item.cloud.remote;
+      if(r.status!=="cloud-only"||!r.revisionId){AppAlert.alert("Cloud score","Resolve the cloud version before downloading.");return;}
+      void runCloud(()=>downloadCloudScore(r.id,r.revisionId),r.id);return;
+    }
     if (!item.uri || item.id == null) {
       return;
     }
@@ -595,7 +632,7 @@ const LibraryScreen = () => {
         error
       );
 
-      Alert.alert(
+      AppAlert.alert(
         "Delete Score",
         "Unable to delete the selected score."
       );
@@ -623,7 +660,7 @@ const LibraryScreen = () => {
           error
         );
 
-        Alert.alert(
+        AppAlert.alert(
           "Delete Score",
           "Unable to delete the selected score."
         );
@@ -682,7 +719,7 @@ const LibraryScreen = () => {
           error
         );
 
-        Alert.alert(
+        AppAlert.alert(
           "Favourites",
           "Unable to update favourite status."
         );
@@ -730,38 +767,45 @@ const LibraryScreen = () => {
   // Render score
   // -----------------------------
 
-  const renderMusicItem = (item: MusicItemWithAllData) => (
-    <MusicItemCard
-      item={item}
-      libraryHeight={layout.cardHeight}
-
-      onOpen={() => openPDF(item)}
-
-      onDelete={() => {
-        if (item.id != null) {
-          handleDelete(item.id);
-        }
-      }}
-
-      onShare={() => setExportItem(item)}
-
-      onToggleFavourite={
-        item.id != null
-          ? () =>
-              handleToggleFavourite(
-                item.id
-              )
-          : undefined
-      }
-
-      favouriteBusy={
-        item.id != null &&
-        busyFavouriteIds.includes(
-          item.id
-        )
-      }
-    />
-  );
+  const renderMusicItem = (item:MusicItemWithAllData) => {
+    const cloud=item.cloud,r=cloud?.remote,cloudOnly=item.id==null&&!!cloud;
+    type Action={label:string;icon:keyof typeof Ionicons.glyphMap;onPress:()=>void;disabled?:boolean};
+    const actions:Action[]=[];
+    const add=(label:string,icon:Action["icon"],action:()=>Promise<CloudView>,confirm?:string)=>{
+      actions.push({label,icon,disabled:cloudBusy,onPress:()=>confirm?AppAlert.alert(label,confirm,[{text:"Cancel",style:"cancel"},{text:"Continue",onPress:()=>{void runCloud(action);}}]):void runCloud(action)});
+    };
+    if(cloud&&item.id!=null&&!r){
+      const id=item.id;
+      add("Sync score to cloud","cloud-upload-outline",()=>publishLocalScore(id,cloud.cloudId),"Upload this score and its metadata to your Google Drive?");
+    }
+    if(r?.status==="cloud-only")add("Download to library","cloud-download-outline",()=>downloadCloudScore(r.id,r.revisionId));
+    if(r?.status==="update-available"&&r.needsIdentityReview){
+      add("Keep local details","cloud-upload-outline",()=>resolveScoreIdentityDetails(r.id,r.revisionId,"local"),"These PDFs are identical but their metadata differs. Publish the local title, details and favourite state? The previous cloud revision is retained.");
+      add("Use cloud details","cloud-download-outline",()=>resolveScoreIdentityDetails(r.id,r.revisionId,"cloud"),"Replace local score metadata with the cloud version? The PDF, annotations, labels, bookmarks and setlist entries remain.");
+    }else if(r?.status==="update-available")add("Retrieve score update","cloud-download-outline",()=>downloadCloudScore(r.id,r.revisionId),"Apply the cloud metadata update if local data is unchanged?");
+    if(r?.status==="conflict")for(const choice of r.choices??[])add("Choose "+choice.label,"git-merge-outline",()=>chooseScoreVersion(r.id,choice.revisionId,r.headIds??[]),"Select this version? Prior versions remain in history.");
+    const statusMap:{[key:string]:{label:string;icon:keyof typeof Ionicons.glyphMap}}={
+      "local-only":{label:"Local only",icon:"phone-portrait-outline"},
+      "cloud-copy":{label:"On device · On cloud",icon:"cloud-done-outline"},
+      "cloud-only":{label:"Cloud only",icon:"cloud-download-outline"},
+      "update-available":{label:"Cloud update available",icon:"sync-outline"},
+      "conflict":{label:"Cloud conflict",icon:"alert-circle-outline"},
+      "unavailable":{label:"Cloud unavailable",icon:"cloud-offline-outline"},
+    };
+    return <MusicItemCard item={item} libraryHeight={layout.cardHeight}
+      onCompleteMetadata={!item.metadata&&!bulkSelection&&((item.id!=null&&item.uri)||(r?.status==="cloud-only"&&r.revisionId))?()=>{
+        if(item.id!=null&&item.uri){navigation.navigate("Metadata",{mode:"edit",musicId:item.id,pdfUri:item.uri});return;}
+        if(r)void runCloud(async()=>{const result=await downloadCloudScore(r.id,r.revisionId);const id=result.local.find(x=>x.cloudId===r.id)?.id;const local=await getMusicWithAllData();const score=local.find(x=>x.id===id);if(score?.id!=null&&score.uri)navigation.navigate("Metadata",{mode:"edit",musicId:score.id,pdfUri:score.uri});return result;});
+      }:undefined}
+      cloudOnly={cloudOnly} cloudStatus={r?.needsIdentityReview?{label:"Review score details",icon:"alert-circle-outline"}:cloud?statusMap[cloud.state]:undefined} cloudActions={actions}
+      selectionMode={bulkSelection} selected={!!cloud&&selectedCloudIds.has(cloud.cloudId)} onToggleSelection={cloud&&item.id!=null?()=>toggleSelected(cloud.cloudId):undefined}
+      onOpen={()=>openPDF(item)}
+      onDelete={()=>{if(item.id!=null)handleDelete(item.id);}}
+      deleteMessage={r?"This removes the local copy and its local data. The cloud copy remains available; unpublished local changes may be lost.":undefined}
+      onShare={cloudOnly?undefined:()=>setExportItem(item)}
+      onToggleFavourite={item.id!=null?()=>handleToggleFavourite(item.id):undefined}
+      favouriteBusy={item.id!=null&&busyFavouriteIds.includes(item.id)}/>;
+  };
 
   // -----------------------------
   // Active browsing/filter summary
@@ -985,6 +1029,26 @@ const LibraryScreen = () => {
         }
       />
 
+      {cloudView&&<View style={{flexDirection:"row",alignItems:"center",paddingHorizontal:16,paddingVertical:6,gap:6}}>
+        <View style={{flex:1,flexDirection:"row",flexWrap:"wrap",gap:6}}>
+          {([{id:"all",label:"All locations"},{id:"on-device",label:"On device"},{id:"cloud-only",label:"Cloud only"}] as const).map(option=>
+            <TouchableOpacity key={option.id} onPress={()=>setAvailability(option.id)} accessibilityRole="button" accessibilityState={{selected:availability===option.id}} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:8,backgroundColor:availability===option.id?colors.selectedBackground:colors.surfaceSecondary}}>
+              <Text style={{color:availability===option.id?colors.accent:colors.secondaryText,fontSize:13}}>{option.label}</Text>
+            </TouchableOpacity>)}
+        </View>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={bulkSelection?"Exit selection":"Select scores for upload"} disabled={cloudBusy} onPress={()=>{setBulkSelection(v=>!v);setSelectedCloudIds(new Set());}} style={{padding:8}}>
+          <Ionicons name={bulkSelection?"close-outline":"checkbox-outline"} size={22} color={colors.accent}/>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Refresh cloud library" disabled={cloudBusy} onPress={()=>{void runCloud(()=>refreshCloud());}} style={{padding:8}}>
+          {cloudBusy?<ActivityIndicator color={colors.accent}/>:<Ionicons name="sync-outline" size={22} color={colors.accent}/>}
+        </TouchableOpacity>
+      </View>}
+      {cloudView&&bulkSelection&&<View style={{flexDirection:"row",alignItems:"center",paddingHorizontal:16,paddingVertical:8,gap:10,backgroundColor:colors.surfaceSecondary}}>
+        <Text style={{flex:1,color:colors.text,fontWeight:"600"}}>{selectedCloudIds.size} selected</Text>
+        <TouchableOpacity accessibilityRole="button" onPress={()=>setSelectedCloudIds(prev=>{const all=selectable.length>0&&selectable.every(id=>prev.has(id));const next=new Set(prev);for(const id of selectable)all?next.delete(id):next.add(id);return next;})}><Text style={{color:colors.accent,padding:6}}>{selectable.length>0&&selectable.every(id=>selectedCloudIds.has(id))?"Deselect visible":"Select visible"}</Text></TouchableOpacity>
+        <TouchableOpacity disabled={!selectedCloudIds.size||cloudBusy} accessibilityRole="button" onPress={()=>{setBulkSnapshot([...selectedCloudIds]);setBulkOpen(true);}} style={{backgroundColor:colors.accent,borderRadius:8,padding:9,opacity:!selectedCloudIds.size||cloudBusy?0.5:1}}><Text style={{color:"white",fontWeight:"600"}}>Sync selected</Text></TouchableOpacity>
+      </View>}
+      <BulkCloudUploadModal visible={bulkOpen} selected={bulkSnapshot} onClose={()=>{setBulkOpen(false);setBulkSelection(false);setSelectedCloudIds(new Set());}} onFinished={()=>{void loadMusic();}}/>
       <LibrarySearchBar
         visible={searchOpen}
 
@@ -1081,7 +1145,7 @@ const LibraryScreen = () => {
             <FlatList<LibraryRow>
               ref={listRef}
               data={layout.rows}
-              extraData={busyFavouriteIds}
+              extraData={{busyFavouriteIds,cloudBusy,bulkSelection,selectedCloudIds}}
               keyExtractor={row => row.key}
               getItemLayout={getItemLayout}
               stickyHeaderIndices={layout.stickyHeaderIndices}
@@ -1165,7 +1229,7 @@ const LibraryScreen = () => {
                     }
 
                     totalScores={
-                      musicList.length
+                      unifiedMusic.length
                     }
 
                     searchQuery={

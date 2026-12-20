@@ -1,3 +1,4 @@
+import { AppAlert } from "../utils/appAlert";
 import type { ThemeColors } from "../utils/theme/types";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import React, {
@@ -8,7 +9,6 @@ import React, {
 } from "react";
 
 import {
-  Alert,
   Modal,
   SafeAreaView,
   StyleSheet,
@@ -156,6 +156,7 @@ export default function MetadataScreen({
           } = metadata;
 
           setFormData(prev => ({
+            ...prev,
             ...metadataOnly,
             page_count:
               prev.page_count ||
@@ -163,7 +164,7 @@ export default function MetadataScreen({
               0,
           }));
 
-          setSelectedLabels(existingLabels);
+          setSelectedLabels(existingLabels ?? []);
         }
 
         return;
@@ -181,7 +182,7 @@ export default function MetadataScreen({
         error
       );
 
-      Alert.alert(
+      AppAlert.alert(
         "Error",
         "Failed to load metadata."
       );
@@ -231,10 +232,10 @@ export default function MetadataScreen({
   const handleSave = useCallback(async () => {
     if (mode === "view") return;
 
-    const title = formData.title.trim();
+    const title = (formData.title ?? '').trim();
 
     if (!title) {
-      Alert.alert(
+      AppAlert.alert(
         "Error",
         "Title is required"
       );
@@ -242,7 +243,7 @@ export default function MetadataScreen({
     }
 
     if (mode !== "add" && musicId == null) {
-      Alert.alert(
+      AppAlert.alert(
         "Error",
         "This score could not be identified."
       );
@@ -250,7 +251,7 @@ export default function MetadataScreen({
     }
 
     if (mode === "add" && !pdfUri) {
-      Alert.alert(
+      AppAlert.alert(
         "Error",
         "No PDF was provided for import."
       );
@@ -308,7 +309,7 @@ export default function MetadataScreen({
         );
 
       if (duplicate) {
-        Alert.alert(
+        AppAlert.alert(
           "Duplicate music",
           "A piece with this title and composer already exists."
         );
@@ -322,7 +323,7 @@ export default function MetadataScreen({
           await musicExistsByUri(sourceUri);
 
         if (duplicateUri) {
-          Alert.alert(
+          AppAlert.alert(
             "Duplicate PDF",
             "This PDF has already been imported into your library."
           );
@@ -367,7 +368,7 @@ export default function MetadataScreen({
         error
       );
 
-      Alert.alert(
+      AppAlert.alert(
         "Error",
         "Failed to save metadata"
       );
@@ -489,7 +490,7 @@ export default function MetadataScreen({
           error
         );
 
-        Alert.alert(
+        AppAlert.alert(
           "Error",
           "Failed to add label"
         );

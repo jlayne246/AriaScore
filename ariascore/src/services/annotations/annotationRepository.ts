@@ -72,6 +72,10 @@ export async function loadAnnotationDocument(
   const db = await getDatabase();
   assertAnnotationsAvailable();
 
+  return readAnnotationDocument(db,musicId);
+}
+
+async function readAnnotationDocument(db:SQLite.SQLiteDatabase,musicId:number):Promise<{annotations:Annotation[];layers:AnnotationLayer[]}> {
   const row = await db.getFirstAsync<AnnotationRow>(
     `
       SELECT annotations_json, layers_json
@@ -161,6 +165,39 @@ export async function saveAnnotations(
   return write;
 }
 
+
+
+/** Compare-and-replace under the same per-score write queue used by the reader.
+ * A stale cloud update must not overwrite a newer local annotation save. */
+export async function replaceAnnotationDocumentIfUnchanged(
+  musicId:number,
+  expected:{annotations:Annotation[];layers:AnnotationLayer[]},
+  incoming:{annotations:Annotation[];layers:AnnotationLayer[]},
+):Promise<void>{
+  assertAnnotationsAvailable();
+  const before=JSON.stringify(expected);
+  const annotations=JSON.stringify(incoming.annotations);
+  const layers=JSON.stringify(incoming.layers);
+  validateAnnotationRecords([{musicId,updatedAt:0,annotations:incoming.annotations,layers:incoming.layers}]);
+  const previous=pendingWrites.get(musicId)??Promise.resolve();
+  const write=previous.catch(()=>{}).then(async()=>{
+    assertAnnotationsAvailable();
+    const db=await getDatabase();
+    await db.withExclusiveTransactionAsync(async tx=>{
+      const current=await readAnnotationDocument(tx,musicId);
+      // Compare JSON structure with sorted keys to tolerate wire serialization order.
+      const normalize=(value:unknown):unknown=>Array.isArray(value)?value.map(normalize):
+        value!==null&&typeof value==="object"?Object.fromEntries(Object.keys(value).sort().map(key=>[key,normalize((value as Record<string,unknown>)[key])])):value;
+      if(JSON.stringify(normalize(current))!==JSON.stringify(normalize(JSON.parse(before))))throw new Error("Local annotations changed; retry after reviewing.");
+      await tx.runAsync(`INSERT INTO document_annotations(music_id,annotations_json,updated_at,layers_json) VALUES (?,?,?,?)
+        ON CONFLICT(music_id) DO UPDATE SET annotations_json=excluded.annotations_json,updated_at=excluded.updated_at,layers_json=excluded.layers_json`,
+        musicId,annotations,Date.now(),layers);
+    });
+  });
+  pendingWrites.set(musicId,write);
+  void write.finally(()=>{if(pendingWrites.get(musicId)===write)pendingWrites.delete(musicId);}).catch(()=>{});
+  return write;
+}
 
 export async function snapshotAnnotations<T>(
   readLibrary: () => Promise<T>

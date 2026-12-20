@@ -22,6 +22,7 @@ interface Props {
   folder: SetlistFolderSummary;
 
   subtitle?: string;
+  cloudOnly?:boolean;
 
   onOpen: () => void;
   onRename: () => void;
@@ -31,7 +32,7 @@ interface Props {
 
 function SetlistFolderCard({
   folder,
-  subtitle,
+  subtitle,cloudOnly=false,
 
   onOpen,
   onRename,
@@ -96,7 +97,7 @@ function SetlistFolderCard({
           ]}
         >
           <Ionicons
-            name="folder"
+            name={cloudOnly?"cloud-outline":"folder"}
             size={28}
             color={colors.accent}
           />
@@ -133,12 +134,12 @@ function SetlistFolderCard({
               },
             ]}
           >
-            {countLabel}
+            {cloudOnly?"Cloud folder · ":""}{countLabel}
           </Text>
         </View>
       </TouchableOpacity>
 
-      <SetlistContextMenu
+      {!cloudOnly&&<SetlistContextMenu
         accessibilityLabel={
           `Options for ${folder.name}`
         }
@@ -170,7 +171,7 @@ function SetlistFolderCard({
             onPress: onDelete,
           },
         ]}
-      />
+      />}
     </View>
   );
 }

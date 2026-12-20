@@ -1,3 +1,4 @@
+import { AppAlert } from "../../utils/appAlert";
 
 import React, {
   useMemo,
@@ -16,7 +17,7 @@ import {
   Keyboard,
   ActivityIndicator,
   useWindowDimensions,
-  Alert,
+
 } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
@@ -377,7 +378,7 @@ const handleCreateSetlist = async () => {
     if (createdId !== null || entryAdded) {
       resetCreationForm();
       await loadSetlists(false);
-      Alert.alert("Setlist saved", "The setlist was created, but the requested entry could not be saved or refreshed.");
+      AppAlert.alert("Setlist saved", "The setlist was created, but the requested entry could not be saved or refreshed.");
     } else {
       setCreationError("Unable to save. Please try again.");
     }
