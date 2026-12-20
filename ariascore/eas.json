@@ -102,6 +102,12 @@
         "gradleCommand": ":app:bundleProductionRelease",
         "buildType": "app-bundle",
         "resourceClass": "large"
+      },
+      "env": {
+        "APP_VARIANT": "production",
+        "APP_VERSION": "2.0.0",
+        "USE_DEV_CLIENT": "false",
+        "EXPO_PUBLIC_BUILD_MODE": "production"
       }
     }
   },
