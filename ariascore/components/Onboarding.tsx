@@ -13,7 +13,7 @@ const pages: {icon: React.ComponentProps<typeof Ionicons>["name"]; title: string
   {icon:"list-outline",title:"Ready for every performance.",description:"Create setlists for rehearsals, services and concerts.",details:["Arrange scores in performance order","Move between pieces without returning to Library"]},
   {icon:"book-outline",title:"Make every score your own.",description:"Read, navigate and annotate your music.",details:["Tap the page edges to turn pages when enabled","Use bookmarks and annotation tools"]},
   {icon:"musical-note-outline",title:"Practise with purpose.",description:"Keep musical tools close to your score.",details:["Use the metronome to establish a tempo","Find pitches with the keyboard"]},
-  {icon:"folder-open-outline",title:"Keep your music safe.",description:"Your local library works without an account or internet connection.",details:["Explore backup options in the app","Keep a separate copy of important scores"]},
+  {icon:"folder-open-outline",title:"Keep your music safe.",description:"Create portable backups and restore your music whenever you need it.",details:["Back up scores, annotations, setlists and bookmarks","Save or share backups to your preferred storage provider","Use your local library without an account or internet connection"]},
 ];
 
 function Preview({ index }: { index: number }) {
@@ -63,8 +63,8 @@ export default function Onboarding({ onFinish }: {onFinish: (importScore: boolea
           <Text style={{color:colors.text,fontSize:20,fontWeight:"600"}}>AriaScore</Text>
           {button("Skip",()=>onFinish(false))}
         </View>
-        <ScrollView style={{flex:1}} contentContainerStyle={{flexGrow:1,justifyContent:"center",paddingVertical:24}}>
-          <View {...swipe.panHandlers} style={{flexDirection:wide?"row":"column",alignItems:"center",gap:wide?32:20}}>
+        <ScrollView style={{flex:1}} contentContainerStyle={{flexGrow:1,justifyContent:"center",paddingVertical:16}}>
+          <View {...swipe.panHandlers} style={{flexDirection:wide?"row":"column",alignItems:"center",gap:wide?32:16}}>
             <View style={{width:wide?"48%":"100%"}}><Preview index={index}/></View>
             <View style={{flex:wide?1:undefined,width:wide?undefined:"100%",gap:10}}>
               <Text accessibilityRole="header" style={{fontSize:30,fontWeight:"700",color:colors.text,textAlign:wide?"left":"center"}}>{page.title}</Text>
