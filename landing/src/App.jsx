@@ -8,7 +8,7 @@ import reader from "./assets/reader.png";
 import metadata from "./assets/metadata.png";
 import "./styles.css";
 
-const contactEmail = "joshua.r.layne@gmail.com";
+const contactEmail = "layneinteractive@gmail.com";
 
 function Feature({ icon, title, children }) {
   return (
