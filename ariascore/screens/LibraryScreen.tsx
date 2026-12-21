@@ -565,6 +565,12 @@ const LibraryScreen = () => {
   // Open score
   // -----------------------------
 
+  useEffect(() => {
+    if (!route.params?.startImport) return;
+    navigation.setParams({ startImport: undefined });
+    void handleImport();
+  }, [route.params?.startImport, navigation]);
+
   const openPDF = (
     item: MusicItemWithAllData
   ) => {
