@@ -73,11 +73,11 @@ export default function Onboarding({ onFinish }: {onFinish: (importScore: boolea
             </View>
           </View>
         </ScrollView>
-        <View style={{flexDirection:"row",justifyContent:"center",gap:8,marginVertical:12}} accessibilityLabel={`Page ${index+1} of ${pages.length}`}>
+        <View style={{flexDirection:"row",justifyContent:"center",gap:8,marginTop:16,marginBottom:20}} accessibilityLabel={`Page ${index+1} of ${pages.length}`}>
           {pages.map((_,i)=><View key={i} style={{width:i===index?24:8,height:8,borderRadius:4,backgroundColor:i===index?colors.accent:colors.border}}/>)}
         </View>
         {button(last?"Import a score":"Continue",async ()=>{if(!last){setIndex(i=>i+1);return;}setImporting(true);try{await onFinish(true);}finally{setImporting(false);}},true)}
-        <View style={{flexDirection:"row",justifyContent:"space-between",minHeight:48}}>{index>0?button("Back",()=>setIndex(i=>i-1)):<View/>}{last?button("Explore Library",()=>onFinish(false)):<View/>}</View>
+        <View style={{flexDirection:"row",justifyContent:"space-between",minHeight:48,marginTop:12}}>{index>0?button("Back",()=>setIndex(i=>i-1)):<View/>}{last?button("Explore Library",()=>onFinish(false)):<View/>}</View>
       </View>}
     </SafeAreaView>
   </View>;
