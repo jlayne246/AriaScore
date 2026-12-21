@@ -1244,13 +1244,18 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
     useState(settings.coverOffset);
   const [chromeVisible, setChromeVisible] = useState(false);
   const [guideStep, setGuideStep] = useState<number | null>(null);
+  const guideRoot = useRef<View>(null);
+  const [guideRect,setGuideRect] = useState<{x:number;y:number;width:number;height:number;step:number}|null>(null);
   const guideSteps = [
     {title:"Turn pages",body:"Tap the left or right edge when Tap Zones is enabled.",region:"edges"},
     {title:"Show or hide controls",body:"Tap the centre of the score to reveal or hide the reader controls.",region:"centre"},
-    {title:"Browse and bookmark",body:"Use the navigation and bookmark controls to find your place.",region:"left"},
-    {title:"Annotate your score",body:"Open the annotation menu in the toolbar to mark your music.",region:"right"},
-    {title:"Musical tools",body:"Open the musical utilities or tools menu for the metronome and pitch tools.",region:"right"},
-    {title:"Performance mode",body:"Use the performance menu to configure reading behaviour for playing.",region:"right"},
+    {title:"Browse your library",body:"Open another score from your library.",region:"library"},
+    {title:"Bookmark your place",body:"Open the bookmarks menu to save or revisit a page.",region:"bookmarks"},
+    {title:"Navigate setlists",body:"Open the setlist menu to navigate your performance.",region:"setlist"},
+    {title:"Annotate your score",body:"Open the annotation menu in the toolbar to mark your music.",region:"annotations"},
+    {title:"Musical tools",body:"Open the musical utilities or tools menu for the metronome and pitch tools.",region:"utilities"},
+    {title:"Performance mode",body:"Use the performance menu to configure reading behaviour for playing.",region:"performance"},
+    {title:"Reader tools",body:"Open additional display and navigation options.",region:"tools"},
   ];
 
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
@@ -4451,7 +4456,7 @@ const handleDeleteBookmark = async (
   // console.log("thumbnailPages:", thumbnailPages.length, "totalPages:", totalPages);
 
   return (
-    <View onLayout={event=>{const {width,height}=event.nativeEvent.layout;setReaderSize(old=>old.width===width&&old.height===height?old:{width,height});}} style={{ flex: 1, backgroundColor: "white", overflow:"hidden" }}>
+    <View ref={guideRoot} collapsable={false} onLayout={event=>{const {width,height}=event.nativeEvent.layout;setReaderSize(old=>old.width===width&&old.height===height?old:{width,height});}} style={{ flex: 1, backgroundColor: "white", overflow:"hidden" }}>
       
       {(
         annotationMode
@@ -4470,6 +4475,8 @@ const handleDeleteBookmark = async (
           }}
         >
           {!annotationMode && <ReaderTopBar
+            guideTarget={guideStep === null ? undefined : guideSteps[guideStep].region}
+            onGuideLayout={(x,y,width,height)=>{const step=guideStep;if(step===null)return;guideRoot.current?.measureInWindow((rx,ry)=>{const next={x:x-rx,y:y-ry,width,height,step};setGuideRect(old=>old&&old.x===next.x&&old.y===next.y&&old.width===width&&old.height===height&&old.step===step?old:next);});}}
 
             onBack={handleReaderBack}
           
@@ -5331,7 +5338,8 @@ const handleDeleteBookmark = async (
       {guideStep !== null && isFocused && !effectivePerformanceMode && !annotationMode && (
         <View accessibilityViewIsModal style={{position:"absolute",top:0,bottom:0,left:0,right:0,zIndex:3000,elevation:30,backgroundColor:"rgba(0,0,0,0.35)"}}>
           {guideSteps[guideStep].region === "edges" ? ["left","right"].map(side=><View key={side} pointerEvents="none" style={{position:"absolute",top:"18%",bottom:"18%",width:"15%",left:side==="left"?4:undefined,right:side==="right"?4:undefined,borderWidth:3,borderColor:colors.accent,borderRadius:12,backgroundColor:"rgba(100,150,255,0.15)"}}/>) :
-          <View pointerEvents="none" style={{position:"absolute",borderWidth:3,borderColor:colors.accent,borderRadius:10,top:guideSteps[guideStep].region==="centre"?"30%":insets.top+4,height:guideSteps[guideStep].region==="centre"?"28%":56,left:guideSteps[guideStep].region==="right"?undefined:guideSteps[guideStep].region==="centre"?"30%":4,right:guideSteps[guideStep].region==="right"?4:undefined,width:guideSteps[guideStep].region==="centre"?"40%":"38%"}}/>}
+          guideSteps[guideStep].region === "centre" ? <View pointerEvents="none" style={{position:"absolute",borderWidth:3,borderColor:colors.accent,borderRadius:10,top:"30%",height:"28%",left:"30%",width:"40%"}}/> :
+          guideRect?.step === guideStep ? <View pointerEvents="none" style={{position:"absolute",borderWidth:3,borderColor:colors.accent,borderRadius:8,left:guideRect.x,top:guideRect.y,width:guideRect.width,height:guideRect.height}}/> : null}
           <View style={{position:"absolute",bottom:24,left:16,right:16,maxWidth:440,alignSelf:"center",padding:18,borderRadius:16,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,gap:12}}>
             <Text style={{color:colors.accent,fontWeight:"600"}}>Reader tour · {guideStep+1} of {guideSteps.length}</Text>
             <Text accessibilityRole="header" style={{color:colors.text,fontSize:21,fontWeight:"700"}}>{guideSteps[guideStep].title}</Text>
