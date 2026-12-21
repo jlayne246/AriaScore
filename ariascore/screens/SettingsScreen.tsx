@@ -1,5 +1,4 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import {Alert} from "react-native";
 import React, { useEffect, useLayoutEffect, useState } from "react";
 import { ActivityIndicator, DeviceEventEmitter, ScrollView, TouchableOpacity, View, Text } from "react-native";
 
@@ -13,13 +12,14 @@ import SettingsSegmentedRow from "../components/settings/SettingsSegmentedRow";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { Alert } from "react-native";
+import SetlistDialog from "../components/setlists/SetlistDialog";
 
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import { REPLAY_ONBOARDING } from '../components/Onboarding';
 import { ThemePreference } from "../utils/theme/types";
 
 const SettingsScreen = () => {
+  const [notice,setNotice] = useState<{title:string;description:string}|null>(null);
   const [settings, setSettings] = useState<ReaderSettings>();
 
   const navigation =
@@ -150,10 +150,7 @@ const SettingsScreen = () => {
           ]}
           onValueChange={value => {
             void setPreference(value).catch(() => {
-              Alert.alert(
-                "Appearance",
-                "The theme changed, but the preference could not be saved."
-              );
+              setNotice({title:"Appearance",description:"The theme changed, but the preference could not be saved."});
             });
           }}
         />
@@ -373,8 +370,9 @@ const SettingsScreen = () => {
           ["Setlists","ariascore.screenGuide.setlists.v1"],
           ["Setlist performance","ariascore.screenGuide.setlistPerform.v1"],
           ["Folder navigation","ariascore.screenGuide.setlistFolders.v1"],
-        ].map(([label,key])=><TouchableOpacity key={key} accessibilityRole="button" onPress={async()=>{try{await AsyncStorage.removeItem(key);Alert.alert("Tour reset",`${label} guidance will appear the next time you visit the relevant screen.`);}catch{Alert.alert("Unable to reset tour");}}} style={{flexDirection:"row",alignItems:"center",paddingVertical:14,paddingHorizontal:12}}><View style={{width:34,alignItems:"center"}}><Ionicons name="refresh-outline" size={21} color={colors.accent}/></View><Text style={{flex:1,marginLeft:10,fontSize:16,color:colors.text}}>Replay {label} tour</Text></TouchableOpacity>)}
+        ].map(([label,key])=><TouchableOpacity key={key} accessibilityRole="button" onPress={async()=>{try{await AsyncStorage.removeItem(key);setNotice({title:"Tour reset",description:`${label} guidance will appear the next time you visit the relevant screen.`});}catch{setNotice({title:"Unable to reset tour",description:"Please try again."});}}} style={{flexDirection:"row",alignItems:"center",paddingVertical:14,paddingHorizontal:12}}><View style={{width:34,alignItems:"center"}}><Ionicons name="refresh-outline" size={21} color={colors.accent}/></View><Text style={{flex:1,marginLeft:10,fontSize:16,color:colors.text}}>Replay {label} tour</Text></TouchableOpacity>)}
       </SettingsSection>
+      {notice && <SetlistDialog title={notice.title} description={notice.description} confirmLabel="OK" hideCancel onCancel={()=>setNotice(null)} onConfirm={()=>setNotice(null)}>{null}</SetlistDialog>}
     </ScrollView>
   );
 };
