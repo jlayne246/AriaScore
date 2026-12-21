@@ -97,10 +97,10 @@ function App() {
         </div>
         <div className="shotGrid">
           <Shot image={home} title="Start from your recent music" description="Open your library, manage sets, or add new scores from a simple home screen." />
-          <Shot image={library} title="Browse and search your library" description="Keep a growing collection usable with search, filters, metadata, and clean score rows." />
+          <Shot image={library} title="Browse and search your library" description="Browse, search and filter your scores, with clear device and cloud availability." />
           <Shot image={reader} title="Perform from a full-page reader" description="Read the score clearly, turn pages quickly, jump around, annotate, and access bookmarks." />
-          <Shot image={setlists} title="Prepare your performances" description="Group your music into setlists and folders for rehearsals, services and recitals." />
-          <Shot image={annotation} title="Make the score your own" description="Mark important passages and organise annotations in layers." />
+          <Shot image={setlists} title="Prepare your performances" description="Arrange your performance order, add notes, and open an entire programme in the reader." />
+          <Shot image={annotation} title="Make the score your own" description="Mark important passages with pens and highlights, and organise annotations in layers." />
           <Shot image={metronome} title="Keep your tempo" description="Set tempo, beat units, accents and subdivisions without leaving the reader." />
           <Shot image={keyboard} title="Find your starting note" description="Open the pitch keyboard beside the score." />
           <Shot image={backup} title="Keep your music safe" description="Export and restore portable library backups." />
