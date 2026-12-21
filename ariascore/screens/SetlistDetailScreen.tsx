@@ -824,7 +824,6 @@ export default function SetlistDetailScreen({
   // ----------------------------------
 
   return (
-    <ScreenGuide id="setlistAdd" enabled={!!setlist && !loading && !loadError && !addScoresVisible && entries.length===0} actionLabel="Add scores" onAction={()=>setAddScoresVisible(true)} steps={[{target:"addScores",title:"Build your setlist",body:"Choose full scores or excerpts from your library to build your programme."}]}>
     <ScreenGuide id="setlistPerform" enabled={!!setlist && !loading && !loadError && !addScoresVisible && entries.length>0} steps={[{target:"firstEntry",title:"Arrange your programme",body:"Drag entries into performance order. Tap a score to open it, or use its options to manage notes or remove it."},{target:"perform",title:"Ready to perform",body:"Open Setlist starts at the first score in performance mode."}]}>
     <View
       style={[
@@ -1117,7 +1116,6 @@ export default function SetlistDetailScreen({
       {setlist && exportEntries && <SetlistPdfExportModal title={setlist.name} entries={exportEntries} onClose={() => setExportEntries(null)} />}
       {renderDialog()}
     </View>
-    </ScreenGuide>
     </ScreenGuide>
   );
 }
