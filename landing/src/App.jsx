@@ -131,6 +131,7 @@ function App() {
       <footer>
         <span>© {new Date().getFullYear()} AriaScore</span>
         <a href="/privacy.html">Privacy Policy</a>
+        <a href="/terms.html">Terms of Service</a>
         <span>Developed by Joshua Layne</span>
       </footer>
     </main>
