@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, TouchableOpacity, View, Text } from "react-native";
+import { ActivityIndicator, DeviceEventEmitter, ScrollView, TouchableOpacity, View, Text } from "react-native";
 
 import { ReaderSettings } from "../utils/settings/types";
 import { getResolvedReaderSettings } from "../utils/settings/resolver";
@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Alert } from "react-native";
 
 import { useAppTheme } from "../utils/theme/useAppTheme";
+import { REPLAY_ONBOARDING } from '../components/Onboarding';
 import { ThemePreference } from "../utils/theme/types";
 
 const SettingsScreen = () => {
@@ -124,6 +125,16 @@ const SettingsScreen = () => {
       }}
     >
 
+      <SettingsSection title="Help & Support">
+        <TouchableOpacity accessibilityRole="button" onPress={() => DeviceEventEmitter.emit(REPLAY_ONBOARDING)} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:14}}>
+          <Ionicons name="help-circle-outline" size={24} color={colors.accent}/>
+          <View style={{flex:1}}>
+            <Text style={{fontSize:16,color:colors.text}}>Getting Started</Text>
+            <Text style={{fontSize:13,color:colors.secondaryText}}>Replay the AriaScore introduction.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.tertiaryText}/>
+        </TouchableOpacity>
+      </SettingsSection>
       <SettingsSection title="Appearance">
         <SettingsSegmentedRow<ThemePreference>
           title="Application Theme"
