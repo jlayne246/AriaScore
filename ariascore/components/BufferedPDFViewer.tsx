@@ -1244,7 +1244,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
     useState(settings.coverOffset);
   const [chromeVisible, setChromeVisible] = useState(false);
   const [guideStep, setGuideStep] = useState<number | null>(null);
-  const guideRoot = useRef<View>(null);
+  const guideRoot = useRef<React.ComponentRef<typeof View>>(null);
   const [guideRect,setGuideRect] = useState<{x:number;y:number;width:number;height:number;step:number}|null>(null);
   const guideSteps = context ? [{title:"Navigate your setlist",body:"Use the setlist menu to jump between scores. At the end of a score, advance to the next entry in your performance order.",region:"setlist"}] : [
     {title:"Turn pages",body:"Tap the left or right edge when Tap Zones is enabled.",region:"edges"},
