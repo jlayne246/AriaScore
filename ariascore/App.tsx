@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, DeviceEventEmitter, Linking, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, DeviceEventEmitter, Linking, StyleSheet, Text, View } from 'react-native';
 
 // Imports the navigation capabilitiies
 import {
@@ -37,10 +37,11 @@ import TestComponent from "./components/TestTailwind";
 import { MenuProvider } from 'react-native-popup-menu';
 
 import { RootStackParamList } from './types';
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Onboarding, { ONBOARDING_KEY, REPLAY_ONBOARDING, markOnboardingComplete } from './components/Onboarding';
 import { initDB, getDatabase } from './utils/database';
+import { quickImportScore } from './utils/scoreImport';
 import { importPdfFromUri } from './utils/fileUtils';
 import { importPdfNative } from "./native/AriaScorePdfImport";
 
@@ -138,10 +139,30 @@ function AppContent(){
       return () => subscription.remove();
     }, []);
 
-    const finishOnboarding = (importScore: boolean) => {
-      setShowOnboarding(false);
-      void markOnboardingComplete().catch(error => console.warn("Unable to save onboarding state", error));
-      if (importScore && navigationRef.isReady()) navigationRef.navigate("Library", { startImport: true });
+    const onboardingImportBusy = useRef(false);
+    const finishOnboarding = async (importScore: boolean) => {
+      if (onboardingImportBusy.current) return;
+      if (!importScore) {
+        setShowOnboarding(false);
+        void markOnboardingComplete().catch(console.warn);
+        return;
+      }
+      if (!navigationRef.isReady()) return;
+      onboardingImportBusy.current = true;
+      try {
+        const score = await quickImportScore();
+        if (!score) return;
+        navigationRef.resetRoot({
+          index: 2,
+          routes: [{ name: "Dashboard" }, { name: "Library" }, { name: "Reader", params: { ...score, origin: "library" } }],
+        });
+        setShowOnboarding(false);
+        void markOnboardingComplete().catch(console.warn);
+      } catch (error) {
+        Alert.alert("Import Score", error instanceof Error ? error.message : "Unable to import the selected PDF.");
+      } finally {
+        onboardingImportBusy.current = false;
+      }
     };
 
     useEffect(() => {
