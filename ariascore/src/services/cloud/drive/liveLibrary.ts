@@ -8,6 +8,7 @@ import { GoogleDriveClient, GoogleDriveProvider } from "./GoogleDriveProvider";
 import { authorizeGoogleDrive, authorizeDriveDiscovery } from "./nativeAuth";
 import { createDriveLedger, SQLiteDriveLedger } from "./driveLedger";
 import { expoDriveMedia, expoRevisionFiles, fingerprintFile } from "./expoMedia";
+import { recordScoreDeletion, pruneCloudSetlists, withoutDeletedScores, scoreSupplementKinds, removeScoreRow, markDownloadRemoved } from "../scoreDeletion";
 import { applySetlistDeletions, clearLocalDeletion, isLocallyDeleted, missingCloudEntityIds } from "../localDeletion";
 import { migrateCloudIdentities } from "../localIdentity";
 import { createRevisionStore, RevisionStore } from "../revisionStore";
@@ -221,7 +222,9 @@ async function guardDuplicateScore(s:Session,cloudId:string,fingerprint:{sha256:
 
 async function view(s: Pick<Session,"binding"|"scope"|"db"> & {provider?:Session["provider"]}): Promise<CloudView> {
   const local = await s.db.getAllAsync<LocalCloudScore>(`SELECT m.id,m.cloud_id AS cloudId,${CLOUD_SCORE_TITLE_SQL} AS title FROM music m LEFT JOIN music_metadata mm ON m.id=mm.id ORDER BY title COLLATE NOCASE`);
-  const localIds = new Set(local.map(row => row.cloudId));
+  const downloaded = await s.db.getAllAsync<{cloud_id:string}>("SELECT cloud_id FROM music WHERE uri<>''");
+  const localIds = new Set(downloaded.map(row => row.cloud_id));
+  const allLocalIds=new Set(local.map(row=>row.cloudId));
   const ids = await s.db.getAllAsync<{ entity_id: string }>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score'", scopeKey(s.scope));
   const store = new RevisionStore(s.db, s.scope);
   const remote: CloudCatalogueItem[] = [];
@@ -233,6 +236,8 @@ async function view(s: Pick<Session,"binding"|"scope"|"db"> & {provider?:Session
         const choices = resolved.heads.flatMap(h => h.operation === "put" ? [{ revisionId:h.revisionId,
           label:decodeScorePayload(h.value).title+" · "+h.revisionId.slice(0,8) }] : []);
         remote.push({ id, title: versions.join(" / "), revisionId: "", status: "conflict", versions, choices, headIds:resolved.heads.map(h=>h.revisionId) });
+      } else if(resolved.status==="current"&&resolved.head.operation==="delete"&&allLocalIds.has(id)){
+        remote.push({id,title:"Deleted on another device — local copy needs review",revisionId:resolved.head.revisionId,status:"conflict"});
       } else if (resolved.status === "current" && resolved.head.operation === "put") {
         const payload = decodeScorePayload(resolved.head.value);
         const base = await baseline(s.db, s.scope, id);
@@ -266,7 +271,7 @@ async function view(s: Pick<Session,"binding"|"scope"|"db"> & {provider?:Session
         remoteSetlists.push({id,name:"Setlist deleted on another device — local changes retained",revisionId:"",status:"conflict",entryCount:0});continue;
       }
       if(h.status!=="current"||h.head.operation!=="put"||await isLocallyDeleted(s.db,"setlist",id))continue;
-      const payload=decodeSetlist(h.head.value);
+      const payload=await withoutDeletedScores(s.db,s.scope,decodeSetlist(h.head.value));
       for(const score of remote)if(payload.entries.some(e=>e.scoreId===score.id))score.setlists=[...(score.setlists??[]),payload.name];
       const base=await extraBaseline(s.db,s.scope,"setlist",id);
       remoteSetlists.push({id,name:payload.name,revisionId:h.head.revisionId,entryCount:payload.entries.length,payload,
@@ -402,7 +407,7 @@ async function discoverPdfs(s:Session,interactive:boolean,canContinue=()=>true):
   return imported;
 }
 export async function refreshCloud(connect = false): Promise<CloudView> {
-  return exclusive(async () => { const s = await openSession(connect); await drain(s); await applySetlistDeletions(s.db,s.scope); await discoverPdfs(s,true); await reconcileExistingScores(s.db,s.scope,true); return view(s); });
+  return exclusive(async () => { const s = await openSession(connect); await drain(s); await applyScoreDeletions(s); await applySetlistDeletions(s.db,s.scope); await drain(s); await discoverPdfs(s,true); await reconcileExistingScores(s.db,s.scope,true); return view(s); });
 }
 
 /** Explicit publish only. A competing remote edit is never overwritten. */
@@ -411,12 +416,12 @@ export async function publishLocalScore(id: number, expectedCloudId: string): Pr
 }
 async function publishScoreInSession(s:Session,id:number,expectedCloudId:string):Promise<boolean>{
     const row = await s.db.getFirstAsync<Row>(localQuery + " WHERE m.id=?", id);
-    if (!row || row.cloudId !== expectedCloudId) throw new Error("Local score changed; refresh first.");
+    if (!row || !row.uri || row.cloudId !== expectedCloudId) throw new Error("Local score changed; refresh first.");
     const store = new RevisionStore(s.db, s.scope);
     const entity = { kind: "score" as const, id: row.cloudId };
     const head = await store.resolve(entity);
     const base = await baseline(s.db, s.scope, row.cloudId);
-    if (head.status === "conflict" || (head.status === "current" && head.head.revisionId !== base?.revision_id)) {
+    if (head.status === "conflict" || (head.status === "current" && (head.head.operation==="delete"||head.head.revisionId !== base?.revision_id))) {
       throw new Error("Cloud score has changed. Resolve or download the cloud version before publishing.");
     }
     const fingerprint = await fingerprintFile(row.uri);
@@ -460,7 +465,34 @@ async function downloadScoreInSession(s:Session,cloudId:string,expectedRevision:
     const rev = head.head;
     const payload = decodeScorePayload(rev.value);
     const existing = await s.db.getFirstAsync<Row>(localQuery + " WHERE m.cloud_id=?", cloudId);
-    if (existing) {
+    if(existing&&!existing.uri){
+      if(!explicit)throw new BulkSkip("Score was removed from this device");
+      const base=await baseline(s.db,s.scope,cloudId);
+      if(!base)throw Error("Removed score has no sync baseline; review first.");
+      const prior=decodeScorePayload(JSON.parse(base.payload));
+      if(prior.blob.sha256!==payload.blob.sha256||prior.blob.bytes!==payload.blob.bytes)
+        throw Error("Cloud PDF changed; local annotations are preserved for review.");
+      if(!FS.documentDirectory)throw Error("Managed storage unavailable");
+      const dir=FS.documentDirectory+"scores/";
+      await FS.makeDirectoryAsync(dir,{intermediates:true});
+      const uri=dir+"cloud-"+randomUUID()+".pdf";
+      const temp=await s.blobs.download(payload.blob);
+      let committed=false;
+      try{
+        await FS.moveAsync({from:temp,to:uri});
+        await s.db.withExclusiveTransactionAsync(async tx=>{
+          const row=await tx.getFirstAsync<Row>(localQuery+" WHERE m.cloud_id=?",cloudId);
+          if(!row||row.id!==existing.id||row.uri)throw Error("Local score changed; retry.");
+          // Preserve local edits; the ordinary next sync reconciles metadata.
+          await tx.runAsync("UPDATE music SET uri=? WHERE id=?",uri,row.id);
+          await clearLocalDeletion(tx,"score",cloudId);
+        });
+        committed=true;
+      }finally{
+        await FS.deleteAsync(temp,{idempotent:true});
+        if(!committed)await FS.deleteAsync(uri,{idempotent:true});
+      }
+    } else if (existing) {
       const base = await baseline(s.db,s.scope,cloudId);
       if (!base) throw new Error("Local score has no sync baseline. No changes applied.");
       const prior = decodeScorePayload(JSON.parse(base.payload));
@@ -504,6 +536,114 @@ async function downloadScoreInSession(s:Session,cloudId:string,expectedRevision:
       }
     }
     clearCachedCatalogue();
+}
+
+/** Remove only the downloaded bytes, retaining the score identity and all local supplements. */
+async function cleanupManagedPdf(db:SQLiteDatabase,uri:string){
+  const dir=FS.documentDirectory?FS.documentDirectory+"scores/":null;
+  if(!dir||!uri.startsWith(dir)||!/^[-a-zA-Z0-9]+\.pdf$/i.test(uri.slice(dir.length)))return;
+  try{
+    if(!await db.getFirstAsync("SELECT 1 FROM music WHERE uri=? LIMIT 1",uri))await FS.deleteAsync(uri,{idempotent:true});
+  }catch(error){console.warn("Managed PDF cleanup failed",error);}
+}
+async function cachedDeletionSession(){
+  const binding=await getCloudBinding();
+  if(!binding?.enabled)throw Error("Connect your cloud library first.");
+  const device=await AsyncStorage.getItem(DEVICE);
+  if(!device)throw Error("Refresh the cloud library first.");
+  await initDB();const db=await getDatabase();
+  return {binding,device,db,scope:{provider:"google-drive",accountId:binding.accountId,libraryId:binding.rootId}};
+}
+export async function removeScoreDownload(id:string,expectedRevision:string):Promise<CloudView>{
+  return exclusive(async()=>{
+    const s=await cachedDeletionSession();
+    const row=await s.db.getFirstAsync<Row>(localQuery+" WHERE m.cloud_id=?",id);
+    const h=await new RevisionStore(s.db,s.scope).resolve({kind:"score",id});
+    const base=await baseline(s.db,s.scope,id);
+    if(!row?.uri||!base||h.status!=="current"||h.head.operation!=="put"||h.head.revisionId!==expectedRevision||base.revision_id!==expectedRevision)
+      throw Error("Sync the score first; the downloaded version must match the cloud.");
+    const dir=FS.documentDirectory?FS.documentDirectory+"scores/":null;
+    if(!dir||!row.uri.startsWith(dir)||!/^[-a-zA-Z0-9]+\.pdf$/i.test(row.uri.slice(dir.length)))throw Error("Only app-managed PDFs can be removed.");
+    const fp=await fingerprintFile(row.uri),p=decodeScorePayload(h.head.value);
+    if(fp.sha256!==p.blob.sha256||fp.bytes!==p.blob.bytes)throw Error("PDF has local changes; sync first.");
+    await s.db.withExclusiveTransactionAsync(async tx=>{
+      const now=await tx.getFirstAsync<Row>(localQuery+" WHERE m.cloud_id=?",id);
+      const head=await new RevisionStore(tx,s.scope).resolve({kind:"score",id});
+      if(!now||now.id!==row.id||now.uri!==row.uri||head.status!=="current"||head.head.revisionId!==expectedRevision)throw Error("Score changed; refresh.");
+      await markDownloadRemoved(tx,id,row.id,row.uri);
+    });
+    clearCachedCatalogue();await cleanupManagedPdf(s.db,row.uri);notifyCloudChanges();return view(s);
+  });
+}
+/** User-confirmed logical deletion, durable offline until next sync. */
+export async function deleteCloudScoreEverywhere(id:string,expectedRevision:string):Promise<CloudView>{
+  return exclusive(async()=>{
+    const s=await cachedDeletionSession();
+    let uri="";
+    await s.db.withExclusiveTransactionAsync(async tx=>{
+      const head=await new RevisionStore(tx,s.scope).resolve({kind:"score",id});
+      if(!(head.status==="current"&&head.head.operation==="delete"&&head.head.revisionId===expectedRevision))
+        await recordScoreDeletion(tx,s.scope,id,expectedRevision,s.device,randomUUID);
+      const local=await tx.getFirstAsync<{id:number;uri:string}>("SELECT id,uri FROM music WHERE cloud_id=?",id);
+      if(local){uri=local.uri;await removeScoreRow(tx,local.id);}
+      await tx.runAsync("INSERT OR IGNORE INTO cloud_local_deletions(kind,cloud_id) VALUES ('score',?)",id);
+      await pruneCloudSetlists(tx,s.scope,s.device,randomUUID);
+    });
+    clearCachedCatalogue();await cleanupManagedPdf(s.db,uri);notifyCloudChanges();
+    try{await drain(await openSession(false,true));}catch(error){console.warn("Cloud deletion queued for next sync",error);}
+    return view(s);
+  });
+}
+/** Apply only unchanged copies. Concurrent metadata, PDF and supplement edits
+ * keep the local copy visible for review rather than destroying it. */
+async function applyScoreDeletions(s:Session){
+  const rows=await s.db.getAllAsync<{cloud_id:string}>(`SELECT DISTINCT m.cloud_id FROM music m JOIN cloud_revisions r ON r.entity_id=m.cloud_id
+    WHERE r.scope=? AND r.entity_kind='score' AND json_extract(r.payload,'$.operation')='delete'`,scopeKey(s.scope));
+  let changed=0,needsReview=0;
+  const store=new RevisionStore(s.db,s.scope);
+  for(const {cloud_id:id} of rows){
+    try{
+      const h=await store.resolve({kind:"score",id});
+      if(h.status!=="current"||h.head.operation!=="delete")continue;
+      const base=await baseline(s.db,s.scope,id);
+      if(!base||!h.head.parentRevisionIds.includes(base.revision_id))throw Error("Local score requires review");
+      const row=await s.db.getFirstAsync<Row>(localQuery+" WHERE m.cloud_id=?",id);
+      if(!row)continue;
+      const p=decodeScorePayload(JSON.parse(base.payload));
+      if(row.uri){const fp=await fingerprintFile(row.uri);if(fp.sha256!==p.blob.sha256||fp.bytes!==p.blob.bytes)throw Error("Local PDF changed");}
+      if(!sameScoreContent(p,await rowPayload(row,p.blob)))throw Error("Local metadata changed");
+      await s.db.withExclusiveTransactionAsync(async tx=>{
+        const current=await tx.getFirstAsync<Row>(localQuery+" WHERE m.cloud_id=?",id);
+        if(!current||current.id!==row.id||current.uri!==row.uri||!sameScoreContent(p,await rowPayload(current,p.blob)))throw Error("Local score changed");
+        for(const kind of scoreSupplementKinds){
+          const prior=await extraBaseline(tx,s.scope,kind,id),local=await readExtra(tx,kind,row.id,p.blob.sha256);
+          const extra=await new RevisionStore(tx,s.scope).resolve({kind,id});
+          if(extra.status==="conflict"||(extra.status==="current"&&extra.head.operation==="put"&&extra.head.revisionId!==prior?.revision_id)||(prior?!sameExtra(decodeExtra(kind,JSON.parse(prior.payload)),local):!emptyExtra(local)))throw Error("Local supplement changed");
+        }
+        await removeScoreRow(tx,row.id);
+      });
+      await cleanupManagedPdf(s.db,row.uri);clearCachedCatalogue();changed++;
+    }catch{needsReview++;}
+  }
+  // Adopt a remote setlist revision that differs only by removed tombstoned
+  // entries. This avoids falsely treating the cascade as an unrelated edit.
+  const lists=await s.db.getAllAsync<{cloud_id:string}>("SELECT cloud_id FROM setlists");
+  for(const {cloud_id:id} of lists){
+    try{
+      const h=await store.resolve({kind:"setlist",id}),base=await extraBaseline(s.db,s.scope,"setlist",id);
+      if(h.status!=="current"||h.head.operation!=="put"||!base||h.head.revisionId===base.revision_id)continue;
+      const before=decodeSetlist(JSON.parse(base.payload));
+      const after=decodeSetlist(h.head.value);
+      if(sameSetlist(await withoutDeletedScores(s.db,s.scope,before),after)){
+        await saveSetlistBaseline(s.db,s.scope,h.head);
+      }
+    }catch{needsReview++;}
+  }
+  // Keep current setlist cloud heads free of deleted references, including
+  // late writes from devices that had been offline.
+  await s.db.withExclusiveTransactionAsync(async tx=>{changed+=await pruneCloudSetlists(tx,s.scope,s.device,randomUUID);});
+  if(changed)clearCachedCatalogue();
+  return {changed,needsReview};
 }
 
 async function extraBaseline(db:SQLiteDatabase,scope:CloudScope,kind:ExtraKind|"setlist",id:string) {
@@ -672,10 +812,10 @@ export async function downloadSetlist(id:string,revisionId:string):Promise<Cloud
     const store=new RevisionStore(s.db,s.scope);
     const initial=await store.resolve({kind:"setlist",id});
     if(initial.status!=="current"||initial.head.operation!=="put"||initial.head.revisionId!==revisionId)throw Error("Cloud setlist changed; refresh.");
-    const payload=decodeSetlist(initial.head.value);
+    const payload=await withoutDeletedScores(s.db,s.scope,decodeSetlist(initial.head.value));
     for(const scoreId of new Set(payload.entries.map(e=>e.scoreId))){
       const row=await s.db.getFirstAsync<{uri:string}>("SELECT uri FROM music WHERE cloud_id=?",scoreId);
-      if(row){const info=await FS.getInfoAsync(row.uri);if(!info.exists||info.isDirectory)throw Error("A referenced local PDF is missing; reconcile the score first.");continue;}
+      if(row?.uri){const info=await FS.getInfoAsync(row.uri);if(!info.exists||info.isDirectory)throw Error("A referenced local PDF is missing; reconcile the score first.");continue;}
       const h=await store.resolve({kind:"score",id:scoreId});
       if(h.status!=="current"||h.head.operation!=="put")throw Error("Referenced cloud score is unavailable or conflicted.");
       await downloadScoreInSession(s,scoreId,h.head.revisionId,true);
@@ -683,7 +823,7 @@ export async function downloadSetlist(id:string,revisionId:string):Promise<Cloud
     await s.db.withExclusiveTransactionAsync(async tx=>{
       const h=await new RevisionStore(tx,s.scope).resolve({kind:"setlist",id});
       if(h.status!=="current"||h.head.operation!=="put"||h.head.revisionId!==revisionId)throw Error("Cloud setlist changed; refresh.");
-      const payload=decodeSetlist(h.head.value);
+      const payload=await withoutDeletedScores(tx,s.scope,decodeSetlist(h.head.value));
       await importNewSetlist(tx,id,payload);
       await clearLocalDeletion(tx,"setlist",id);
       await saveSetlistBaseline(tx,s.scope,h.head);
@@ -723,7 +863,7 @@ export async function prepareBulkUpload(options:BulkOptions,selected?:readonly s
   await initDB();const db=await getDatabase();
   const scope:CloudScope={provider:"google-drive",accountId:binding.accountId,libraryId:binding.rootId};
   if(selected===undefined&&!running)await exclusive(()=>reconcileExistingScores(db,scope));
-  const rows=await db.getAllAsync<Row>(localQuery+" ORDER BY title COLLATE NOCASE");
+  const rows=await db.getAllAsync<Row>(localQuery+" WHERE m.uri<>'' ORDER BY title COLLATE NOCASE");
   const chosen=selected===undefined?rows:rows.filter(r=>selected.includes(r.cloudId));
   const scores=chosen.map(({id,cloudId,title})=>({id,cloudId,title}));
   const setlists=options.setlists&&selected===undefined?await db.getAllAsync<LocalSetlist>("SELECT id,cloud_id AS cloudId,name FROM setlists ORDER BY name COLLATE NOCASE"):[];
@@ -803,7 +943,7 @@ async function pullMissingSetlists(s:Session,canContinue:()=>boolean,limit=Infin
     if(h.status!=="current"||h.head.operation!=="put")continue;
     count++;
     try{
-      const payload=decodeSetlist(h.head.value);
+      const payload=await withoutDeletedScores(s.db,s.scope,decodeSetlist(h.head.value));
       await s.db.withExclusiveTransactionAsync(async tx=>{
         const latest=await new RevisionStore(tx,s.scope).resolve({kind:"setlist",id});
         if(latest.status!=="current"||latest.head.revisionId!==h.head.revisionId)throw new BulkSkip("Setlist changed; retry.");
@@ -817,7 +957,7 @@ async function pullMissingSetlists(s:Session,canContinue:()=>boolean,limit=Infin
 /** Full-library foreground reconciliation (push and pull); selected-score publication remains separate. */
 export async function syncEntireLibrary(cancel:()=>boolean,report:(progress:BulkProgress)=>void):Promise<BulkProgress>{
  return exclusive(async()=>{
-  const s=await openSession();await drain(s);await applySetlistDeletions(s.db,s.scope);await discoverPdfs(s,true,()=>!cancel());await reconcileExistingScores(s.db,s.scope,true);
+  const s=await openSession();await drain(s);await applyScoreDeletions(s);await applySetlistDeletions(s.db,s.scope);await drain(s);await discoverPdfs(s,true,()=>!cancel());await reconcileExistingScores(s.db,s.scope,true);
   const store=new RevisionStore(s.db,s.scope);
   const initial=await view(s);
   const total=initial.local.length+initial.remote.filter(x=>!initial.local.some(y=>y.cloudId===x.id)).length+initial.localSetlists.length+initial.remoteSetlists.filter(x=>!initial.localSetlists.some(y=>y.cloudId===x.id)).length;
@@ -828,7 +968,7 @@ export async function syncEntireLibrary(cancel:()=>boolean,report:(progress:Bulk
   for(const x of initial.remote)if(!scores.has(x.id))scores.set(x.id,{id:0,title:x.title});
   for(const [id,row] of scores){
     if(cancel())break;p.current=row.title;emit();let changed=false,failed=false;
-     if(!row.id&&await isLocallyDeleted(s.db,"score",id)){p.unchanged++;p.done++;emit();continue;}
+     if(await isLocallyDeleted(s.db,"score",id)){p.unchanged++;p.done++;emit();continue;}
     try{
       const h=await store.resolve({kind:"score",id});const b=await baseline(s.db,s.scope,id);
       if(h.status==="conflict"||(h.status==="current"&&h.head.operation==="delete"))throw new BulkSkip("Score requires review");
@@ -855,7 +995,7 @@ export async function syncEntireLibrary(cancel:()=>boolean,report:(progress:Bulk
     if(cancel())break;p.current=row.name;emit();
     try{const h=await store.resolve({kind:"setlist",id:row.id});if(h.status!=="current"||h.head.operation!=="put")throw new BulkSkip("Setlist requires review");
       const revision=h.head;
-      const payload=decodeSetlist(revision.value);
+      const payload=await withoutDeletedScores(s.db,s.scope,decodeSetlist(revision.value));
       await s.db.withExclusiveTransactionAsync(async tx=>{if(await isLocallyDeleted(tx,"setlist",row.id))throw new BulkSkip("Setlist was deleted locally");await importNewSetlist(tx,row.id,payload);await saveSetlistBaseline(tx,s.scope,revision);});p.published++;
     }catch(e){issue(row.name,e);}p.done++;emit();
   }
@@ -877,12 +1017,13 @@ export async function runAutomaticSync(canContinue:()=>boolean):Promise<void>{
     if(!canContinue())return;
     const s=await openSession(false,true);
     await drain(s);
+    const scoreDeletionResult=await applyScoreDeletions(s);status.changed+=scoreDeletionResult.changed;status.needsReview+=scoreDeletionResult.needsReview;
     const deletionResult=await applySetlistDeletions(s.db,s.scope);status.changed+=deletionResult.changed;status.needsReview+=deletionResult.needsReview;
     try{status.changed+=await discoverPdfs(s,false,canContinue);}catch{discoveryAuthorization=undefined;status.needsReview++;}
     status.changed+=await reconcileExistingScores(s.db,s.scope);
     const keepGoing=()=>canContinue();
     await pullMissingScores(s,keepGoing,12,(changed,error)=>{status.changed+=changed;if(error)status.needsReview++;});
-    const rows=await s.db.getAllAsync<LocalCloudScore>("SELECT id,cloud_id AS cloudId,title FROM music ORDER BY id");
+    const rows=await s.db.getAllAsync<LocalCloudScore>("SELECT id,cloud_id AS cloudId,title FROM music WHERE uri<>'' ORDER BY id");
     const key=scopeKey(s.scope),offset=(autoOffsets.get(key)??0)%Math.max(1,rows.length);
     const ordered=[...rows.slice(offset),...rows.slice(0,offset)].slice(0,12);
     const store=new RevisionStore(s.db,s.scope);

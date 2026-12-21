@@ -59,7 +59,7 @@ import {
 
 import MusicItemCard from "../components/MusicItemCard";
 import BulkCloudUploadModal from "../components/settings/BulkCloudUploadModal";
-import { subscribeCloudChanges, readCachedCloudView, refreshCloud, downloadCloudScore, resolveScoreIdentityDetails, publishLocalScore, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
+import { subscribeCloudChanges, readCachedCloudView, refreshCloud, downloadCloudScore, removeScoreDownload, deleteCloudScoreEverywhere, resolveScoreIdentityDetails, publishLocalScore, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
 import { mergeCloudCatalogue, filterCloudAvailability, type CloudAvailability } from "../utils/library/cloudCatalogue";
 import LibraryScoreExportModal from "../components/library/LibraryScoreExportModal";
 import DeleteModal from "../components/DeleteModal";
@@ -412,7 +412,7 @@ const LibraryScreen = () => {
     [visibleMusic, libraryQuery]
   );
 
-  const selectable=useMemo(()=>filteredMusic.flatMap(item=>item.id!=null&&item.cloud?[item.cloud.cloudId]:[]),[filteredMusic]);
+  const selectable=useMemo(()=>filteredMusic.flatMap(item=>item.id!=null&&!!item.uri&&item.cloud?[item.cloud.cloudId]:[]),[filteredMusic]);
   useEffect(()=>{if(!cloudView){setBulkSelection(false);setSelectedCloudIds(new Set());}},[cloudView]);
   const toggleSelected=(id:string)=>setSelectedCloudIds(previous=>{const next=new Set(previous);if(next.has(id))next.delete(id);else next.add(id);return next;});
   const layout = useMemo(
@@ -600,7 +600,7 @@ const LibraryScreen = () => {
   const openPDF = (
     item: MusicItemWithAllData
   ) => {
-    if(item.id==null&&item.cloud?.remote){
+    if(!item.uri&&item.cloud?.remote){
       const r=item.cloud.remote;
       if(r.status!=="cloud-only"||!r.revisionId){AppAlert.alert("Cloud score","Resolve the cloud version before downloading.");return;}
       void runCloud(()=>downloadCloudScore(r.id,r.revisionId),r.id);return;
@@ -768,8 +768,8 @@ const LibraryScreen = () => {
   // -----------------------------
 
   const renderMusicItem = (item:MusicItemWithAllData) => {
-    const cloud=item.cloud,r=cloud?.remote,cloudOnly=item.id==null&&!!cloud;
-    type Action={label:string;icon:keyof typeof Ionicons.glyphMap;onPress:()=>void;disabled?:boolean};
+    const cloud=item.cloud,r=cloud?.remote,cloudOnly=!item.uri&&!!cloud;
+    type Action={label:string;icon:keyof typeof Ionicons.glyphMap;onPress:()=>void;disabled?:boolean;destructive?:boolean};
     const actions:Action[]=[];
     const add=(label:string,icon:Action["icon"],action:()=>Promise<CloudView>,confirm?:string)=>{
       actions.push({label,icon,disabled:cloudBusy,onPress:()=>confirm?AppAlert.alert(label,confirm,[{text:"Cancel",style:"cancel"},{text:"Continue",onPress:()=>{void runCloud(action);}}]):void runCloud(action)});
@@ -779,6 +779,12 @@ const LibraryScreen = () => {
       add("Sync score to cloud","cloud-upload-outline",()=>publishLocalScore(id,cloud.cloudId),"Upload this score and its metadata to your Google Drive?");
     }
     if(r?.status==="cloud-only")add("Download to library","cloud-download-outline",()=>downloadCloudScore(r.id,r.revisionId));
+    if(r?.status==="on-device"&&item.uri)add("Remove Download","cloud-offline-outline",()=>removeScoreDownload(r.id,r.revisionId),"Remove only the downloaded PDF? Your score, annotations, bookmarks and setlists will remain. Download it again whenever needed.");
+    if(r?.revisionId&&["on-device","cloud-only","update-available","conflict"].includes(r.status)){
+      actions.push({label:"Delete Everywhere",icon:"trash-outline",destructive:true,disabled:cloudBusy,onPress:()=>AppAlert.alert("Delete Everywhere",
+        "Remove this score, its annotations, bookmarks and setlist entries from your cloud library and all synchronised devices? The deletion is queued until sync. Local unsynced edits may be lost; revision history is retained.",
+        [{text:"Cancel",style:"cancel"},{text:"Delete Everywhere",style:"destructive",onPress:()=>{void runCloud(()=>deleteCloudScoreEverywhere(r.id,r.revisionId));}}])});
+    }
     if(r?.status==="update-available"&&r.needsIdentityReview){
       add("Keep local details","cloud-upload-outline",()=>resolveScoreIdentityDetails(r.id,r.revisionId,"local"),"These PDFs are identical but their metadata differs. Publish the local title, details and favourite state? The previous cloud revision is retained.");
       add("Use cloud details","cloud-download-outline",()=>resolveScoreIdentityDetails(r.id,r.revisionId,"cloud"),"Replace local score metadata with the cloud version? The PDF, annotations, labels, bookmarks and setlist entries remain.");
@@ -798,10 +804,10 @@ const LibraryScreen = () => {
         if(r)void runCloud(async()=>{const result=await downloadCloudScore(r.id,r.revisionId);const id=result.local.find(x=>x.cloudId===r.id)?.id;const local=await getMusicWithAllData();const score=local.find(x=>x.id===id);if(score?.id!=null&&score.uri)navigation.navigate("Metadata",{mode:"edit",musicId:score.id,pdfUri:score.uri});return result;});
       }:undefined}
       cloudOnly={cloudOnly} cloudStatus={r?.needsIdentityReview?{label:"Review score details",icon:"alert-circle-outline"}:cloud?statusMap[cloud.state]:undefined} cloudActions={actions}
-      selectionMode={bulkSelection} selected={!!cloud&&selectedCloudIds.has(cloud.cloudId)} onToggleSelection={cloud&&item.id!=null?()=>toggleSelected(cloud.cloudId):undefined}
+      selectionMode={bulkSelection} selected={!!cloud&&selectedCloudIds.has(cloud.cloudId)} onToggleSelection={cloud&&item.id!=null&&!!item.uri?()=>toggleSelected(cloud.cloudId):undefined}
       onOpen={()=>openPDF(item)}
       onDelete={()=>{if(item.id!=null)handleDelete(item.id);}}
-      deleteMessage={r?"This removes the score from this device and stops automatic downloads. The cloud copy remains available for manual download. Unpublished local changes may be lost.":undefined}
+      hideDelete={!!r}
       onShare={cloudOnly?undefined:()=>setExportItem(item)}
       onToggleFavourite={item.id!=null?()=>handleToggleFavourite(item.id):undefined}
       favouriteBusy={item.id!=null&&busyFavouriteIds.includes(item.id)}/>;

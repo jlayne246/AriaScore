@@ -49,6 +49,7 @@ type Props = {
 
   deleteTitle?: string;
   deleteMessage?: string;
+  hideDelete?:boolean;
 
   displayTitle?: string;
   displaySubtitle?: string;
@@ -60,7 +61,7 @@ type Props = {
   favouriteBusy?: boolean;
   libraryHeight?: number;
   cloudStatus?: {label:string;icon:keyof typeof Ionicons.glyphMap};
-  cloudActions?: {label:string;icon:keyof typeof Ionicons.glyphMap;onPress:()=>void;disabled?:boolean}[];
+  cloudActions?: {label:string;icon:keyof typeof Ionicons.glyphMap;onPress:()=>void;disabled?:boolean;destructive?:boolean}[];
   cloudOnly?:boolean;
   onCompleteMetadata?:()=>void;
   selectionMode?:boolean;
@@ -127,7 +128,7 @@ const MusicItemCard: React.FC<Props> = ({
   onShare,
   onOpen,
   deleteTitle,
-  deleteMessage,
+  deleteMessage, hideDelete=false,
   displayTitle,
   displaySubtitle,
   displayPageCount,
@@ -389,7 +390,7 @@ const MusicItemCard: React.FC<Props> = ({
           />
 
 
-          {cloudActions?.map(action=><MusicMenuItem key={action.label} icon={action.icon} label={action.label} onPress={action.onPress} disabled={action.disabled}/>)}
+          {cloudActions?.map(action=><MusicMenuItem key={action.label} icon={action.icon} label={action.label} onPress={action.onPress} disabled={action.disabled} destructive={action.destructive}/>)}
           {onToggleFavourite && !cloudOnly && (
             <MusicMenuItem
               icon={isFavourite ? "star" : "star-outline"}
@@ -434,7 +435,7 @@ const MusicItemCard: React.FC<Props> = ({
             }}
           />
 
-          <MusicMenuItem
+          {!hideDelete&&<MusicMenuItem
             icon="trash-outline"
             label="Delete"
             destructive
@@ -443,7 +444,7 @@ const MusicItemCard: React.FC<Props> = ({
                 setShowDeleteConfirmation(true);
               }
             }}
-          />
+          />}
           </>}
         </MenuOptions>
       </Menu>
