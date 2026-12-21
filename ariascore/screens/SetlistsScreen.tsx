@@ -1256,9 +1256,7 @@ export default function SetlistsScreen() {
               `Delete "${dialog.setlist.name}"?`
             }
             message={
-              "This permanently removes the setlist " +
-              "from all folders, but not the scores " +
-              "in your library."
+              "This removes the setlist from all folders. If synced, the deletion is sent to other devices. The scores in your library are not deleted."
             }
             confirmLabel="Delete"
             onCancel={closeDialog}

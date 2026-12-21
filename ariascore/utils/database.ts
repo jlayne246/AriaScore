@@ -13,6 +13,8 @@ import * as FileSystem from "expo-file-system/legacy";
 import { randomUUID } from "expo-crypto";
 import { recoverAnnotationRestore, withAnnotationReplacement } from "../src/services/annotations/annotationRepository";
 
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createLocalDeletionStore, deleteLocalEntity } from "../src/services/cloud/localDeletion";
 import { requireCloudDisconnected } from "../src/services/cloud/connectionGuard";
 import * as troubleshooting from "./troubleshooting";
 
@@ -497,6 +499,7 @@ export const initDB = async (): Promise<void> => {
         `
       );
 
+      await createLocalDeletionStore(db);
       await recoverAnnotationRestore(db);
 
       console.log("Database initialized");
@@ -1109,10 +1112,17 @@ export const deleteMusic = async (
 ): Promise<void> => {
   const db = await openDatabase();
 
-  await db.runAsync(
-    "DELETE FROM music WHERE id = ?",
-    [id]
-  );
+  const row=await db.getFirstAsync<{uri:string}>("SELECT uri FROM music WHERE id=?",id);
+  await deleteLocalEntity(db, "score", id);
+  clearCachedCatalogue();
+  // Only delete an unreferenced, app-managed PDF; external originals are never touched.
+  const dir=FileSystem.documentDirectory ? FileSystem.documentDirectory+"scores/" : null;
+  if(row&&dir&&row.uri.startsWith(dir)&&/^[^/\\]+\.pdf$/i.test(row.uri.slice(dir.length))){
+    try{
+      if(!await db.getFirstAsync("SELECT 1 FROM music WHERE uri=? LIMIT 1",row.uri))
+        await FileSystem.deleteAsync(row.uri,{idempotent:true});
+    }catch(error){console.warn("Managed PDF cleanup failed",error);}
+  }
 };
 
 /**
@@ -1328,6 +1338,7 @@ export const removeAllMusicEntriesFromSetlist = async (
  */
 
 const ALL_APP_TABLES = [
+  "cloud_local_deletions",
   "setlist_folder_memberships",
   "setlist_folders",
   "music_labels",
@@ -2046,13 +2057,14 @@ export async function updateSetlist(
 
 export const deleteSetlist = async (id: number) => {
   const db = await openDatabase();
-  await db.runAsync(
-    `
-    DELETE FROM setlists
-    WHERE id = ?
-    `,
-    [id]
-  );
+  const raw = await AsyncStorage.getItem("ariascore.cloud.library.binding.v1");
+  const binding = raw ? JSON.parse(raw) : null;
+  const device = await AsyncStorage.getItem("ariascore.cloud.device.v1");
+  await deleteLocalEntity(db,"setlist",id,binding?.enabled && device ? {
+    scope:{provider:"google-drive",accountId:binding.accountId,libraryId:binding.rootId},
+    device,revisionId:randomUUID(),
+  }:undefined);
+  clearCachedCatalogue();
 }
 
 export const getSetlistSummaries = async () => {
