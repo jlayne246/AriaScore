@@ -12,7 +12,7 @@ export function GuideTarget({name,children,flex=false}:{name:string;children:Rea
  const targets=useContext(Targets);
  return <View collapsable={false} style={flex?{flex:1}:undefined} ref={node=>{if(targets)targets.current[name]=node;}}>{children}</View>;
 }
-export default function ScreenGuide({id,steps,children}:{id:string;steps:Step[];children:React.ReactNode}){
+export default function ScreenGuide({id,steps,children,enabled=true,actionLabel,onAction}:{id:string;steps:Step[];children:React.ReactNode;enabled?:boolean;actionLabel?:string;onAction?:()=>void}){
  const targets=useRef<Record<string,View|null>>({});
  const focused=useIsFocused();
  const {colors}=useAppTheme();
@@ -21,13 +21,13 @@ export default function ScreenGuide({id,steps,children}:{id:string;steps:Step[];
  const [index,setIndex]=useState(-1);
  const [rect,setRect]=useState<Rect|null>(null);
  const key="ariascore.screenGuide."+id+".v1";
- useEffect(()=>{let active=true;if(focused)AsyncStorage.getItem(key).then(v=>{if(active&&!v)setIndex(0);}).catch(console.warn);return()=>{active=false;};},[focused,key]);
+ useEffect(()=>{let active=true;if(focused&&enabled)AsyncStorage.getItem(key).then(v=>{if(active&&!v)setIndex(0);}).catch(console.warn);return()=>{active=false;};},[focused,key,enabled]);
  const step=steps[index];
  useEffect(()=>{setRect(null);if(!focused||!step)return;let active=true;const frame=requestAnimationFrame(()=>{targets.current[step.target]?.measureInWindow((x,y,width,height)=>{if(active&&width>0&&height>0)setRect({x,y,width,height});});});return()=>{active=false;cancelAnimationFrame(frame);};},[focused,index,width,height,step?.target]);
  const close=()=>{setIndex(-1);void AsyncStorage.setItem(key,"1").catch(console.warn);};
  const shade=(style:object)=><View pointerEvents="none" style={[{position:"absolute",backgroundColor:"rgba(0,0,0,0.65)"},style]}/>;
  return <Targets.Provider value={targets}>{children}
- <Modal visible={focused&&!!step} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
+ <Modal visible={focused&&enabled&&!!step} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
  <View style={{flex:1}}>
  {rect?<>{shade({top:0,left:0,right:0,height:rect.y})}{shade({top:rect.y,left:0,width:rect.x,height:rect.height})}{shade({top:rect.y,left:rect.x+rect.width,right:0,height:rect.height})}{shade({top:rect.y+rect.height,left:0,right:0,bottom:0})}<View pointerEvents="none" style={{position:"absolute",left:rect.x,top:rect.y,width:rect.width,height:rect.height,borderWidth:2,borderColor:colors.accent,borderRadius:10}}/></>:shade(StyleSheet.absoluteFillObject)}
  <View style={{position:"absolute",left:20,right:20,maxWidth:520,alignSelf:"center",...(rect&&rect.y>height/2?{top:insets.top+24}:{bottom:insets.bottom+24}),padding:20,borderRadius:18,backgroundColor:colors.elevated,gap:12}}>
@@ -37,6 +37,7 @@ export default function ScreenGuide({id,steps,children}:{id:string;steps:Step[];
  <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:12}}>
  <TouchableOpacity onPress={close}><Text style={{color:colors.secondaryText,paddingVertical:12}}>Skip</Text></TouchableOpacity>
  {index>0&&<TouchableOpacity onPress={()=>setIndex(i=>i-1)}><Text style={{color:colors.accent,paddingVertical:12}}>Back</Text></TouchableOpacity>}
- <TouchableOpacity onPress={()=>index===steps.length-1?close():setIndex(i=>i+1)} style={{padding:12,borderRadius:10,backgroundColor:colors.accent}}><Text style={{color:colors.background,fontWeight:"600"}}>{index===steps.length-1?"Done":"Continue"}</Text></TouchableOpacity>
+ {index===steps.length-1&&onAction&&<TouchableOpacity onPress={()=>{close();onAction();}}><Text style={{color:colors.accent,fontWeight:"600"}}>{actionLabel}</Text></TouchableOpacity>}
+ <TouchableOpacity onPress={()=>index===steps.length-1?close():setIndex(i=>i+1)} style={{padding:12,borderRadius:10,backgroundColor:colors.accent}}><Text style={{color:colors.onAccent,fontWeight:"600"}}>{index===steps.length-1?"Done":"Continue"}</Text></TouchableOpacity>
  </View></View></View></Modal></Targets.Provider>;
 }
