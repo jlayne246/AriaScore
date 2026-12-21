@@ -108,7 +108,8 @@ export async function requestReview(id: string, seconds: number) {
 export async function discardSession(id: string) {
   await (await db()).runAsync("UPDATE practice_sessions SET status='cancelled' WHERE id=? AND status IN ('paused','running','review')",id);
 }
-export async function completeSession(id: string, outcome: ReviewOutcome, notes: string, tempo: number|null, today=localToday()) {
+export async function completeSession(id: string, outcome: ReviewOutcome, notes: string, tempo: number|null, today=localToday(), override: string|null=null) {
+  if(override!==null) daysBetween(override,override);
   if(tempo!==null&&(!Number.isInteger(tempo)||tempo<20||tempo>400)) throw new Error('Tempo must be between 20 and 400 BPM.');
   const conn=await db();
   await conn.withExclusiveTransactionAsync(async tx=>{
@@ -118,8 +119,8 @@ export async function completeSession(id: string, outcome: ReviewOutcome, notes:
     const target=await tx.getFirstAsync<Target>(selectTargets+' WHERE t.id=?',session.target_id);
     if(!target) throw new Error('Target is no longer available.');
     const before=stateOf(target), after=reviewTarget({today,outcome,state:before});
-    await tx.runAsync(`UPDATE practice_targets SET retention_interval_days=?,retention_due_on=?,last_reviewed_on=?,algorithm_version=?,override_on=NULL WHERE id=?`,
-      after.retentionIntervalDays,after.retentionDueOn,after.lastReviewedOn,after.algorithmVersion,target.id);
+    await tx.runAsync(`UPDATE practice_targets SET retention_interval_days=?,retention_due_on=?,last_reviewed_on=?,algorithm_version=?,override_on=? WHERE id=?`,
+      after.retentionIntervalDays,after.retentionDueOn,after.lastReviewedOn,after.algorithmVersion,override,target.id);
     const result=await tx.runAsync(`UPDATE practice_sessions SET status='completed',completed_at=?,outcome=?,notes=?,achieved_tempo=?,review_before_json=?,review_after_json=?
        WHERE id=? AND status='review'`,new Date().toISOString(),outcome,notes.trim(),tempo,JSON.stringify(before),JSON.stringify(after),id);
     if(!result.changes) throw new Error('Review was already completed.');

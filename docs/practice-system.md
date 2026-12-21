@@ -1,6 +1,6 @@
 # AriaScore Practice System — Living Design Document
 
-**Status:** Isolated Practice MVP implemented; device validation pending
+**Status:** Practice MVP and mockup-led UI refinement implemented; device validation pending
 **Last reviewed:** 2026-12-21
 **Target:** AriaScore 2.x, following the musical utilities preview  
 **Scope:** Product design, data model, scheduling, reader integration and delivery roadmap.
@@ -92,6 +92,14 @@ Allow a score to enter or leave active practice independently of its presence in
 6. Save the session and update the target's schedule atomically; show the proposed next review and allow override.
 
 Support ad hoc practice without requiring a plan. A cancelled or interrupted session must not silently count as a successful review. Define handling of backgrounding, crashes and abandoned sessions before shipping.
+
+### Implemented refinement (feature/practice)
+
+- Today, Repertoire and History use segmented navigation. Today shows three persisted-data summaries, a local daily goal, a schedule sheet and a seven-day activity chart. Proficiency is explicitly self-rated; unrated targets are not shown as zero mastery.
+- Repertoire groups practice targets under each score and offers a searchable, thumbnail-based local Library picker. Profiles group sibling targets and separate learning, scheduling and performance settings. Passage creation and calendar date selection are modal.
+- Today's practice session is a local, per-day editable queue of score targets with planned durations, ordering, skipping and completion derived from the actual session IDs rather than a start-button tap. The goal and daily queue are device-local preferences; reusable routines, freeform activity timing, notifications and backup of queue/goal preferences remain future work.
+- Review displays descriptive outcome ratings and previews the existing scheduler, including deadline and explicit date overrides. Overrides are committed transactionally with the review. The Reader auto-starts on initial practice entry and pauses when unfocused or backgrounded; switching a timed target requires reviewing or discarding it first, preserving the existing one-pending-session invariant.
+- The practice dock exposes a user-invoked metronome starting tempo (75% of goal for new targets, or the last measured tempo plus 5 BPM after Good/Easy), capped at goal. This is an editable suggestion, not a measured proficiency or mandatory progression.
 
 ## 4. Ratings and practice state
 

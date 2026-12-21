@@ -25,7 +25,7 @@ function BeatNote({unit,color,size=26,notation}: {unit:number;color:string;size?
   </Svg>;
 }
 
-export default function MetronomePanel({visible,focused,onClose,onOpen,pulseOpacity}: {visible:boolean;focused:boolean;onClose:()=>void;onOpen:()=>void;pulseOpacity:Animated.Value}) {
+export default function MetronomePanel({visible,focused,onClose,onOpen,pulseOpacity,practiceTempo}: {visible:boolean;focused:boolean;onClose:()=>void;onOpen:()=>void;pulseOpacity:Animated.Value;practiceTempo?:{bpm:number;request:number}}) {
   const {colors}=useAppTheme();
   const [config,setConfig]=useState<MetronomeConfig>({bpm:96,beats:4,subdivision:1,accentMask:1,volume:0.7});
   const [running,setRunning]=useState(false);
@@ -121,6 +121,7 @@ export default function MetronomePanel({visible,focused,onClose,onOpen,pulseOpac
     finally{if(id===generation.current)setBusy(false);}
   };
   const tempo=(bpm:number)=>{void apply({...current.current,bpm:clampTempo(bpm)});};
+  useEffect(()=>{if(prefsReady&&practiceTempo)tempo(practiceTempo.bpm);},[prefsReady,practiceTempo]);
   const tap=()=>{
     const now=Date.now();
     if(now-(taps.current[taps.current.length-1]??0)>3000)taps.current=[];

@@ -9,7 +9,7 @@ export type RootStackParamList = {
   };
   Practice: undefined;
   PracticeProfile: { targetId: string };
-  PracticeReview: { sessionId: string };
+  PracticeReview: { sessionId: string; nextTargetId?: string };
   Reader: {
     uri: string;
     musicId: number;

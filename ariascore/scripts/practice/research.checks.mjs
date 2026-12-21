@@ -142,3 +142,12 @@ test('Again on a long-maintained score triggers a prompt recovery review', () =>
   const s = review(fresh({phase:'maintenance',difficulty:1,proficiency:5}),'easy');
   assert.ok(review(s,'again',s.retentionDueOn).retentionIntervalDays <= 3);
 });
+
+test('suggested tempo starts conservatively and progresses only after strong outcomes', async () => {
+  const { suggestedPracticeTempo } = await import('../../src/services/practice/tempo.ts');
+  assert.equal(suggestedPracticeTempo(100), 75);
+  assert.equal(suggestedPracticeTempo(100, {achievedTempo:80,outcome:'good'}), 85);
+  assert.equal(suggestedPracticeTempo(100, {achievedTempo:80,outcome:'hard'}), 80);
+  assert.equal(suggestedPracticeTempo(100, {achievedTempo:98,outcome:'easy'}), 100);
+  assert.equal(suggestedPracticeTempo(20), 20);
+});

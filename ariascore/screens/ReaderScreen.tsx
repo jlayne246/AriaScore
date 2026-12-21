@@ -57,6 +57,7 @@ const ReaderScreen = ({
             sessionOverrides ?? {}
         );
 
+    const [practiceTempo,setPracticeTempo]=useState<{bpm:number;request:number}|undefined>(undefined);
     const [toastVisible, setToastVisible] = useState(false);
     const [toastMessage, setToastMessage] = useState("");
     const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -383,12 +384,13 @@ const ReaderScreen = ({
                 }}
                 context={context}
                 initialPage={startPage}
+                practiceTempo={practiceTempo}
                 settings={settings}
                 toastVisible = {toastVisible}
                 toastMessage = {toastMessage}
                 onSetlistChanged={handleSetlistChanged}
             />
-            {practiceSessionId && <PracticeReaderPanel key={practiceSessionId} sessionId={practiceSessionId} onReview={()=>navigation.replace("PracticeReview",{sessionId:practiceSessionId})}/>}
+            {practiceSessionId && <PracticeReaderPanel key={practiceSessionId} sessionId={practiceSessionId} onReview={nextTargetId=>navigation.replace("PracticeReview",{sessionId:practiceSessionId,nextTargetId})} onSwitch={(t,id)=>navigation.replace("Reader",{uri:t.uri,musicId:t.music_id,origin:"library",startPage:t.start_page??1,practiceSessionId:id})} onTempo={bpm=>setPracticeTempo(old=>({bpm,request:(old?.request??0)+1}))}/>}
         </SafeAreaView>
     );
 };

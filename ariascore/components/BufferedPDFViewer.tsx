@@ -164,6 +164,7 @@ interface BufferedPDFViewerProps {
   onPageChange?: () => void;
 
   initialPage?: number;
+  practiceTempo?: {bpm:number;request:number};
 
   settings: ReaderSettings;
 
@@ -949,7 +950,7 @@ function ActionRow({
   );
 }
 
-const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings, toastVisible, toastMessage, onNextScore, onPreviousScore, onNextScoreFromPageTurn, onPreviousScoreFromPageTurn, onSetlistChanged, sessionOverrides, onSessionOverridesChange, getSessionOverrides }: BufferedPDFViewerProps) => {
+const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings, toastVisible, toastMessage, onNextScore, onPreviousScore, onNextScoreFromPageTurn, onPreviousScoreFromPageTurn, onSetlistChanged, sessionOverrides, onSessionOverridesChange, getSessionOverrides, practiceTempo }: BufferedPDFViewerProps) => {
   const { colors } = useAppTheme();
   const pagerRef = useRef<PagerView>(null);
   // const renderingPages = useRef<Set<number>>(new Set());
@@ -968,6 +969,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const thumbnailViewportRequestRef = useRef(0);
 
   const [metronomeOpen, setMetronomeOpen] = useState(false);
+  useEffect(()=>{if(practiceTempo){setAudioMode(null);setPitchOpen(false);setKeyboardOpen(false);setMetronomeOpen(true);}},[practiceTempo]);
   const [pitchOpen,setPitchOpen] = useState(false);
   // Route replacement deliberately remounts score-specific state. Carry only
   // the dock from the same setlist, not from another setlist or the library.
@@ -5258,7 +5260,7 @@ const handleDeleteBookmark = async (
           onEraseStrokes={handleEraseStrokes}
         />
       )} */}
-      <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused&&!audioMode} onOpen={() => { setAudioMode(null);setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
+      <MetronomePanel practiceTempo={practiceTempo} pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused&&!audioMode} onOpen={() => { setAudioMode(null);setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
       {audioMode&&<ScoreAudioPanel key={musicId} musicId={musicId} mode={audioMode} focused={isFocused} onClose={()=>setAudioMode(null)}/>}
       <PitchKeyboardPanel visible={pitchOpen||showKeyboardDock} mode={showKeyboardDock?"keyboard":"pitch"} focused={isFocused&&(showKeyboardDock?keyboardOpen:pitchOpen)} dockHeight={dockHeight} dockInteractive={keyboardOpen} dockAnchored={keyboardOpen&&dockSettled} initialKeyboardPreferences={initialKeyboardDock?.preferences} onKeyboardPreferences={captureKeyboardPreferences} onDockHeight={handleDockHeight} onClose={()=>{setPitchOpen(false);setKeyboardOpen(false);}} />
     </View>
