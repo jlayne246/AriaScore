@@ -1,3 +1,5 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {Alert} from "react-native";
 import React, { useEffect, useLayoutEffect, useState } from "react";
 import { ActivityIndicator, DeviceEventEmitter, ScrollView, TouchableOpacity, View, Text } from "react-native";
 
@@ -364,6 +366,14 @@ const SettingsScreen = () => {
           </View>
           <Ionicons name="chevron-forward" size={20} color={colors.tertiaryText}/>
         </TouchableOpacity>
+        {[
+          ["Reader","ariascore.readerGuide.v2"],
+          ["Setlist Reader","ariascore.readerGuide.setlist.v1"],
+          ["Library","ariascore.screenGuide.library.v1"],
+          ["Setlists","ariascore.screenGuide.setlists.v1"],
+          ["Setlist performance","ariascore.screenGuide.setlistPerform.v1"],
+          ["Folder navigation","ariascore.screenGuide.setlistFolders.v1"],
+        ].map(([label,key])=><TouchableOpacity key={key} accessibilityRole="button" onPress={async()=>{try{await AsyncStorage.removeItem(key);Alert.alert("Tour reset",`${label} guidance will appear the next time you visit the relevant screen.`);}catch{Alert.alert("Unable to reset tour");}}} style={{flexDirection:"row",alignItems:"center",paddingVertical:14,paddingHorizontal:12}}><View style={{width:34,alignItems:"center"}}><Ionicons name="refresh-outline" size={21} color={colors.accent}/></View><Text style={{flex:1,marginLeft:10,fontSize:16,color:colors.text}}>Replay {label} tour</Text></TouchableOpacity>)}
       </SettingsSection>
     </ScrollView>
   );
