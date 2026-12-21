@@ -151,10 +151,7 @@ function AppContent(){
       try {
         const score = await UploadLocalPDF();
         if (!score) return;
-        navigationRef.resetRoot({
-          index: 2,
-          routes: [{ name: "Dashboard" }, { name: "Library" }, { name: "Metadata", params: { mode: "add", pdfUri: score.uri, originalFilename: score.originalFilename, initialTitle: score.originalFilename.split("/").pop()?.replace(/\.pdf$/i, "") || "Untitled" } }],
-        });
+        navigationRef.navigate("Metadata", { ...{ mode: "add", pdfUri: score.uri, originalFilename: score.originalFilename, initialTitle: score.originalFilename.split("/").pop()?.replace(/\.pdf$/i, "") || "Untitled" }, fromOnboarding: true });
         setShowOnboarding(false);
         void markOnboardingComplete().catch(console.warn);
       } catch (error) {
