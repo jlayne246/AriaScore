@@ -337,8 +337,8 @@ export default function MetadataScreen({
         const readerParams = { uri: sourceUri, musicId: insertedId, origin: "library" as const };
         if (fromOnboarding) {
           navigation.reset({
-            index: 2,
-            routes: [{ name: "Dashboard" }, { name: "Library" }, { name: "Reader", params: readerParams }],
+            index: 1,
+            routes: [{ name: "Dashboard" }, { name: "Reader", params: readerParams }],
           });
         } else {
           navigation.replace("Reader", readerParams);
