@@ -41,8 +41,7 @@ import { useEffect, useState, useMemo, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Onboarding, { ONBOARDING_KEY, REPLAY_ONBOARDING, markOnboardingComplete } from './components/Onboarding';
 import { initDB, getDatabase } from './utils/database';
-import { quickImportScore } from './utils/scoreImport';
-import { importPdfFromUri } from './utils/fileUtils';
+import { importPdfFromUri, UploadLocalPDF } from './utils/fileUtils';
 import { importPdfNative } from "./native/AriaScorePdfImport";
 
 import ThemeProvider from "./utils/theme/ThemeProvider";
@@ -150,11 +149,11 @@ function AppContent(){
       if (!navigationRef.isReady()) return;
       onboardingImportBusy.current = true;
       try {
-        const score = await quickImportScore();
+        const score = await UploadLocalPDF();
         if (!score) return;
         navigationRef.resetRoot({
           index: 2,
-          routes: [{ name: "Dashboard" }, { name: "Library" }, { name: "Reader", params: { ...score, origin: "library" } }],
+          routes: [{ name: "Dashboard" }, { name: "Library" }, { name: "Metadata", params: { mode: "add", pdfUri: score.uri, originalFilename: score.originalFilename, initialTitle: score.originalFilename.split("/").pop()?.replace(/\.pdf$/i, "") || "Untitled" } }],
         });
         setShowOnboarding(false);
         void markOnboardingComplete().catch(console.warn);
