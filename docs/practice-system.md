@@ -442,3 +442,21 @@ No native APK was generated and no OTA update was published.
 
 Use the existing SDK-compatible AriaScore development client with Metro on
 `feature/practice`; do not install an application binary over the beta.
+
+### Keyboard visibility refinement (device feedback, 2026-12-21)
+
+Practice forms now measure the visible viewport against the keyboard and
+scroll the focused text field into view. Modal sheets reduce their available
+height when the keyboard overlaps them, while native Android adjustResize is
+respected to avoid applying duplicate keyboard insets. Nested forms have
+independent scrolling/focus contexts; multiline notes are rechecked as they grow.
+No native dependencies or manifest changes were introduced.
+
+Device acceptance checks: edit the target tempo at the bottom of a profile,
+enter several lines of review notes, edit planned minutes in a lengthy session
+plan, search the library picker, and edit the daily goal; verify the focused
+field and its text remain visible, the form can still scroll, and the sheet
+returns to its ordinary height when the keyboard closes. Repeat in portrait and
+landscape. Geometry tests cover already-resized windows, overlapping keyboards,
+visible/hidden fields, and small viewports; actual IME behavior requires device
+testing.
