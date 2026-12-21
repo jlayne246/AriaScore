@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Modal, ScrollView, Text, TouchableOpacity, View, useWindowDimensions } from "react-native";
+import React, { useState, useMemo } from "react";
+import { Modal, PanResponder, ScrollView, Text, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../utils/theme/useAppTheme";
@@ -15,6 +15,30 @@ const pages: {icon: React.ComponentProps<typeof Ionicons>["name"]; title: string
   {icon:"folder-open-outline",title:"Keep your music safe.",description:"Your local library works without an account or internet connection.",details:["Explore backup options in the app","Keep a separate copy of important scores"]},
 ];
 
+function Preview({ index }: { index: number }) {
+  const { colors:c } = useAppTheme();
+  const icon = (name: React.ComponentProps<typeof Ionicons>["name"], size=20) => <Ionicons name={name} size={size} color={c.accent}/>;
+  const score = <View style={{backgroundColor:"#faf8ef",padding:16,borderRadius:4,gap:12,flex:1}}>
+    <Text style={{color:"#222",fontWeight:"600",textAlign:"center"}}>Prelude</Text>
+    {[0,1,2,3].map(n=><View key={n} style={{height:30,justifyContent:"center"}}>
+      {[0,1,2,3,4].map(j=><View key={j} style={{height:1,backgroundColor:"#777",marginBottom:4}}/>)}
+      <Text style={{position:"absolute",left:8,top:0,color:"#222",fontSize:24}}>♩  ♪  ♫  ♩  ♪</Text>
+      {index===2 && n===1 && <View style={{position:"absolute",left:8,right:12,top:8,height:14,backgroundColor:"#e9bb4266",borderRadius:3}}/>}
+    </View>)}
+  </View>;
+  return <View accessible accessibilityLabel="Illustrative feature preview" style={{width:"100%",maxWidth:400,alignSelf:"center",padding:14,borderRadius:20,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,gap:12}}>
+    <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>{icon(pages[index].icon)}<Text style={{color:c.text,fontWeight:"600"}}>{["AriaScore","Library","Reader","Musical tools","Backups"][index]}</Text>{icon("ellipsis-horizontal")}</View>
+    {index===0 || index===2 ? <>{score}<View style={{flexDirection:"row",justifyContent:"space-around"}}>{icon("bookmark-outline")}{icon("list-outline")}{icon("create-outline")}{icon("musical-note-outline")}</View></> : index===1 ? <>
+      <View style={{padding:10,backgroundColor:c.surfaceSecondary,borderRadius:8,flexDirection:"row",gap:8}}>{icon("search-outline")}<Text style={{color:c.secondaryText}}>Search your music</Text></View>
+      {["Prelude in C major","Amazing Grace","Evening Hymn"].map((title,i)=><View key={title} style={{flexDirection:"row",alignItems:"center",gap:12,padding:12,backgroundColor:c.surfaceSecondary,borderRadius:8}}>{icon("document-text-outline",30)}<View style={{flex:1}}><Text style={{color:c.text,fontWeight:"600"}}>{title}</Text><Text style={{color:c.secondaryText}}>{["J. S. Bach","Traditional","Setlist favourite"][i]}</Text></View>{icon("ellipsis-vertical")}</View>)}
+    </> : index===3 ? <>
+      <View style={{alignItems:"center",padding:12,backgroundColor:c.surfaceSecondary,borderRadius:10}}><Text style={{fontSize:38,color:c.text,fontWeight:"700"}}>80</Text><Text style={{color:c.secondaryText}}>BPM · 4/4</Text><Text style={{color:c.accent,fontSize:24}}>● ○ ○ ○</Text></View>
+      <View style={{height:72,flexDirection:"row",borderRadius:6,overflow:"hidden"}}>{Array.from({length:7},(_,i)=><View key={i} style={{flex:1,backgroundColor:"#fafafa",borderRightWidth:1,borderColor:"#777"}}>{[0,1,3,4,5].includes(i)&&<View style={{position:"absolute",right:0,width:"45%",height:"62%",backgroundColor:"#222"}}/>}</View>)}</View>
+      <Text style={{color:c.secondaryText,textAlign:"center"}}>Pitch keyboard · Metronome</Text>
+    </> : <>{["Offline library","Local backups","Your scores"].map((label,i)=><View key={label} style={{flexDirection:"row",alignItems:"center",gap:12,padding:16,backgroundColor:c.surfaceSecondary,borderRadius:10}}>{icon((["library-outline","save-outline","folder-outline"] as const)[i],28)}<Text style={{flex:1,color:c.text,fontWeight:"600"}}>{label}</Text>{icon("checkmark-circle-outline")}</View>)}</>}
+  </View>;
+}
+
 export default function Onboarding({ onFinish }: {onFinish: (importScore: boolean) => void}) {
   const { colors } = useAppTheme();
   const {width,height} = useWindowDimensions();
@@ -22,23 +46,22 @@ export default function Onboarding({ onFinish }: {onFinish: (importScore: boolea
   const page = pages[index];
   const last = index === pages.length-1;
   const wide = width >= 700 && width > height;
+  const swipe = useMemo(() => PanResponder.create({onMoveShouldSetPanResponder:(_,g)=>Math.abs(g.dx)>24 && Math.abs(g.dx)>Math.abs(g.dy)*1.5,onPanResponderRelease:(_,g)=>{if(g.dx < -45)setIndex(i=>Math.min(pages.length-1,i+1));if(g.dx > 45)setIndex(i=>Math.max(0,i-1));}}),[]);
   const button = (label:string, action:()=>void, primary=false) => (
-    <TouchableOpacity accessibilityRole="button" onPress={action} style={{padding:14,minHeight:48,borderRadius:12,alignItems:"center",backgroundColor:primary?colors.selectedBackground:colors.background}}>
-      <Text style={{color:colors.accent,fontSize:16,fontWeight:"600",textAlign:"center"}}>{label}</Text>
+    <TouchableOpacity accessibilityRole="button" onPress={action} style={{padding:14,minHeight:48,borderRadius:12,alignItems:"center",backgroundColor:primary?colors.accent:colors.background}}>
+      <Text style={{color:primary?colors.onAccent:colors.accent,fontSize:16,fontWeight:"600",textAlign:"center"}}>{label}</Text>
     </TouchableOpacity>
   );
   return <Modal visible animationType="fade" onRequestClose={()=>onFinish(false)} presentationStyle="fullScreen">
     <SafeAreaView style={{flex:1,backgroundColor:colors.background}}>
-      <View style={{flex:1,width:"100%",maxWidth:960,alignSelf:"center",paddingHorizontal:24}}>
+      <View style={{flex:1,width:"100%",maxWidth:wide?960:600,alignSelf:"center",paddingHorizontal:24}}>
         <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
           <Text style={{color:colors.text,fontSize:20,fontWeight:"600"}}>AriaScore</Text>
           {button("Skip",()=>onFinish(false))}
         </View>
         <ScrollView style={{flex:1}} contentContainerStyle={{flexGrow:1,justifyContent:"center",paddingVertical:16}}>
-          <View style={{flexDirection:wide?"row":"column",alignItems:"center",gap:24}}>
-            <View style={{width:wide?240:144,height:wide?240:144,borderRadius:32,backgroundColor:colors.surfaceSecondary,alignItems:"center",justifyContent:"center"}}>
-              <Ionicons name={page.icon} size={wide?108:72} color={colors.accent}/>
-            </View>
+          <View {...swipe.panHandlers} style={{flexDirection:wide?"row":"column",alignItems:"center",gap:24}}>
+            <View style={{width:wide?"48%":"100%"}}><Preview index={index}/></View>
             <View style={{flex:wide?1:undefined,width:wide?undefined:"100%",gap:14}}>
               <Text accessibilityRole="header" style={{fontSize:30,fontWeight:"700",color:colors.text,textAlign:wide?"left":"center"}}>{page.title}</Text>
               <Text style={{fontSize:17,lineHeight:25,color:colors.secondaryText,textAlign:wide?"left":"center"}}>{page.description}</Text>
@@ -52,7 +75,7 @@ export default function Onboarding({ onFinish }: {onFinish: (importScore: boolea
           {pages.map((_,i)=><View key={i} style={{width:i===index?24:8,height:8,borderRadius:4,backgroundColor:i===index?colors.accent:colors.border}}/>)}
         </View>
         {button(last?"Import a score":"Continue",()=>last?onFinish(true):setIndex(i=>i+1),true)}
-        {last?button("Explore Library",()=>onFinish(false)):index>0?button("Back",()=>setIndex(i=>i-1)):<View style={{height:48}}/>}
+        <View style={{flexDirection:"row",justifyContent:"space-between",minHeight:48}}>{index>0?button("Back",()=>setIndex(i=>i-1)):<View/>}{last?button("Explore Library",()=>onFinish(false)):<View/>}</View>
       </View>
     </SafeAreaView>
   </Modal>;
