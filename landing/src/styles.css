@@ -6,3 +6,6 @@
 .deviceRow img{display:block;height:auto}
 @media(max-width:1050px){.shotGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.shotGrid{grid-template-columns:1fr}}
+
+/* Closed beta invitation and legal footer */
+#beta{scroll-margin-top:90px}.betaActions{justify-content:center}.betaContact{margin:1.5rem 0 0;font-size:.95rem}.betaContact a,footer a{text-decoration:underline;text-underline-offset:3px}footer{font-size:.875rem}footer a:focus-visible,.betaActions a:focus-visible{outline:3px solid #93c5fd;outline-offset:3px}
