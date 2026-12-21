@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { Image, Modal, PanResponder, ScrollView, Text, TouchableOpacity, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Image, PanResponder, ScrollView, Text, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../utils/theme/useAppTheme";
@@ -38,10 +38,11 @@ function Preview({ index }: { index: number }) {
   </View>;
 }
 
-export default function Onboarding({ onFinish }: {onFinish: (importScore: boolean) => void}) {
+export default function Onboarding({ onFinish }: {onFinish: (importScore: boolean) => void | Promise<void>}) {
   const { colors } = useAppTheme();
   const {width,height} = useWindowDimensions();
   const [index,setIndex] = useState(0);
+  const [importing,setImporting] = useState(false);
   const page = pages[index];
   const last = index === pages.length-1;
   const wide = width >= 700 && width > height;
@@ -51,9 +52,9 @@ export default function Onboarding({ onFinish }: {onFinish: (importScore: boolea
       <Text style={{color:primary?colors.onAccent:colors.accent,fontSize:16,fontWeight:"600",textAlign:"center"}}>{label}</Text>
     </TouchableOpacity>
   );
-  return <Modal visible animationType="fade" onRequestClose={()=>onFinish(false)} presentationStyle="fullScreen">
+  return <View style={{position:"absolute",top:0,right:0,bottom:0,left:0,zIndex:1000,elevation:1000,backgroundColor:colors.background}} accessibilityViewIsModal>
     <SafeAreaView style={{flex:1,backgroundColor:colors.background}}>
-      <View style={{flex:1,width:"100%",maxWidth:wide?960:560,alignSelf:"center",paddingHorizontal:24}}>
+      {importing ? <View style={{flex:1,alignItems:"center",justifyContent:"center",gap:12}}><ActivityIndicator size="large" color={colors.accent}/><Text style={{color:colors.text}}>Opening score…</Text></View> : <View style={{flex:1,width:"100%",maxWidth:wide?960:560,alignSelf:"center",paddingHorizontal:24}}>
         <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
           <Text style={{color:colors.text,fontSize:20,fontWeight:"600"}}>AriaScore</Text>
           {button("Skip",()=>onFinish(false))}
@@ -73,11 +74,11 @@ export default function Onboarding({ onFinish }: {onFinish: (importScore: boolea
         <View style={{flexDirection:"row",justifyContent:"center",gap:8,marginVertical:12}} accessibilityLabel={`Page ${index+1} of ${pages.length}`}>
           {pages.map((_,i)=><View key={i} style={{width:i===index?24:8,height:8,borderRadius:4,backgroundColor:i===index?colors.accent:colors.border}}/>)}
         </View>
-        {button(last?"Import a score":"Continue",()=>last?onFinish(true):setIndex(i=>i+1),true)}
+        {button(last?"Import a score":"Continue",async ()=>{if(!last){setIndex(i=>i+1);return;}setImporting(true);try{await onFinish(true);}finally{setImporting(false);}},true)}
         <View style={{flexDirection:"row",justifyContent:"space-between",minHeight:48}}>{index>0?button("Back",()=>setIndex(i=>i-1)):<View/>}{last?button("Explore Library",()=>onFinish(false)):<View/>}</View>
-      </View>
+      </View>}
     </SafeAreaView>
-  </Modal>;
+  </View>;
 }
 
 export async function markOnboardingComplete() {
