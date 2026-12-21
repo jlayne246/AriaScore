@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How AriaScore handles your sheet music, permissions and personal data.">
+  <title>Privacy Policy — AriaScore</title>
+  <style>
+    *{box-sizing:border-box} body{margin:0;background:#f7f9fc;color:#172033;font:16px/1.7 Inter,Roboto,system-ui,-apple-system,"Segoe UI",sans-serif} a{color:#1d4ed8;text-underline-offset:3px;overflow-wrap:anywhere} header{border-bottom:1px solid #e8edf5;background:#fff;padding:1rem max(1.25rem,calc((100vw - 820px)/2))} header a{font-size:1.15rem;font-weight:700;color:#172033;text-decoration:none} main{max-width:820px;margin:clamp(1rem,4vw,3rem) auto;background:#fff;border:1px solid #e8edf5;border-radius:24px;padding:clamp(1.25rem,5vw,3rem);box-shadow:0 12px 40px #1720330a} h1{font-size:clamp(2rem,5vw,3rem);line-height:1.12;letter-spacing:-.045em;margin:0 0 .5rem} h2{font-size:1.32rem;line-height:1.35;margin:2rem 0 .55rem} p,ul{margin:.6rem 0 1rem} li{margin:.35rem 0} .date{color:#687181;font-size:.92rem} footer{max-width:820px;padding:0 1.25rem 2rem;margin:auto;color:#687181;font-size:.9rem} @media(max-width:860px){main{margin:1rem;border-radius:16px}} a:focus-visible{outline:3px solid #93c5fd;outline-offset:3px}
+  </style>
+</head>
+<body>
+<header><a href="/">AriaScore</a></header>
+<main>
+  <h1>Privacy Policy</h1>
+  <p class="date">Effective December 20, 2026 &middot; AriaScore 2.0</p>
+  <p>AriaScore is a digital sheet music library and performance companion developed by Joshua Layne. This policy explains how the mobile application and its website handle information, including optional Google Drive features.</p>
+  <h2>1. Local library and preferences</h2>
+  <p>AriaScore stores the music you import, associated audio files, recordings you choose to make, score information, annotations, bookmarks, labels, setlists, recent activity and settings in app-managed storage on your device. These features work without creating an AriaScore account or connecting Google Drive. The app processes this information to organise, display, annotate, play and export your own library. AriaScore is not designed to send your local library to the developer.</p>
+  <h2>2. Optional Google Drive connection</h2>
+  <p>If you choose to connect Google Drive, Google handles account selection and authorisation. AriaScore accesses your Google account email address and Drive account identifier to associate your library with the correct account, and obtains storage and file information required to operate synchronisation. The connection details, cloud item identifiers, cached catalogues, revision history and sync preferences are stored on your device. OAuth access tokens are held temporarily in app memory; AriaScore does not ask for or store your Google password.</p>
+  <p>Ordinary sync uses Google's <code>drive.file</code> permission to access files AriaScore creates or is authorised to manage. Depending on your selected sync options, AriaScore exchanges PDFs, file names and metadata, favourites, annotations and layers, labels, bookmarks, setlists and associated revision/checksum information directly with Google Drive. The files are kept in your Google account, not on a server operated by the developer. Automatic sync is optional and may upload new scores and supported changes and download cloud scores or updates while the app is open.</p>
+  <p><strong>Optional Inbox discovery:</strong> enabling automatic PDF discovery requires the broader Google Drive permission (<code>drive</code>). The feature lists and reads PDFs placed directly in AriaScore's designated Inbox folder, imports them into the managed library, and moves an original to Google Drive Trash only after verifying the managed copy and published score entry. Failed or unverified imports are retained. The broader permission is not used to browse unrelated files. You can decline this additional permission and continue using ordinary sync or the offline library.</p>
+  <p>Optional cloud diagnostics may exchange synthetic test files and diagnostic revisions in a separate Drive folder to verify the connection. They do not require access to your ordinary scores for the diagnostic test.</p>
+  <p>AriaScore's use and transfer of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements. Google user data is used only for providing the user-facing cloud functionality described above. It is not sold, used for advertising, supplied to data brokers, or used for creditworthiness decisions. The developer does not ordinarily read your Drive files; if you request support, only the information you choose to share is reviewed. Google's own processing is governed by its <a href="https://policies.google.com/privacy">Privacy Policy</a>.</p>
+  <h2>3. Microphone, camera and file access</h2>
+  <ul>
+    <li>Microphone access, when granted, supports on-device pitch detection for the chromatic tuner. If you explicitly start an associated audio recording, the recording is saved locally and may be included in a library backup. Tuner audio is analysed locally rather than uploaded to a speech or audio service.</li>
+    <li>Camera access, when granted, supports face-gesture page turning and calibration where available. Frames are processed on the device for gesture detection; the feature does not intentionally store or transmit images of your face. Calibration settings may be saved locally. It is not used to identify people.</li>
+    <li>File access allows you to select scores, audio and backups, save exports or share files using your device's file picker and share sheet. The destinations or recipients you select may process these files under their own policies.</li>
+  </ul>
+  <p>You can decline or revoke these device permissions in operating system settings; unrelated app features remain available.</p>
+  <h2>4. Backups, exports and third-party services</h2>
+  <p>When you create a backup or export, AriaScore writes the selected data to a backup file or destination you choose. Backups can contain your scores, settings, audio recordings, annotations and library data. Backups stored or shared outside the app are under your control. Android system backup, where enabled, is also subject to your device and Google settings.</p>
+  <p>AriaScore uses Expo Application Services (EAS Update) to check for and download compatible software updates. Update requests may include technical information such as platform, app/runtime version, update channel and ordinary connection information (including an IP address). Expo handles these requests under its <a href="https://expo.dev/privacy">privacy policy</a>. Google Play and Google Play services handle app distribution, account authorisation and related service information. Our website is hosted by Vercel, which may process ordinary connection and request information to deliver and secure pages; see <a href="https://vercel.com/legal/privacy-policy">Vercel's privacy policy</a>.</p>
+  <p>AriaScore does not include advertising or use the Google Drive connection for advertising. No AriaScore-operated central account or music storage service is required. If you email support or submit a public issue, we receive the contact information and content you choose to provide; public issues may be visible to others. Please do not include private sheet music, access tokens or other sensitive details in public reports.</p>
+  <h2>5. Security and retention</h2>
+  <p>Local scores, audio and related information remain on your device until you remove them or clear the app's data. AriaScore uses app-managed storage, operating system permissions, HTTPS for remote requests, temporary authorisation tokens and file integrity checks for cloud transfers. These measures reduce risk but cannot guarantee absolute security. Protect your device, backup files and Google account.</p>
+  <p>Connected Google Drive files and cloud revision history remain in your Drive until you delete them. Disconnecting stops AriaScore's connection, but preserves local files, saved connection metadata and existing cloud files so you can reconnect. Copies in Drive Trash, external backups, other devices or shared destinations have their own retention and deletion settings. Support emails or issue information are retained only as needed to respond, resolve problems or comply with applicable obligations.</p>
+  <h2>6. Your choices and deletion</h2>
+  <ul>
+    <li>Use AriaScore offline without connecting a Google account.</li>
+    <li>Disable automatic sync or Inbox discovery, or disconnect under Cloud &amp; Sync settings.</li>
+    <li>Revoke AriaScore's Google access through <a href="https://myaccount.google.com/connections">Google Account connections</a>. This does not automatically delete already saved Drive files.</li>
+    <li>Remove local scores and recordings in the app, or clear app storage to remove the local library, cached information and connection data. Back up anything you wish to keep before clearing storage.</li>
+    <li>To remove cloud copies and revisions, manage the AriaScore folder in Google Drive, including Trash where appropriate. Delete external backups separately. Disable sync and consider other devices before removing data.</li>
+    <li>Contact the developer to request access, correction or deletion of information you have provided directly to us. We do not control your Google account or your independently saved files.</li>
+  </ul>
+  <h2>7. Updates to this policy and contact</h2>
+  <p>We may update this policy as the application evolves, and will revise the effective date when changes are made. Questions about privacy or personal information may be sent to Joshua Layne at <a href="mailto:joshua.r.layne@gmail.com">joshua.r.layne@gmail.com</a>.</p>
+</main>
+<footer>© 2026 AriaScore &middot; Developed by Joshua Layne</footer>
+</body>
+</html>
