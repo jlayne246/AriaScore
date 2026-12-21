@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, DeviceEventEmitter, Linking, StyleSheet, Text, View } from 'react-native';
 
 // Imports the navigation capabilitiies
 import {
@@ -38,7 +38,9 @@ import { MenuProvider } from 'react-native-popup-menu';
 
 import { RootStackParamList } from './types';
 import { useEffect, useState, useMemo } from 'react';
-import { initDB } from './utils/database';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Onboarding, { ONBOARDING_KEY, REPLAY_ONBOARDING, markOnboardingComplete } from './components/Onboarding';
+import { initDB, getDatabase } from './utils/database';
 import { importPdfFromUri } from './utils/fileUtils';
 import { importPdfNative } from "./native/AriaScorePdfImport";
 
@@ -99,6 +101,7 @@ function AppContent(){
 
 
     const [dbReady, setDbReady] = useState(false);
+    const [showOnboarding, setShowOnboarding] = useState(false);
     const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent();
 
     console.log("Share intent state:", {
@@ -110,6 +113,17 @@ function AppContent(){
       const start = async () => {
         try {
           await initDB();
+          try {
+            const saved = await AsyncStorage.getItem(ONBOARDING_KEY);
+            if (!saved) {
+              const db = await getDatabase();
+              const existing = await db.getFirstAsync<{ count: number }>("SELECT (SELECT COUNT(*) FROM music) + (SELECT COUNT(*) FROM setlists) + (SELECT COUNT(*) FROM reader_settings) AS count");
+              if (existing?.count) await markOnboardingComplete();
+              else setShowOnboarding(true);
+            }
+          } catch (error) {
+            console.warn("Onboarding state unavailable", error);
+          }
           setDbReady(true);
         } catch (error) {
           console.error("Database startup failed:", error);
@@ -120,12 +134,25 @@ function AppContent(){
     }, []);
 
     useEffect(() => {
+      const subscription = DeviceEventEmitter.addListener(REPLAY_ONBOARDING, () => setShowOnboarding(true));
+      return () => subscription.remove();
+    }, []);
+
+    const finishOnboarding = (importScore: boolean) => {
+      setShowOnboarding(false);
+      void markOnboardingComplete().catch(error => console.warn("Unable to save onboarding state", error));
+      if (importScore && navigationRef.isReady()) navigationRef.navigate("Library", { startImport: true });
+    };
+
+    useEffect(() => {
       const handleSharedPdf = async () => {
         if (!dbReady || !hasShareIntent) return;
 
         const file = shareIntent?.files?.[0];
 
         if (!file || file.mimeType !== "application/pdf") return;
+        setShowOnboarding(false);
+        void markOnboardingComplete().catch(console.warn);
 
         console.log("Share file object:", JSON.stringify(file, null, 2));
 
@@ -188,6 +215,8 @@ function AppContent(){
         // );
 
         const imported = await importPdfNative(url);
+        setShowOnboarding(false);
+        void markOnboardingComplete().catch(console.warn);
 
         console.log("Open-with imported:", imported);
 
@@ -350,6 +379,7 @@ function AppContent(){
             </PortalProvider>
             
 
+            {showOnboarding && <Onboarding onFinish={finishOnboarding} />}
             {showDevTools && <DevToolsButton />}
           </View>
         </SafeAreaProvider>
