@@ -33,7 +33,7 @@ function Preview({ index }: { index: number }) {
   const wide = width >= 700 && width > height;
   const source = previews[index];
   const resolved = Image.resolveAssetSource(source);
-  const ratio = resolved.width / resolved.height;
+  const ratio = (resolved?.width ?? 1) / Math.max(1, resolved?.height ?? 1);
   const tablet = Math.min(width, height) >= 600;
   const previewHeight = Math.min(wide ? height * 0.68 : tablet ? height * 0.53 : height * 0.40, tablet ? 760 : 440);
   return <View style={{alignSelf:"center",width:"100%",maxWidth:previewHeight * ratio,height:previewHeight,borderRadius:12,overflow:"hidden",backgroundColor:colors.surface}}>
