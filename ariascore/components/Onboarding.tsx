@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { Modal, PanResponder, ScrollView, Text, TouchableOpacity, View, useWindowDimensions } from "react-native";
+import { Image, Modal, PanResponder, ScrollView, Text, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../utils/theme/useAppTheme";
@@ -16,30 +16,25 @@ const pages: {icon: React.ComponentProps<typeof Ionicons>["name"]; title: string
   {icon:"folder-open-outline",title:"Keep your music safe.",description:"Create portable backups and restore your music whenever you need it.",details:["Back up scores, annotations, setlists and bookmarks","Save or share backups to your preferred storage provider","Use your local library without an account or internet connection"]},
 ];
 
+const previews = [
+  require("../assets/onboarding/01-portrait-reader.png"),
+  require("../assets/onboarding/05-library.png"),
+  require("../assets/onboarding/08-setlist.png"),
+  require("../assets/onboarding/03-annotations.png"),
+  require("../assets/onboarding/06-keyboard.png"),
+  require("../assets/onboarding/09-backups.png"),
+];
+
 function Preview({ index }: { index: number }) {
-  const { colors:c } = useAppTheme();
-  const icon = (name: React.ComponentProps<typeof Ionicons>["name"], size=20) => <Ionicons name={name} size={size} color={c.accent}/>;
-  const score = <View style={{backgroundColor:"#faf8ef",padding:16,borderRadius:4,gap:12,flex:1}}>
-    <Text style={{color:"#222",fontWeight:"600",textAlign:"center"}}>Prelude</Text>
-    {[0,1,2,3].map(n=><View key={n} style={{height:30,justifyContent:"center"}}>
-      {[0,1,2,3,4].map(j=><View key={j} style={{height:1,backgroundColor:"#777",marginBottom:4}}/>)}
-      <Text style={{position:"absolute",left:8,top:0,color:"#222",fontSize:24}}>♩  ♪  ♫  ♩  ♪</Text>
-      {index===3 && n===1 && <View style={{position:"absolute",left:8,right:12,top:8,height:14,backgroundColor:"#e9bb4266",borderRadius:3}}/>}
-    </View>)}
-  </View>;
-  return <View accessible accessibilityLabel="Illustrative feature preview" style={{width:"100%",maxWidth:440,alignSelf:"center",padding:14,borderRadius:20,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,gap:12}}>
-    <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>{icon(pages[index].icon)}<Text style={{color:c.text,fontWeight:"600"}}>{["AriaScore","Library","Setlists","Reader","Musical tools","Backups"][index]}</Text>{icon("ellipsis-horizontal")}</View>
-    {index===0 || index===3 ? <>{score}<View style={{flexDirection:"row",justifyContent:"space-around"}}>{icon("bookmark-outline")}{icon("list-outline")}{icon("create-outline")}{icon("musical-note-outline")}</View></> : index===1 ? <>
-      <View style={{padding:10,backgroundColor:c.surfaceSecondary,borderRadius:8,flexDirection:"row",gap:8}}>{icon("search-outline")}<Text style={{color:c.secondaryText}}>Search your music</Text></View>
-      {["Prelude in C major","Amazing Grace","Evening Hymn"].map((title,i)=><View key={title} style={{flexDirection:"row",alignItems:"center",gap:12,padding:12,backgroundColor:c.surfaceSecondary,borderRadius:8}}>{icon("document-text-outline",30)}<View style={{flex:1}}><Text style={{color:c.text,fontWeight:"600"}}>{title}</Text><Text style={{color:c.secondaryText}}>{["J. S. Bach","Traditional","Setlist favourite"][i]}</Text></View>{icon("ellipsis-vertical")}</View>)}
-    </> : index===2 ? <>
-      <View style={{flexDirection:"row",alignItems:"center",gap:10,padding:12,backgroundColor:c.surfaceSecondary,borderRadius:10}}>{icon("list-outline",28)}<View style={{flex:1}}><Text style={{color:c.text,fontWeight:"700"}}>Sunday service</Text><Text style={{color:c.secondaryText}}>3 scores</Text></View>{icon("play-circle-outline",28)}</View>
-      {["Prelude in C major","Amazing Grace","Evening Hymn"].map((title,i)=><View key={title} style={{flexDirection:"row",alignItems:"center",gap:12,padding:12,backgroundColor:c.surfaceSecondary,borderRadius:8}}><Text style={{color:c.secondaryText,fontWeight:"600"}}>{i+1}</Text>{icon("document-text-outline",24)}<Text style={{flex:1,color:c.text,fontWeight:"600"}}>{title}</Text>{icon("reorder-three-outline",24)}</View>)}
-    </> : index===4 ? <>
-      <View style={{alignItems:"center",padding:12,backgroundColor:c.surfaceSecondary,borderRadius:10}}><Text style={{fontSize:38,color:c.text,fontWeight:"700"}}>80</Text><Text style={{color:c.secondaryText}}>BPM · 4/4</Text><Text style={{color:c.accent,fontSize:24}}>● ○ ○ ○</Text></View>
-      <View style={{height:72,flexDirection:"row",borderRadius:6,overflow:"hidden"}}>{Array.from({length:7},(_,i)=><View key={i} style={{flex:1,backgroundColor:"#fafafa",borderRightWidth:1,borderColor:"#777"}}>{[0,1,3,4,5].includes(i)&&<View style={{position:"absolute",right:0,width:"45%",height:"62%",backgroundColor:"#222"}}/>}</View>)}</View>
-      <Text style={{color:c.secondaryText,textAlign:"center"}}>Pitch keyboard · Metronome</Text>
-    </> : <>{["Offline library","Local backups","Your scores"].map((label,i)=><View key={label} style={{flexDirection:"row",alignItems:"center",gap:12,padding:16,backgroundColor:c.surfaceSecondary,borderRadius:10}}>{icon((["library-outline","save-outline","folder-outline"] as const)[i],28)}<Text style={{flex:1,color:c.text,fontWeight:"600"}}>{label}</Text>{icon("checkmark-circle-outline")}</View>)}</>}
+  const { colors } = useAppTheme();
+  const { height, width } = useWindowDimensions();
+  const wide = width >= 700 && width > height;
+  const source = previews[index];
+  const resolved = Image.resolveAssetSource(source);
+  const ratio = resolved.width / resolved.height;
+  const previewHeight = Math.min(wide ? height * 0.62 : height * 0.40, 440);
+  return <View style={{alignSelf:"center",width:"100%",maxWidth:previewHeight * ratio,height:previewHeight,borderRadius:12,overflow:"hidden",backgroundColor:colors.surface}}>
+    <Image source={source} resizeMode="contain" accessibilityLabel={pages[index].title + " Application screenshot"} style={{width:"100%",height:"100%"}}/>
   </View>;
 }
 
