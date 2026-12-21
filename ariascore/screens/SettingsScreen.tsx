@@ -125,16 +125,7 @@ const SettingsScreen = () => {
       }}
     >
 
-      <SettingsSection title="Help & Support">
-        <TouchableOpacity accessibilityRole="button" onPress={() => DeviceEventEmitter.emit(REPLAY_ONBOARDING)} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:14}}>
-          <Ionicons name="help-circle-outline" size={24} color={colors.accent}/>
-          <View style={{flex:1}}>
-            <Text style={{fontSize:16,color:colors.text}}>Getting Started</Text>
-            <Text style={{fontSize:13,color:colors.secondaryText}}>Replay the AriaScore introduction.</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color={colors.tertiaryText}/>
-        </TouchableOpacity>
-      </SettingsSection>
+
       <SettingsSection title="Appearance">
         <SettingsSegmentedRow<ThemePreference>
           title="Application Theme"
@@ -363,6 +354,16 @@ const SettingsScreen = () => {
             />
           </TouchableOpacity>
         )}
+      </SettingsSection>
+      <SettingsSection title="Help & Support">
+        <TouchableOpacity accessibilityRole="button" onPress={() => DeviceEventEmitter.emit(REPLAY_ONBOARDING)} style={{flexDirection:"row",alignItems:"center",paddingVertical:14,paddingHorizontal:12}}>
+          <View style={{width:34,alignItems:"center"}}><Ionicons name="help-circle-outline" size={21} color={colors.accent}/></View>
+          <View style={{flex:1,marginLeft:10}}>
+            <Text style={{fontSize:16,color:colors.text,fontWeight:"500"}}>Getting Started</Text>
+            <Text style={{marginTop:2,fontSize:13,color:colors.secondaryText}}>Replay the AriaScore introduction.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.tertiaryText}/>
+        </TouchableOpacity>
       </SettingsSection>
     </ScrollView>
   );
