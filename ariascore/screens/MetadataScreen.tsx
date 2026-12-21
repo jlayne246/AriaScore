@@ -335,14 +335,10 @@ export default function MetadataScreen({
           await registerImportedScore(sourceUri, originalFilename?.trim() || `${cleanedFormData.title}.pdf`, cleanedFormData, selectedLabels);
 
         const readerParams = { uri: sourceUri, musicId: insertedId, origin: "library" as const };
-        if (fromOnboarding) {
-          navigation.reset({
-            index: 1,
-            routes: [{ name: "Dashboard" }, { name: "Reader", params: readerParams }],
-          });
-        } else {
-          navigation.replace("Reader", readerParams);
-        }
+        navigation.reset({
+          index: 1,
+          routes: [{ name: "Dashboard" }, { name: "Reader", params: readerParams }],
+        });
 
         return;
       }
@@ -369,7 +365,6 @@ export default function MetadataScreen({
     }
   }, [
     formData,
-    fromOnboarding,
     mode,
     musicId,
     navigation,
