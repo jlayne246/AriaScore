@@ -1,4 +1,5 @@
 import { AppAlert } from "../utils/appAlert";
+import ScreenGuide, {GuideTarget} from "../components/ScreenGuide";
 
 import React, {
   useState,
@@ -688,7 +689,7 @@ export default function SetlistDetailScreen({
     isActive,
   }: RenderItemParams<SetlistEntryWithMusic>) => {
     return (
-      <SetlistEntryCard
+      <GuideTarget name={entryIndices.get(item.id)===0?"firstEntry":"entry-"+item.id}><SetlistEntryCard
         entry={item}
 
         index={
@@ -714,7 +715,7 @@ export default function SetlistDetailScreen({
         onRemove={() =>
           void handleRemoveEntry(item.id)
         }
-      />
+      /></GuideTarget>
     );
   };
 
@@ -825,6 +826,7 @@ export default function SetlistDetailScreen({
   // ----------------------------------
 
   return (
+    <ScreenGuide id="setlistPerform" enabled={!!setlist && !loading && !loadError && !addScoresVisible && entries.length>0} steps={[{target:"firstEntry",title:"Arrange your programme",body:"Drag entries into performance order. Tap a score to open it, or use its options to manage notes or remove it."},{target:"perform",title:"Ready to perform",body:"Open Setlist starts at the first score in performance mode."}]}>
     <View
       style={[
         styles.container,
@@ -1116,6 +1118,7 @@ export default function SetlistDetailScreen({
       {setlist && exportEntries && <SetlistPdfExportModal title={setlist.name} entries={exportEntries} onClose={() => setExportEntries(null)} />}
       {renderDialog()}
     </View>
+    </ScreenGuide>
   );
 }
 

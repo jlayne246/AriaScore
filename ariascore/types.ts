@@ -1,5 +1,6 @@
 export type RootStackParamList = {
   Library: {
+    startImport?: boolean;
     pendingImport?: {
       uri: string;
       originalFilename: string;
@@ -30,6 +31,7 @@ export type RootStackParamList = {
     setlistId?: number;
   };
   Metadata: {
+    fromOnboarding?: boolean;
     mode: "add" | "edit" | "view";
     musicId?: number;
     pdfUri?: string;

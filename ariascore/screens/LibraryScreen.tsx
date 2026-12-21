@@ -1,4 +1,5 @@
 import { AppAlert } from "../utils/appAlert";
+import ScreenGuide, {GuideTarget} from "../components/ScreenGuide";
 
 import React, {
   useCallback,
@@ -597,6 +598,12 @@ const LibraryScreen = () => {
   // Open score
   // -----------------------------
 
+  useEffect(() => {
+    if (!route.params?.startImport) return;
+    navigation.setParams({ startImport: undefined });
+    void handleImport();
+  }, [route.params?.startImport, navigation]);
+
   const openPDF = (
     item: MusicItemWithAllData
   ) => {
@@ -953,6 +960,7 @@ const LibraryScreen = () => {
   // -----------------------------
 
   return (
+    <ScreenGuide id="library" steps={[{"target":"import","title":"Import scores","body":"Add a PDF score from your device."},{"target":"search","title":"Find music","body":"Search your library for a score."},{"target":"sortMenu","title":"Sort your library","body":"Change the order in which scores appear."},{"target":"filterMenu","title":"Filter scores","body":"Narrow your collection using score metadata."},{"target":"collections","title":"Collections","body":"Switch between the available library collections."}]}>
     <View
       style={[
         styles.container,
@@ -1025,7 +1033,7 @@ const LibraryScreen = () => {
         }
       />
 
-      <LibraryTabs
+      <GuideTarget name="collections"><LibraryTabs
         value={
           libraryQuery.collection
         }
@@ -1033,7 +1041,7 @@ const LibraryScreen = () => {
         onChange={
           handleCollectionChange
         }
-      />
+      /></GuideTarget>
 
       {cloudView&&<View style={{flexDirection:"row",alignItems:"center",paddingHorizontal:16,paddingVertical:6,gap:6}}>
         <View style={{flex:1,flexDirection:"row",flexWrap:"wrap",gap:6}}>
@@ -1319,6 +1327,7 @@ const LibraryScreen = () => {
         )}
       {exportItem && <LibraryScoreExportModal key={`${exportItem.id}:${exportItem.uri}`} item={exportItem} onClose={() => setExportItem(null)} />}
     </View>
+    </ScreenGuide>
   );
 };
 

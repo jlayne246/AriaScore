@@ -1,4 +1,5 @@
 import { AppAlert } from "../utils/appAlert";
+import ScreenGuide, {GuideTarget} from "../components/ScreenGuide";
 
 import React, {
   useCallback,
@@ -1125,13 +1126,15 @@ export default function SetlistsScreen() {
             }
             onCancel={closeDialog}
             onSave={async (name, description) => {
-              await createSetlist(
+              const newId = await createSetlist(
                 name,
                 description,
                 dialog.folderId
               );
 
               await refreshCollections();
+              closeDialog();
+              navigation.navigate("SetlistDetail", {setlistId:newId});
             }}
           />
         );
@@ -1326,6 +1329,8 @@ export default function SetlistsScreen() {
   // ----------------------------------
 
   return (
+    <ScreenGuide id="setlists" enabled={initialised && location.type==="root" && dialog.type==="none" && !selectionMode} actionLabel="Create a setlist" onAction={openCreateSetlist} steps={[{target:"search",title:"Find setlists",body:"Search for setlists and folders."},{target:"sortMenu",title:"Sort setlists",body:"Change the order of your setlists."},{target:"addMenu",title:"Create your first setlist",body:"Create a setlist for your next rehearsal or performance."}]}>
+    <ScreenGuide id="setlistFolders" enabled={location.type==="folder" && !searching && !selectionMode && dialog.type==="none"} steps={[{target:"breadcrumbs",title:"Navigate folders",body:"Use the breadcrumb trail to return to a parent folder or the root."}]}>
     <View
       style={[
         styles.container,
@@ -1382,7 +1387,7 @@ export default function SetlistsScreen() {
       />
 
       {!searching && !selectionMode && (
-        <SetlistsBreadcrumb
+        <GuideTarget name="breadcrumbs"><SetlistsBreadcrumb
           breadcrumbs={breadcrumbs}
           onRootPress={() =>
             navigateToLocation({
@@ -1395,7 +1400,7 @@ export default function SetlistsScreen() {
               folderId,
             })
           }
-        />
+        /></GuideTarget>
       )}
 
       <View
@@ -1492,6 +1497,8 @@ export default function SetlistsScreen() {
 
       {renderDialog()}
     </View>
+    </ScreenGuide>
+    </ScreenGuide>
   );
 }
 

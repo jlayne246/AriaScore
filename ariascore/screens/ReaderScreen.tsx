@@ -303,6 +303,7 @@ const ReaderScreen = ({
         }
     }, [musicId]);
 
+
     if (!uri) {
         return <Text style={{ color: colors.text }}>No PDF selected.</Text>;
     }

@@ -9,6 +9,7 @@ import React, {
 } from "react";
 
 import {
+  DeviceEventEmitter,
   Modal,
   SafeAreaView,
   StyleSheet,
@@ -35,12 +36,12 @@ import {
   createOrGetLabel,
   getAllLabels,
   getMusicWithMetadata,
-  insertMusic,
   metadataExists,
   musicExistsByUri,
   saveCompleteMetadata,
 } from "../utils/database";
 
+import { registerImportedScore } from "../utils/scoreImport";
 import AriaScorePdfRenderer from "../native/AriaScorePdfRenderer";
 
 type Props = NativeStackScreenProps<
@@ -94,6 +95,7 @@ export default function MetadataScreen({
     pdfUri,
     initialTitle,
     originalFilename,
+    fromOnboarding,
   } = route.params;
 
   const [formData, setFormData] =
@@ -331,25 +333,12 @@ export default function MetadataScreen({
         }
 
         const insertedId =
-          await insertMusic(
-            cleanedFormData.title,
-            sourceUri,
-            originalFilename?.trim() ||
-              `${cleanedFormData.title}.pdf`,
-            [],
-            now
-          );
+          await registerImportedScore(sourceUri, originalFilename?.trim() || `${cleanedFormData.title}.pdf`, cleanedFormData, selectedLabels);
 
-        await saveCompleteMetadata(
-          insertedId,
-          cleanedFormData,
-          selectedLabels
-        );
-
-        navigation.replace("Reader", {
-          uri: sourceUri,
-          musicId: insertedId,
-          origin: "library",
+        const readerParams = { uri: sourceUri, musicId: insertedId, origin: "library" as const };
+        navigation.reset({
+          index: 1,
+          routes: [{ name: "Dashboard" }, { name: "Reader", params: readerParams }],
         });
 
         return;
@@ -498,7 +487,7 @@ export default function MetadataScreen({
     }, [closeLabelModal, newLabelText]);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} onLayout={() => { if (fromOnboarding) requestAnimationFrame(() => requestAnimationFrame(() => DeviceEventEmitter.emit("ariascore.onboardingMetadataReady", route.key))); }}>
       <MetadataEditor
         formData={formData}
         setFormData={setFormData}
