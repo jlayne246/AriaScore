@@ -148,7 +148,7 @@ const ReaderTopBar = ({
       </View>
 
       {/* Centre: Score information */}
-      {scoreInfoMenu}
+      <View collapsable={false} style={{flex:1,minWidth:0}} ref={node => { if (node && guideTarget === "scoreInfo") node.measureInWindow((x,y,w,h) => onGuideLayout?.(x,y,w,h)); }}>{scoreInfoMenu}</View>
 
       {/* Right: Reader utilities */}
       <View style={styles.group}>
