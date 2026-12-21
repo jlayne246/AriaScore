@@ -139,6 +139,16 @@ function AppContent(){
     }, []);
 
     const onboardingImportBusy = useRef(false);
+    const [onboardingHandoff, setOnboardingHandoff] = useState(false);
+    useEffect(() => {
+      const subscription = DeviceEventEmitter.addListener("ariascore.onboardingMetadataReady", (key: string) => {
+        if (navigationRef.getCurrentRoute()?.key !== key) return;
+        setShowOnboarding(false);
+        setOnboardingHandoff(false);
+        void markOnboardingComplete().catch(console.warn);
+      });
+      return () => subscription.remove();
+    }, []);
     const finishOnboarding = async (importScore: boolean) => {
       if (onboardingImportBusy.current) return;
       if (!importScore) {
@@ -151,10 +161,10 @@ function AppContent(){
       try {
         const score = await UploadLocalPDF();
         if (!score) return;
+        setOnboardingHandoff(true);
         navigationRef.navigate("Metadata", { ...{ mode: "add", pdfUri: score.uri, originalFilename: score.originalFilename, initialTitle: score.originalFilename.split("/").pop()?.replace(/\.pdf$/i, "") || "Untitled" }, fromOnboarding: true });
-        setShowOnboarding(false);
-        void markOnboardingComplete().catch(console.warn);
       } catch (error) {
+        setOnboardingHandoff(false);
         Alert.alert("Import Score", error instanceof Error ? error.message : "Unable to import the selected PDF.");
       } finally {
         onboardingImportBusy.current = false;
@@ -398,6 +408,7 @@ function AppContent(){
             
 
             {showOnboarding && <Onboarding onFinish={finishOnboarding} />}
+            {onboardingHandoff && <View style={{position:"absolute",top:0,bottom:0,left:0,right:0,zIndex:2000,elevation:2000,backgroundColor:colors.background,alignItems:"center",justifyContent:"center",gap:12}}><ActivityIndicator size="large" color={colors.accent}/><Text style={{color:colors.text}}>Opening score…</Text></View>}
             {showDevTools && <DevToolsButton />}
           </View>
         </SafeAreaProvider>
