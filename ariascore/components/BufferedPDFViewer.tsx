@@ -1252,6 +1252,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
     {title:"Browse your library",body:"Open another score from your library.",region:"library"},
     {title:"Bookmark your place",body:"Open the bookmarks menu to save or revisit a page.",region:"bookmarks"},
     {title:"Navigate setlists",body:"Open the setlist menu to navigate your performance.",region:"setlist"},
+    {title:"Score information",body:"Tap the score title to view its details and edit its metadata.",region:"scoreInfo"},
     {title:"Annotate your score",body:"Open the annotation menu in the toolbar to mark your music.",region:"annotations"},
     {title:"Musical tools",body:"Open the musical utilities or tools menu for the metronome and pitch tools.",region:"utilities"},
     {title:"Performance mode",body:"Use the performance menu to configure reading behaviour for playing.",region:"performance"},
