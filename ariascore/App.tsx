@@ -357,6 +357,7 @@ function AppContent(){
                     <Stack.Screen
                       name="Metadata"
                       component={MetadataScreen}
+                      options={({ route }) => route.params?.fromOnboarding ? { animation: "none" } : {}}
                     />
                     <Stack.Screen
                       name="OpenSourceLicenses"
