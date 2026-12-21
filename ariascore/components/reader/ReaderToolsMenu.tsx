@@ -21,6 +21,7 @@ import {
 } from "react-native-popup-menu";
 
 import type { Annotation } from "../../src/services/annotations/types";
+import { ReaderMusicUtilityItems, isMusicUtilityAction, type MusicUtilityAction } from "./ReaderMusicUtilitiesMenu";
 import ScoreExportFlow, { type ExportStage } from "./ScoreExportFlow";
 import ReaderDisplayOptions, {
   type ReaderDisplayOptionsProps,
@@ -69,6 +70,7 @@ interface ReaderToolsMenuProps
     action: ReaderToolAction
   ) => void;
 
+  onSelectMusicUtility?: (action: MusicUtilityAction) => void;
   onJumpToPage: (page: number) => void;
 
   isFavourite?: boolean;
@@ -193,6 +195,7 @@ const ReaderToolsMenu = ({
   onOpen,
   onClose,
   onSelectAction,
+  onSelectMusicUtility,
 
   currentPage,
     totalPages,
@@ -212,7 +215,7 @@ const ReaderToolsMenu = ({
   );
 
   const [activeView, setActiveView] =
-    useState<"tools" | "display" | "jump" | "export">(
+    useState<"tools" | "display" | "jump" | "export" | "music">(
         "tools"
     );
 
@@ -220,6 +223,7 @@ const ReaderToolsMenu = ({
   const [exportFormat, setExportFormat] = useState<"pdf" | "annotated">("pdf");
   const [exportBusy, setExportBusy] = useState(false);
   const exportLock = useRef(false);
+  const pendingMusicAction = useRef<MusicUtilityAction | null>(null);
   const menuWidth = Math.min(
     activeView === "export" ? 400 : 330,
     width - 24
@@ -236,23 +240,32 @@ const ReaderToolsMenu = ({
       }}
 
       onOpen={() => {
+        pendingMusicAction.current = null;
         setActiveView("tools");
         setExportStage("format");
         onOpen?.();
       }}
 
       onClose={() => {
+        const action = pendingMusicAction.current;
+        pendingMusicAction.current = null;
         setActiveView("tools");
         onClose?.();
+        if (action) onSelectMusicUtility?.(action);
       }}
 
       onSelect={(
         selection:
             | ReaderToolAction
+            | MusicUtilityAction
             | JumpToPageSelection
       ) => {
         if (typeof selection === "string") {
-            onSelectAction(selection);
+            if (isMusicUtilityAction(selection)) {
+              pendingMusicAction.current = selection;
+            } else {
+              onSelectAction(selection);
+            }
             return;
         }
 
@@ -322,7 +335,7 @@ const ReaderToolsMenu = ({
                 <Text style={styles.heading}>
                     {activeView === "display"
                     ? "Display Options"
-                    : activeView === "export" ? ({ format: "Export Score", options: exportFormat === "annotated" ? "Annotated PDF" : "PDF", destination: exportFormat === "annotated" ? "Export Annotated PDF" : "Export PDF", complete: "Export Complete" }[exportStage]) : "Jump to Page"}
+                    : activeView === "export" ? ({ format: "Export Score", options: exportFormat === "annotated" ? "Annotated PDF" : "PDF", destination: exportFormat === "annotated" ? "Export Annotated PDF" : "Export PDF", complete: "Export Complete" }[exportStage]) : activeView === "music" ? "Music Utilities" : "Jump to Page"}
                 </Text>
                 </View>
             ) : (
@@ -376,6 +389,8 @@ const ReaderToolsMenu = ({
                 minimumPage={minimumPage}
                 maximumPage={maximumPage}
                 />
+            ) : activeView === "music" ? (
+                <ReaderMusicUtilityItems available={!!onSelectMusicUtility} />
             ) : activeView === "export" ? (
                 <ScoreExportFlow uri={scoreUri} title={scoreTitle} attribution={scoreAttribution} totalPages={totalPages}
                   thumbnailUri={scoreThumbnail} annotations={scoreAnnotations} musicId={scoreMusicId}
@@ -385,6 +400,28 @@ const ReaderToolsMenu = ({
                   onExit={() => setActiveView("tools")} />
             ) : (
                 <>
+
+                    {width < 600 && onSelectMusicUtility && (
+                      <>
+                        <TouchableOpacity
+                          style={styles.item}
+                          activeOpacity={0.7}
+                          onPress={() => setActiveView("music")}
+                          accessibilityRole="button"
+                          accessibilityLabel="Music Utilities"
+                        >
+                          <View style={styles.itemIcon}>
+                            <Ionicons name="musical-notes-outline" size={22} color={colors.accent} />
+                          </View>
+                          <View style={styles.itemDetails}>
+                            <Text style={styles.itemLabel}>Music Utilities</Text>
+                            <Text style={styles.itemSublabel}>Metronome, keyboard, tuner and audio</Text>
+                          </View>
+                          <Ionicons name="chevron-forward" size={16} color={colors.tertiaryText} />
+                        </TouchableOpacity>
+                        <View style={styles.divider} />
+                      </>
+                    )}
 
                     {/* DOCUMENT */}
 

@@ -128,7 +128,7 @@ import ReaderScoreInfo from "./reader/ReaderScoreInfo";
 
 import ReaderPageBrowser from "./reader/ReaderPageBrowser";
 
-import ReaderMusicUtilitiesMenu from "./reader/ReaderMusicUtilitiesMenu";
+import ReaderMusicUtilitiesMenu, { type MusicUtilityAction } from "./reader/ReaderMusicUtilitiesMenu";
 
 import ReaderPerformanceMenu from "./reader/ReaderPerformanceMenu";
 
@@ -4325,6 +4325,14 @@ const handleToggleFavourite = async () => {
   };
 
 
+const handleMusicUtilityAction = (action: MusicUtilityAction) => {
+  setAudioMode(action === "audio-playback" ? "playback" : action === "audio-recording" ? "recording" : null);
+  if(action === "audio-playback" || action === "audio-recording"){setMetronomeOpen(false);setPitchOpen(false);setKeyboardOpen(false);}
+  if (action === "metronome") { setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }
+  if (action === "pitch-tuner") { setMetronomeOpen(false); setKeyboardOpen(false); setPitchOpen(true); }
+  if (action === "keyboard") { setMetronomeOpen(false); setPitchOpen(false); setKeyboardOpen(true); }
+};
+
 const handleReaderToolAction = (
   action: ReaderToolAction
 ) => {
@@ -4545,13 +4553,7 @@ const handleDeleteBookmark = async (
 
             musicUtilitiesMenu={
               <ReaderMusicUtilitiesMenu
-                onSelectAction={action => {
-                  setAudioMode(action === "audio-playback" ? "playback" : action === "audio-recording" ? "recording" : null);
-                  if(action === "audio-playback" || action === "audio-recording"){setMetronomeOpen(false);setPitchOpen(false);setKeyboardOpen(false);}
-                  if (action === "metronome") { setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }
-                  if (action === "pitch-tuner") { setMetronomeOpen(false); setKeyboardOpen(false); setPitchOpen(true); }
-                  if (action === "keyboard") { setMetronomeOpen(false); setPitchOpen(false); setKeyboardOpen(true); }
-                }}
+                onSelectAction={handleMusicUtilityAction}
 
                 disabled={
                   annotationMode ||
@@ -4640,6 +4642,7 @@ const handleDeleteBookmark = async (
                 scoreAnnotations={visibleAnnotations}
                 scoreMusicId={musicId}
                 onSelectAction={handleReaderToolAction}
+                onSelectMusicUtility={handleMusicUtilityAction}
 
                 onJumpToPage={(page) => {
                   goToPage(page);
