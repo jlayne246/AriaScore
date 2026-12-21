@@ -35,12 +35,12 @@ import {
   createOrGetLabel,
   getAllLabels,
   getMusicWithMetadata,
-  insertMusic,
   metadataExists,
   musicExistsByUri,
   saveCompleteMetadata,
 } from "../utils/database";
 
+import { registerImportedScore } from "../utils/scoreImport";
 import AriaScorePdfRenderer from "../native/AriaScorePdfRenderer";
 
 type Props = NativeStackScreenProps<
@@ -330,20 +330,7 @@ export default function MetadataScreen({
         }
 
         const insertedId =
-          await insertMusic(
-            cleanedFormData.title,
-            sourceUri,
-            originalFilename?.trim() ||
-              `${cleanedFormData.title}.pdf`,
-            [],
-            now
-          );
-
-        await saveCompleteMetadata(
-          insertedId,
-          cleanedFormData,
-          selectedLabels
-        );
+          await registerImportedScore(sourceUri, originalFilename?.trim() || `${cleanedFormData.title}.pdf`, cleanedFormData, selectedLabels);
 
         navigation.replace("Reader", {
           uri: sourceUri,
