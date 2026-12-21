@@ -4432,13 +4432,16 @@ const handleDeleteBookmark = async (
 
 
   useEffect(() => {
-    if (!isFocused || (effectivePerformanceMode && !context)) return;
+    if (!isFocused || effectivePerformanceMode || annotationMode) {
+      setGuideStep(null);
+      return;
+    }
     let active = true;
     void AsyncStorage.getItem(context ? "ariascore.readerGuide.setlist.v1" : "ariascore.readerGuide.v2").then(seen => {
       if (active && !seen) setGuideStep(0);
     }).catch(console.warn);
     return () => { active = false; };
-  }, [isFocused, effectivePerformanceMode, context]);
+  }, [isFocused, effectivePerformanceMode, annotationMode, context]);
   useEffect(() => {
     if (guideStep === null) return;
     setChromeVisible(true);
@@ -4452,6 +4455,7 @@ const handleDeleteBookmark = async (
     void AsyncStorage.setItem(context ? "ariascore.readerGuide.setlist.v1" : "ariascore.readerGuide.v2","1").catch(console.warn);
     showChromeTemporarily();
   };
+  const guideActive = guideStep !== null && isFocused && !effectivePerformanceMode && !annotationMode;
   // console.log("thumbnailPages:", thumbnailPages.length, "totalPages:", totalPages);
 
   return (
@@ -4460,7 +4464,7 @@ const handleDeleteBookmark = async (
       {(
         annotationMode
           ? annotationChromeVisible
-          : (chromeVisible || guideStep !== null)
+          : (chromeVisible || guideActive)
       ) && (
         <View
           pointerEvents="box-none"
@@ -4474,7 +4478,7 @@ const handleDeleteBookmark = async (
           }}
         >
           {!annotationMode && <ReaderTopBar
-            guideTarget={guideStep === null ? undefined : guideSteps[guideStep].region}
+            guideTarget={!guideActive ? undefined : guideSteps[guideStep].region}
             onGuideLayout={(x,y,width,height)=>{const step=guideStep;if(step===null)return;guideRoot.current?.measureInWindow((rx,ry)=>{const next={x:x-rx,y:y-ry,width,height,step};setGuideRect(old=>old&&old.x===next.x&&old.y===next.y&&old.width===width&&old.height===height&&old.step===step?old:next);});}}
 
             onBack={handleReaderBack}
@@ -5334,7 +5338,7 @@ const handleDeleteBookmark = async (
       <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused&&!audioMode} onOpen={() => { setAudioMode(null);setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
       {audioMode&&<ScoreAudioPanel key={musicId} musicId={musicId} mode={audioMode} focused={isFocused} onClose={()=>setAudioMode(null)}/>}
       <PitchKeyboardPanel visible={pitchOpen||showKeyboardDock} mode={showKeyboardDock?"keyboard":"pitch"} focused={isFocused&&(showKeyboardDock?keyboardOpen:pitchOpen)} dockHeight={dockHeight} dockInteractive={keyboardOpen} dockAnchored={keyboardOpen&&dockSettled} initialKeyboardPreferences={initialKeyboardDock?.preferences} onKeyboardPreferences={captureKeyboardPreferences} onDockHeight={handleDockHeight} onClose={()=>{setPitchOpen(false);setKeyboardOpen(false);}} />
-      {guideStep !== null && isFocused && !effectivePerformanceMode && !annotationMode && (
+      {guideActive && guideStep !== null && (
         <View accessibilityViewIsModal style={{position:"absolute",top:0,bottom:0,left:0,right:0,zIndex:3000,elevation:30,backgroundColor:"rgba(0,0,0,0.35)"}}>
           {guideSteps[guideStep].region === "edges" ? ["left","right"].map(side=><View key={side} pointerEvents="none" style={{position:"absolute",top:"18%",bottom:"18%",width:"15%",left:side==="left"?4:undefined,right:side==="right"?4:undefined,borderWidth:3,borderColor:colors.accent,borderRadius:12,backgroundColor:"rgba(100,150,255,0.15)"}}/>) :
           guideSteps[guideStep].region === "centre" ? <View pointerEvents="none" style={{position:"absolute",borderWidth:3,borderColor:colors.accent,borderRadius:10,top:"30%",height:"28%",left:"30%",width:"40%"}}/> :
