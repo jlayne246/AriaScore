@@ -1,7 +1,6 @@
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Text, SafeAreaView, Alert } from 'react-native';
+import { Text, SafeAreaView } from 'react-native';
 
 import { useFocusEffect } from "@react-navigation/native";
 import BufferedPDFViewer from '../components/BufferedPDFViewer';
@@ -304,17 +303,6 @@ const ReaderScreen = ({
         }
     }, [musicId]);
 
-    useFocusEffect(useCallback(() => {
-        if (!uri || !musicId || !settings || !music || origin !== "library" || settings.performanceMode) return;
-        let active = true;
-        void AsyncStorage.getItem("ariascore.readerGuide.v1").then(seen => {
-            if (!active || seen) return;
-            Alert.alert("Reading your music", "Use the page edges to turn pages when tap zones are enabled. Open the reader controls to browse pages, add bookmarks and annotate your score.", [
-                { text: "Got it", onPress: () => { void AsyncStorage.setItem("ariascore.readerGuide.v1", "1").catch(console.warn); } }
-            ], { cancelable: false });
-        }).catch(console.warn);
-        return () => { active = false; };
-    }, [uri, musicId, settings, music, origin]));
 
     if (!uri) {
         return <Text style={{ color: colors.text }}>No PDF selected.</Text>;
