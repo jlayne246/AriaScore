@@ -1,5 +1,6 @@
 export type RootStackParamList = {
   Library: {
+    startImport?: boolean;
     pendingImport?: {
       uri: string;
       originalFilename: string;
