@@ -1709,7 +1709,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
       return;
     }
 
-    navigation.goBack();
+    navigation.reset({ index: 0, routes: [{ name: "Dashboard" }] });
   };
 
   const handleEditScoreMetadata = () => {
@@ -2888,21 +2888,20 @@ const handleReaderMenuClose = () => {
 
 
   useEffect(() => {
-    if (!annotationMode) return;
+    if (!isFocused) return;
 
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
-        if (!annotationSavingRef.current) {
-          cancelAnnotationSession();
-        }
-
+        if (annotationSavingRef.current) return true;
+        if (annotationMode) cancelAnnotationSession();
+        else navigation.reset({ index: 0, routes: [{ name: "Dashboard" }] });
         return true;
       }
     );
 
     return () => subscription.remove();
-  }, [annotationMode]);
+  }, [annotationMode, isFocused, navigation]);
 
   // const singleTap = Gesture.Tap()
   // const doubleTap = Gesture.Tap().numberOfTaps(2)
