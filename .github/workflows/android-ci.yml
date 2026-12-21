@@ -264,3 +264,74 @@ jobs:
             exit 1
           fi
           echo "AAB integrity and non-debug signature checked. Verify its upload certificate and version code in Play Console before release." >> "$GITHUB_STEP_SUMMARY"
+
+  eas-store-ota:
+    name: EAS Android ${{ matrix.channel }} OTA
+    needs: validate
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/release/2.0.0-beta' && contains(github.event.head_commit.message, '[store-ota]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: eas-preview
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [beta, production]
+    concurrency:
+      group: ariascore-eas-${{ matrix.channel }}
+      cancel-in-progress: false
+    env:
+      APP_VARIANT: production
+      EXPO_PUBLIC_BUILD_MODE: production
+      OTA_CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ariascore/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Verify SDK 58 baseline
+        run: |
+          node -e 'const p = require("./package.json"); if (!/^\^?~?58\./.test(p.dependencies.expo)) throw new Error("EAS OTA deployment requires SDK 58");'
+
+      - name: Set up Expo and EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Verify OTA native compatibility
+        id: compatibility
+        run: |
+          RUNTIME_VERSION=$(npx --no-install expo config --type public --json | node -e 'const c=JSON.parse(require("fs").readFileSync(0,"utf8")); if(typeof c.runtimeVersion!=="string")throw new Error("Expected explicit runtime version"); process.stdout.write(c.runtimeVersion)')
+          BUILD_JSON=$(eas build:list --platform android --channel "$OTA_CHANNEL" --runtime-version "$RUNTIME_VERSION" --status finished --limit 1 --json --non-interactive)
+          NATIVE_BUILD_SHA=$(printf '%s' "$BUILD_JSON" | node -e 'const b=JSON.parse(require("fs").readFileSync(0,"utf8"))[0]; if(b && !b.gitCommitHash)throw new Error("Build has no known commit"); process.stdout.write(b?.gitCommitHash ?? "")')
+          if [[ -z "$NATIVE_BUILD_SHA" ]]; then
+            echo "No completed Android build for $OTA_CHANNEL runtime $RUNTIME_VERSION; no OTA published." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "compatible=false" >> "$GITHUB_OUTPUT"
+            if [[ "$OTA_CHANNEL" == "beta" ]]; then exit 1; fi
+            exit 0
+          fi
+          if [[ ! "$NATIVE_BUILD_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then exit 1; fi
+          git cat-file -e "$NATIVE_BUILD_SHA^{commit}"
+          git merge-base --is-ancestor "$NATIVE_BUILD_SHA" HEAD
+          git diff --exit-code "$NATIVE_BUILD_SHA" HEAD -- \
+            android ios modules native plugins \
+            package.json package-lock.json app.json app.config.js eas.json \
+            metro.config.js babel.config.js react-native.config.js \
+            ':(glob)**/*.kt' ':(glob)**/*.java' ':(glob)**/*.swift' \
+            ':(glob)**/*.mm' ':(glob)**/*.m' ':(glob)**/*.podspec'
+          echo "compatible=true" >> "$GITHUB_OUTPUT"
+          echo "Native compatibility verified for $OTA_CHANNEL runtime $RUNTIME_VERSION." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish Android OTA
+        if: steps.compatibility.outputs.compatible == 'true'
+        run: eas update --channel "$OTA_CHANNEL" --environment production --platform android --non-interactive --message "Phone music utilities ${GITHUB_SHA}"

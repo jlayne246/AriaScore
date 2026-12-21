@@ -117,6 +117,58 @@ const UtilityItem = ({
   );
 };
 
+export function isMusicUtilityAction(action: string): action is MusicUtilityAction {
+  return action === "metronome" || action === "keyboard" ||
+    action === "pitch-tuner" || action === "audio-playback" ||
+    action === "audio-recording";
+}
+
+export function ReaderMusicUtilityItems({ available }: { available: boolean }) {
+  return (
+    <>
+    <UtilityItem
+      icon="metronome"
+      label="Metronome"
+      description="Tempo and time signature"
+      action="metronome"
+      available={available}
+    />
+
+    <UtilityItem
+      icon="piano"
+      label="Keyboard"
+      description="Scrollable virtual piano"
+      action="keyboard"
+      available={available}
+    />
+
+    <UtilityItem
+      icon="tune"
+      label="Pitch & Tuner"
+      description="Reference tones and chromatic tuner"
+      action="pitch-tuner"
+      available={available}
+    />
+
+    <UtilityItem
+      icon="headphones"
+      label="Audio Playback"
+      description="Play associated audio tracks"
+      action="audio-playback"
+      available={available}
+    />
+
+    <UtilityItem
+      icon="microphone-outline"
+      label="Audio Recording"
+      description="Record rehearsals and performances"
+      action="audio-recording"
+      available={available}
+    />
+    </>
+  );
+}
+
 const ReaderMusicUtilitiesMenu = ({
   disabled = false,
   onOpen,
@@ -205,45 +257,7 @@ const ReaderMusicUtilitiesMenu = ({
 
           <View style={styles.divider} />
 
-          <UtilityItem
-            icon="metronome"
-            label="Metronome"
-            description="Tempo and time signature"
-            action="metronome"
-            available={!!onSelectAction}
-          />
-
-          <UtilityItem
-            icon="piano"
-            label="Keyboard"
-            description="Scrollable virtual piano"
-            action="keyboard"
-            available={!!onSelectAction}
-          />
-
-          <UtilityItem
-            icon="tune"
-            label="Pitch & Tuner"
-            description="Reference tones and chromatic tuner"
-            action="pitch-tuner"
-            available={!!onSelectAction}
-          />
-
-          <UtilityItem
-            icon="headphones"
-            label="Audio Playback"
-            description="Play associated audio tracks"
-            action="audio-playback"
-            available={!!onSelectAction}
-          />
-
-          <UtilityItem
-            icon="microphone-outline"
-            label="Audio Recording"
-            description="Record rehearsals and performances"
-            action="audio-recording"
-            available={!!onSelectAction}
-          />
+          <ReaderMusicUtilityItems available={!!onSelectAction} />
         </View>
       </MenuOptions>
     </Menu>
