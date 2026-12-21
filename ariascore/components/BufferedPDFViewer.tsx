@@ -1243,6 +1243,16 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [coverOffset, setCoverOffset] =
     useState(settings.coverOffset);
   const [chromeVisible, setChromeVisible] = useState(false);
+  const [guideStep, setGuideStep] = useState<number | null>(null);
+  const guideSteps = [
+    {title:"Turn pages",body:"Tap the left or right edge when Tap Zones is enabled.",region:"edges"},
+    {title:"Show or hide controls",body:"Tap the centre of the score to reveal or hide the reader controls.",region:"centre"},
+    {title:"Browse and bookmark",body:"Use the navigation and bookmark controls to find your place.",region:"left"},
+    {title:"Annotate your score",body:"Open the annotation menu in the toolbar to mark your music.",region:"right"},
+    {title:"Musical tools",body:"Open the musical utilities or tools menu for the metronome and pitch tools.",region:"right"},
+    {title:"Performance mode",body:"Use the performance menu to configure reading behaviour for playing.",region:"right"},
+  ];
+
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
   const chromeHideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [readerReady, setReaderReady] = useState(false);
@@ -4417,6 +4427,27 @@ const handleDeleteBookmark = async (
 };
 
 
+  useEffect(() => {
+    if (!isFocused || effectivePerformanceMode || context) return;
+    let active = true;
+    void AsyncStorage.getItem("ariascore.readerGuide.v2").then(seen => {
+      if (active && !seen) setGuideStep(0);
+    }).catch(console.warn);
+    return () => { active = false; };
+  }, [isFocused, effectivePerformanceMode, context]);
+  useEffect(() => {
+    if (guideStep === null) return;
+    setChromeVisible(true);
+    if (chromeHideTimer.current) {
+      clearTimeout(chromeHideTimer.current);
+      chromeHideTimer.current = null;
+    }
+  }, [guideStep]);
+  const finishGuide = () => {
+    setGuideStep(null);
+    void AsyncStorage.setItem("ariascore.readerGuide.v2","1").catch(console.warn);
+    showChromeTemporarily();
+  };
   // console.log("thumbnailPages:", thumbnailPages.length, "totalPages:", totalPages);
 
   return (
@@ -4425,7 +4456,7 @@ const handleDeleteBookmark = async (
       {(
         annotationMode
           ? annotationChromeVisible
-          : chromeVisible
+          : (chromeVisible || guideStep !== null)
       ) && (
         <View
           pointerEvents="box-none"
@@ -5297,6 +5328,22 @@ const handleDeleteBookmark = async (
       <MetronomePanel pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused&&!audioMode} onOpen={() => { setAudioMode(null);setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
       {audioMode&&<ScoreAudioPanel key={musicId} musicId={musicId} mode={audioMode} focused={isFocused} onClose={()=>setAudioMode(null)}/>}
       <PitchKeyboardPanel visible={pitchOpen||showKeyboardDock} mode={showKeyboardDock?"keyboard":"pitch"} focused={isFocused&&(showKeyboardDock?keyboardOpen:pitchOpen)} dockHeight={dockHeight} dockInteractive={keyboardOpen} dockAnchored={keyboardOpen&&dockSettled} initialKeyboardPreferences={initialKeyboardDock?.preferences} onKeyboardPreferences={captureKeyboardPreferences} onDockHeight={handleDockHeight} onClose={()=>{setPitchOpen(false);setKeyboardOpen(false);}} />
+      {guideStep !== null && isFocused && !effectivePerformanceMode && !annotationMode && (
+        <View accessibilityViewIsModal style={{position:"absolute",top:0,bottom:0,left:0,right:0,zIndex:3000,elevation:30,backgroundColor:"rgba(0,0,0,0.35)"}}>
+          {guideSteps[guideStep].region === "edges" ? ["left","right"].map(side=><View key={side} pointerEvents="none" style={{position:"absolute",top:"18%",bottom:"18%",width:"15%",left:side==="left"?4:undefined,right:side==="right"?4:undefined,borderWidth:3,borderColor:colors.accent,borderRadius:12,backgroundColor:"rgba(100,150,255,0.15)"}}/>) :
+          <View pointerEvents="none" style={{position:"absolute",borderWidth:3,borderColor:colors.accent,borderRadius:10,top:guideSteps[guideStep].region==="centre"?"30%":insets.top+4,height:guideSteps[guideStep].region==="centre"?"28%":56,left:guideSteps[guideStep].region==="right"?undefined:guideSteps[guideStep].region==="centre"?"30%":4,right:guideSteps[guideStep].region==="right"?4:undefined,width:guideSteps[guideStep].region==="centre"?"40%":"38%"}}/>}
+          <View style={{position:"absolute",bottom:24,left:16,right:16,maxWidth:440,alignSelf:"center",padding:18,borderRadius:16,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,gap:12}}>
+            <Text style={{color:colors.accent,fontWeight:"600"}}>Reader tour · {guideStep+1} of {guideSteps.length}</Text>
+            <Text accessibilityRole="header" style={{color:colors.text,fontSize:21,fontWeight:"700"}}>{guideSteps[guideStep].title}</Text>
+            <Text style={{color:colors.secondaryText,fontSize:16,lineHeight:23}}>{guideSteps[guideStep].body}</Text>
+            <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
+              <TouchableOpacity accessibilityRole="button" onPress={finishGuide} style={{padding:12}}><Text style={{color:colors.accent}}>Skip tour</Text></TouchableOpacity>
+              {guideStep>0 && <TouchableOpacity accessibilityRole="button" onPress={()=>setGuideStep(guideStep-1)} style={{padding:12}}><Text style={{color:colors.accent}}>Back</Text></TouchableOpacity>}
+              <TouchableOpacity accessibilityRole="button" onPress={()=>guideStep===guideSteps.length-1?finishGuide():setGuideStep(guideStep+1)} style={{padding:12,borderRadius:10,backgroundColor:colors.accent}}><Text style={{color:colors.onAccent,fontWeight:"600"}}>{guideStep===guideSteps.length-1?"Done":"Next"}</Text></TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
     </View>
   );
 };
