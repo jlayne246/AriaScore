@@ -4,6 +4,7 @@ import { Text, SafeAreaView } from 'react-native';
 
 import { useFocusEffect } from "@react-navigation/native";
 import BufferedPDFViewer from '../components/BufferedPDFViewer';
+import PracticeReaderPanel from '../components/practice/PracticeReaderPanel';
 
 import type {
   RootStackParamList,
@@ -41,6 +42,7 @@ const ReaderScreen = ({
     startPage,
     origin,
     sessionOverrides,
+    practiceSessionId,
   } = route.params;
     // const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
     // const { uri, musicId, context, startPage } = route.params as { uri: string; musicId?: number, context: ReaderContext, startPage?: number };
@@ -386,6 +388,7 @@ const ReaderScreen = ({
                 toastMessage = {toastMessage}
                 onSetlistChanged={handleSetlistChanged}
             />
+            {practiceSessionId && <PracticeReaderPanel key={practiceSessionId} sessionId={practiceSessionId} onReview={()=>navigation.replace("PracticeReview",{sessionId:practiceSessionId})}/>}
         </SafeAreaView>
     );
 };

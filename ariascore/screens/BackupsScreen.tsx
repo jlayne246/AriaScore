@@ -285,7 +285,7 @@ export default function BackupsScreen() {
       [
         "Restoring a backup will replace the current AriaScore library.",
         "",
-        "This replaces scores, annotations, favourites, metadata, setlists, bookmarks, labels, and library settings.",
+        "This replaces scores, annotations, favourites, metadata, setlists, bookmarks, labels, practice targets, practice history, and library settings. Older backups may contain no practice data; create a new backup first.",
       ].join("\n"),
       [
         {

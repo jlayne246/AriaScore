@@ -7,6 +7,9 @@ export type RootStackParamList = {
 
     initialFilter?: LibraryFilter;
   };
+  Practice: undefined;
+  PracticeProfile: { targetId: string };
+  PracticeReview: { sessionId: string };
   Reader: {
     uri: string;
     musicId: number;
@@ -15,6 +18,7 @@ export type RootStackParamList = {
     origin: "library" | "setlist";
 
     sessionOverrides?: ReaderSessionOverrides;
+    practiceSessionId?: string;
   };
   Dashboard: undefined;
   Setlists: undefined;

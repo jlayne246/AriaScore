@@ -1,6 +1,6 @@
 # AriaScore Practice System — Living Design Document
 
-**Status:** Proposed; isolated R&D prototype (no app integration)
+**Status:** Isolated Practice MVP implemented; device validation pending
 **Last reviewed:** 2026-12-21
 **Target:** AriaScore 2.x, following the musical utilities preview  
 **Scope:** Product design, data model, scheduling, reader integration and delivery roadmap.
@@ -372,9 +372,65 @@ integration. Keep preview and production branches unchanged.
 
 Run the research checks with Node 24 from the repository root:
 ```sh
-node --test ariascore/scripts/practice/research.test.mjs
+node --test ariascore/scripts/practice/research.checks.mjs
 node ariascore/scripts/practice/simulate.mjs
 ```
 
 22 focused pure-domain checks passed; no native build, complete app typecheck,
 SQLite migration, device validation or scientific validation was performed.
+
+## 15. Increment 02 — local Practice MVP (2026-12-21)
+
+Implemented on the isolated Practice branch:
+
+- Dashboard quick action, Today / Repertoire / History, local library picker,
+  due counts, today's recorded minutes, active/archived target profiles.
+- Whole-score default, optional page range and stable part presets (piano, organ,
+  individual SATB); duplicate identities reopen the existing target rather than
+  resetting progression. The PDF renderer checks page count for new passages.
+- Independent difficulty, proficiency, learning phase, priority, target tempo,
+  performance deadline, review-date override. Sessions use the same Reader and
+  musical utilities, opening at the passage's first page; the range is a
+  descriptive scope, not a hard navigation limit.
+- One pending session at a time; explicit start/resume, pause and complete in the
+  contextual Reader panel. Active time is checkpointed approximately every five
+  seconds and on explicit pause, backgrounding or leaving the Reader. Startup
+  recovers a running session as paused from its last checkpoint. An abrupt
+  process termination may lose the uncheckpointed seconds.
+- Completion requires positive active time and an explicit four-choice
+  assessment. Schedule update and immutable before/after review snapshots are
+  committed in one SQLite transaction. Cancelled sessions do not alter the
+  schedule. Target deletion detaches history and cancels pending sessions.
+- Additive SQLite schema, reset handling, and an optional versioned practice
+  extension within local v5 library backups. Restore validates the extension
+  and replaces it in the same database transaction; old archives without it
+  restore no practice data, as warned by the replacement confirmation. Pending
+  running sessions are exported paused. Older app builds do not understand the
+  extension; do not use them to re-export Practice backups.
+- No new native dependencies or runtime/build configuration changes. Cloud
+  practice synchronization is intentionally deferred. Planned routines,
+  configurable reminders/goals, advanced analytics and custom part templates
+  remain future increments.
+
+### Development validation
+
+Run from the repository root:
+
+```sh
+node --test ariascore/scripts/practice/research.checks.mjs
+cd ariascore
+npm ci
+npx tsc --noEmit --ignoreDeprecations 6.0
+npm test -- --runInBand
+APP_VARIANT=development npx expo export --platform android --output-dir /tmp/ariascore-practice-export
+```
+
+203 Jest tests across 28 suites and 22 pure scheduling checks passed.
+TypeScript and Android JS bundle export passed. The SQLite-backed backup
+integrity suite exercises duplicate targets, independent progress, timer
+status, backup restore, deletion and archival. Physical phone/tablet testing
+is still required (layout, navigation, interruptions and real music practice).
+No native APK was generated and no OTA update was published.
+
+Use the existing SDK-compatible AriaScore development client with Metro on
+`feature/practice`; do not install an application binary over the beta.

@@ -1,3 +1,4 @@
+import { validatePracticeBackup } from "../practice/backup";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import { unzip } from "react-native-zip-archive";
@@ -367,6 +368,7 @@ export class BackupImportService {
       library.setlists = library.setlists.map((setlist) => ({ ...setlist, notes: null }));
       library.setlistItems = library.setlistItems.map((item) => ({ ...item, notes: null }));
     }
+    validatePracticeBackup(library.practice,musicIds);
     validateSetlistOrganisation(library);
     this.validateRelations(library);
   }

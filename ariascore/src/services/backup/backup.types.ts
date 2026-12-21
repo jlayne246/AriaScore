@@ -1,3 +1,4 @@
+import type { PracticeBackup } from "../practice/backup";
 import type { ScoreAudio } from "../audio/scoreAudio";
 import type { AnnotationRecord } from "../annotations/annotationBackup";
 
@@ -187,6 +188,7 @@ export interface BackupSetlistSetting {
  * The score records still contain local source URIs at this stage.
  */
 export interface BackupDatabaseSnapshot {
+  practice?: PracticeBackup;
   databaseSchemaVersion: number;
 
   scores: BackupSourceScore[];
@@ -213,6 +215,8 @@ export interface BackupDatabaseSnapshot {
  * This must not contain application-local file URIs.
  */
 export interface AriaScoreLibraryBackup {
+  /** Optional local practice extension; older archives have none. */
+  practice?: PracticeBackup;
   scores: PortableBackupScore[];
   annotations: AnnotationRecord[];
   /** Optional portable audio extension; older v5 archives have no audio. */

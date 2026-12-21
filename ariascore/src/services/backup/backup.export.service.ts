@@ -109,6 +109,7 @@ export class BackupExportService {
       const annotations = annotationSnapshot.filter((record) => libraryMusicIds.has(record.musicId));
 
       const library: AriaScoreLibraryBackup = {
+        practice: snapshot.practice,
         scores: copiedScores.portableScores,
         annotations,
 

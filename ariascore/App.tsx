@@ -20,6 +20,7 @@ import { useShareIntent } from "expo-share-intent";
 import LibraryScreen from './screens/LibraryScreen';
 import ReaderScreen from './screens/ReaderScreen';
 import DashboardScreen from './screens/DashboardScreen';
+import { PracticeScreen, PracticeProfileScreen, PracticeReviewScreen } from './screens/PracticeScreen';
 import SetlistsScreen from './screens/SetlistsScreen';
 import SetlistDetailScreen from './screens/SetlistDetailScreen';
 import SettingsScreen from './screens/SettingsScreen';
@@ -292,6 +293,9 @@ function AppContent(){
                     }}
                   >
                     <Stack.Screen name="Dashboard" component={DashboardScreen} />
+                    <Stack.Screen name="Practice" component={PracticeScreen} />
+                    <Stack.Screen name="PracticeProfile" component={PracticeProfileScreen} options={{title:"Practice profile"}} />
+                    <Stack.Screen name="PracticeReview" component={PracticeReviewScreen} options={{title:"Complete practice"}} />
                     <Stack.Screen name="Library" component={LibraryScreen} />
                     <Stack.Screen
                       name="Reader"

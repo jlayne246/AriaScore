@@ -1,3 +1,4 @@
+import * as practice from "../../practice/repository";
 import type { SQLiteDatabase } from "expo-sqlite";
 
 import {
@@ -220,6 +221,7 @@ function annotationSnapshot() {
   afterAll(() => jest.restoreAllMocks());
 
   beforeEach(async () => {
+    await db.execAsync("DELETE FROM practice_sessions; DELETE FROM practice_targets;");
     await db.execAsync("DELETE FROM setlist_folders WHERE parent_id IS NOT NULL");
     await db.execAsync("DELETE FROM setlist_folders");
     for (const table of ["music", "setlists", "labels", "reader_settings"]) {
@@ -257,6 +259,51 @@ function annotationSnapshot() {
       INSERT INTO music_settings (music_id, key, value) VALUES (1, 'score', '2');
       INSERT INTO setlist_settings (setlist_id, key, value) VALUES (7, 'setlist', '3');
     `);
+  });
+
+  test("practice targets, completed reviews and pending timers round-trip through backup", async () => {
+    const score=(await practice.listScores()).find(s=>s.id===1)!;
+    const whole=await practice.createTarget(score,"Whole score",null,null,null);
+    const pedals=await practice.createTarget(score,"Pedals",2,4,["pedals"],5);
+    const same=await practice.createTarget(score,"Duplicate",2,4,["pedals","pedals"],5);
+    expect(same.id).toBe(pedals.id);
+    expect((await practice.listTargets()).length).toBe(2);
+    await expect(practice.createTarget(score,"Bad range",4,6,null,5)).rejects.toThrow();
+    await practice.saveProfile(pedals.id,{...practice.defaultProfile,phase:"acquisition",difficulty:5,proficiency:2});
+    const id=await practice.startSession(pedals);
+    await expect(practice.startSession(whole)).rejects.toThrow();
+    await practice.resumeSession(id);
+    await practice.checkpoint(id,120,true);
+    await practice.resumeSession(id);
+    await practice.checkpoint(id,150,true);
+    await practice.requestReview(id,150);
+    await practice.completeSession(id,"good","Practised slowly",60,"2026-12-21");
+    await expect(practice.completeSession(id,"good","",null,"2026-12-21")).rejects.toThrow();
+    expect(await practice.getTarget(pedals.id)).toMatchObject({last_reviewed_on:"2026-12-21"});
+    expect(await practice.getTarget(whole.id)).toMatchObject({last_reviewed_on:null});
+    const pending=await practice.startSession(whole);
+    await practice.resumeSession(pending);
+    await practice.checkpoint(pending,22);
+    const {uri}=await exporter.createBackup();
+    await practice.discardSession(pending);
+    await importer.restoreBackup(uri,restoreOptions);
+    expect(await practice.history()).toEqual([expect.objectContaining({id,active_seconds:150,outcome:"good",notes:"Practised slowly",achieved_tempo:60})]);
+    expect(await practice.pendingSession()).toMatchObject({id:pending,active_seconds:22,status:"paused"});
+    await db.runAsync("DELETE FROM music WHERE id=?",1);
+    expect(await practice.listTargets()).toEqual([]);
+    expect(await practice.pendingSession()).toBeNull();
+    expect(await practice.history()).toEqual([expect.objectContaining({target_id:null,score_title:"Pen",active_seconds:150})]);
+  });
+
+  test("discarded session leaves schedule unchanged and archive cannot strand a pending session",async()=>{
+    const score=(await practice.listScores())[0];
+    const target=await practice.createTarget(score,"Whole score",null,null,null);
+    const id=await practice.startSession(target);
+    await expect(practice.archiveTarget(target.id,true)).rejects.toThrow();
+    await practice.discardSession(id);
+    await practice.archiveTarget(target.id,true);
+    expect(await practice.getTarget(target.id)).toMatchObject({archived:1,last_reviewed_on:null});
+    expect(await practice.history()).toEqual([]);
   });
 
   test("round-trips hidden, locked and empty annotation layers and migrates legacy annotations", async () => {

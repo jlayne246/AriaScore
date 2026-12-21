@@ -1,3 +1,4 @@
+import { snapshotPractice, restorePractice, validatePracticeBackup } from "../practice/backup";
 import type { SQLiteDatabase } from "expo-sqlite";
 
 import type {
@@ -71,6 +72,7 @@ export class BackupRepository {
       const setlistSettings = await repository.getSetlistSettings();
 
       snapshot = {
+        practice: await snapshotPractice(transaction),
         databaseSchemaVersion,
 
         scores,
@@ -361,6 +363,8 @@ export class BackupRepository {
         await repository.restoreReaderSettings(library.readerSettings);
         await repository.restoreMusicSettings(library.musicSettings, restoredMusicIds, warnings);
         await repository.restoreSetlistSettings(library.setlistSettings);
+        validatePracticeBackup(library.practice,new Set(library.scores.map(s=>s.id)));
+        await restorePractice(transaction,library.practice,restoredMusicIds);
 
         // The exclusive Expo connection has its own PRAGMA state.
         if (await transaction.getFirstAsync("PRAGMA foreign_key_check")) {
@@ -412,6 +416,8 @@ export class BackupRepository {
     }
   }
 
+  await this.db.runAsync("DELETE FROM practice_sessions");
+  await this.db.runAsync("DELETE FROM practice_targets");
   await this.db.runAsync(
     "DELETE FROM music_bookmarks"
   );

@@ -1,0 +1,54 @@
+// The practice schema is additive and independent of the library's schema version.
+export const PRACTICE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS practice_targets (
+  id TEXT PRIMARY KEY,
+  music_id INTEGER NOT NULL REFERENCES music(id) ON DELETE CASCADE,
+  identity_key TEXT NOT NULL UNIQUE,
+  label TEXT NOT NULL CHECK(length(trim(label)) > 0),
+  start_page INTEGER, end_page INTEGER,
+  parts_json TEXT NOT NULL DEFAULT 'null',
+  phase TEXT NOT NULL DEFAULT 'exploration' CHECK(phase IN ('exploration','acquisition','consolidation','refinement','performance-ready','maintenance')),
+  difficulty INTEGER CHECK(difficulty BETWEEN 1 AND 5),
+  proficiency INTEGER CHECK(proficiency BETWEEN 1 AND 5),
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK(priority IN ('low','normal','high')),
+  deadline_on TEXT, override_on TEXT,
+  target_tempo INTEGER CHECK(target_tempo BETWEEN 20 AND 400),
+  retention_interval_days INTEGER CHECK(retention_interval_days >= 1),
+  retention_due_on TEXT, last_reviewed_on TEXT, algorithm_version TEXT,
+  archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)),
+  CHECK((start_page IS NULL AND end_page IS NULL) OR
+        (start_page IS NOT NULL AND end_page IS NOT NULL AND start_page >= 1 AND end_page >= start_page))
+);
+CREATE INDEX IF NOT EXISTS idx_practice_targets_music ON practice_targets(music_id, archived);
+CREATE INDEX IF NOT EXISTS idx_practice_targets_due ON practice_targets(archived, retention_due_on);
+CREATE TABLE IF NOT EXISTS practice_sessions (
+  id TEXT PRIMARY KEY,
+  target_id TEXT REFERENCES practice_targets(id) ON DELETE SET NULL,
+  score_title TEXT NOT NULL,
+  target_label TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  completed_at TEXT,
+  active_seconds INTEGER NOT NULL DEFAULT 0 CHECK(active_seconds >= 0),
+  status TEXT NOT NULL CHECK(status IN ('paused','running','review','completed','cancelled')),
+  outcome TEXT CHECK(outcome IN ('again','hard','good','easy')),
+  achieved_tempo INTEGER CHECK(achieved_tempo BETWEEN 20 AND 400),
+  notes TEXT NOT NULL DEFAULT '',
+  review_before_json TEXT, review_after_json TEXT,
+  CHECK(status != 'completed' OR (outcome IS NOT NULL AND completed_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_practice_one_pending
+ON practice_sessions((1)) WHERE status IN ('paused','running','review');
+CREATE INDEX IF NOT EXISTS idx_practice_history ON practice_sessions(completed_at);
+-- Keep immutable session snapshots even on library deletion. Triggers also
+-- protect the exclusive restore connection where FK enforcement can differ.
+CREATE TRIGGER IF NOT EXISTS practice_target_deleted BEFORE DELETE ON practice_targets
+BEGIN
+  UPDATE practice_sessions SET target_id=NULL,
+    status=CASE WHEN status IN ('paused','running','review') THEN 'cancelled' ELSE status END
+    WHERE target_id=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS practice_music_deleted BEFORE DELETE ON music
+BEGIN
+  DELETE FROM practice_targets WHERE music_id=OLD.id;
+END;
+`;
