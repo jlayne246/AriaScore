@@ -9,6 +9,7 @@ import React, {
 
 import {
   Alert,
+  DeviceEventEmitter,
   Modal,
   SafeAreaView,
   StyleSheet,
@@ -490,7 +491,7 @@ export default function MetadataScreen({
     }, [closeLabelModal, newLabelText]);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} onLayout={() => { if (fromOnboarding) requestAnimationFrame(() => requestAnimationFrame(() => DeviceEventEmitter.emit("ariascore.onboardingMetadataReady", route.key))); }}>
       <MetadataEditor
         formData={formData}
         setFormData={setFormData}
