@@ -14,6 +14,8 @@ import landscape from "./assets/preview-landscape.webp";
 import "./styles.css";
 
 const contactEmail = "layneinteractive@gmail.com";
+const betaEmail = `mailto:${contactEmail}?subject=${encodeURIComponent("AriaScore beta testing")}&body=${encodeURIComponent("Hello Layne Interactive,\n\nI would like to join the AriaScore Android beta.\n\nGoogle Play account email: \nAndroid device (optional): \n\nThank you!")}`;
+const betaLink = "https://play.google.com/apps/testing/com.jlayne246.ariascore";
 
 function Feature({ icon, title, children }) {
   return (
@@ -50,20 +52,21 @@ function App() {
         <div className="navLinks">
           <a href="#features">Features</a>
           <a href="#screenshots">Screenshots</a>
+          <a href="#beta">Beta testing</a>
           <a href={`mailto:${contactEmail}`}>Contact</a>
         </div>
       </nav>
 
       <section className="hero">
         <div className="heroCopy">
-          <p className="eyebrow">Coming soon to Android</p>
+          <p className="eyebrow">Now in closed beta on Android</p>
           <h1>Digital sheet music for practice and performance.</h1>
           <p className="lead">
             AriaScore gives musicians a clean tablet-first library for scores,
             setlists, annotations, bookmarks, and built-in musical tools for live performance.
           </p>
           <div className="actions">
-            <a className="primary" href={`mailto:${contactEmail}`}>Contact developer</a>
+            <a className="primary" href="#beta">Join the beta</a>
             <a className="secondary" href="#screenshots">View screenshots</a>
           </div>
         </div>
@@ -121,18 +124,23 @@ function App() {
         </div>
       </section>
 
-      <section className="closing">
+      <section className="closing" id="beta">
         <img src={logo} alt="" />
-        <h2>AriaScore is currently in development.</h2>
-        <p>For early testing interest, feature suggestions, or questions, contact the developer.</p>
-        <a className="primary" href={`mailto:${contactEmail}`}>{contactEmail}</a>
+        <h2>Help shape AriaScore.</h2>
+        <p>Join the free Android closed beta on your phone or tablet. Try AriaScore with your own music and share feedback before the public release.</p>
+        <p>Email Layne Interactive with the address associated with your Google Play account. Once invited, join the test using that same account and remain enrolled for at least 14 consecutive days.</p>
+        <div className="actions betaActions">
+          <a className="primary" href={betaEmail}>Request beta access</a>
+          <a className="secondary" href={betaLink}>Already invited? Join on Google Play</a>
+        </div>
+        <p className="betaContact">Questions or feedback? <a href={`mailto:${contactEmail}`}>{contactEmail}</a></p>
       </section>
 
       <footer>
         <span>© {new Date().getFullYear()} AriaScore</span>
         <a href="/privacy.html">Privacy Policy</a>
         <a href="/terms.html">Terms of Service</a>
-        <span>Developed by Joshua Layne</span>
+        <span>Developed by Layne Interactive</span>
       </footer>
     </main>
   );
