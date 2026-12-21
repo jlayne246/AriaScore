@@ -1,3 +1,4 @@
+import ScreenGuide, {GuideTarget} from "../components/ScreenGuide";
 
 import React, {
   useCallback,
@@ -1292,6 +1293,7 @@ export default function SetlistsScreen() {
   // ----------------------------------
 
   return (
+    <ScreenGuide id="setlists" steps={[{"target":"addMenu","title":"Create setlists and folders","body":"Use the add menu to create a setlist or organise setlists into folders."},{"target":"search","title":"Find setlists","body":"Search for setlists and folders."},{"target":"sortMenu","title":"Sort setlists","body":"Change the order of your setlists."},{"target":"breadcrumbs","title":"Navigate folders","body":"Use the breadcrumb trail to return to a parent folder or the root."}]}>
     <View
       style={[
         styles.container,
@@ -1347,7 +1349,7 @@ export default function SetlistsScreen() {
       />
 
       {!searching && !selectionMode && (
-        <SetlistsBreadcrumb
+        <GuideTarget name="breadcrumbs"><SetlistsBreadcrumb
           breadcrumbs={breadcrumbs}
           onRootPress={() =>
             navigateToLocation({
@@ -1360,7 +1362,7 @@ export default function SetlistsScreen() {
               folderId,
             })
           }
-        />
+        /></GuideTarget>
       )}
 
       <View
@@ -1457,6 +1459,7 @@ export default function SetlistsScreen() {
 
       {renderDialog()}
     </View>
+    </ScreenGuide>
   );
 }
 
