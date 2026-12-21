@@ -27,6 +27,7 @@ interface Props {
 
   confirmLabel?: string;
   confirmDisabled?: boolean;
+  hideCancel?: boolean;
 
   destructive?: boolean;
 
@@ -41,6 +42,7 @@ export default function SetlistDialog({
 
   confirmLabel = "Save",
   confirmDisabled = false,
+  hideCancel = false,
 
   destructive = false,
 
@@ -160,7 +162,7 @@ export default function SetlistDialog({
           </ScrollView>
 
           <View style={styles.actions}>
-            <TouchableOpacity
+            {!hideCancel && <TouchableOpacity
               accessibilityRole="button"
               disabled={busy}
               onPress={handleCancel}
@@ -182,7 +184,7 @@ export default function SetlistDialog({
               >
                 Cancel
               </Text>
-            </TouchableOpacity>
+            </TouchableOpacity>}
 
             <TouchableOpacity
               accessibilityRole="button"

@@ -1,5 +1,6 @@
 
 import React, { ReactNode } from "react";
+import {GuideTarget} from "../ScreenGuide";
 
 import {
   View,
@@ -82,7 +83,7 @@ export default function SetlistsHeader({
         </Text>
 
         <View style={styles.actions}>
-          <TouchableOpacity
+          <GuideTarget name="search"><TouchableOpacity
             style={[
               styles.action,
 
@@ -115,11 +116,11 @@ export default function SetlistsHeader({
                   : colors.text
               }
             />
-          </TouchableOpacity>
+          </TouchableOpacity></GuideTarget>
 
-          {sortMenu}
+          {sortMenu && <GuideTarget name="sortMenu">{sortMenu}</GuideTarget>}
 
-          {addMenu}
+          {addMenu && <GuideTarget name="addMenu">{addMenu}</GuideTarget>}
         </View>
       </View>
     </View>

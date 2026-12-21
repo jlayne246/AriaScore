@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, DeviceEventEmitter, Linking, StyleSheet, Text, View } from 'react-native';
 
 // Imports the navigation capabilitiies
 import {
@@ -37,9 +37,11 @@ import TestComponent from "./components/TestTailwind";
 import { MenuProvider } from 'react-native-popup-menu';
 
 import { RootStackParamList } from './types';
-import { useEffect, useState, useMemo } from 'react';
-import { initDB } from './utils/database';
-import { importPdfFromUri } from './utils/fileUtils';
+import { useEffect, useState, useMemo, useRef } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Onboarding, { ONBOARDING_KEY, REPLAY_ONBOARDING, markOnboardingComplete } from './components/Onboarding';
+import { initDB, getDatabase } from './utils/database';
+import { importPdfFromUri, UploadLocalPDF } from './utils/fileUtils';
 import { importPdfNative } from "./native/AriaScorePdfImport";
 
 import ThemeProvider from "./utils/theme/ThemeProvider";
@@ -99,6 +101,7 @@ function AppContent(){
 
 
     const [dbReady, setDbReady] = useState(false);
+    const [showOnboarding, setShowOnboarding] = useState(false);
     const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent();
 
     console.log("Share intent state:", {
@@ -110,6 +113,17 @@ function AppContent(){
       const start = async () => {
         try {
           await initDB();
+          try {
+            const saved = await AsyncStorage.getItem(ONBOARDING_KEY);
+            if (!saved) {
+              const db = await getDatabase();
+              const existing = await db.getFirstAsync<{ count: number }>("SELECT (SELECT COUNT(*) FROM music) + (SELECT COUNT(*) FROM setlists) + (SELECT COUNT(*) FROM reader_settings) AS count");
+              if (existing?.count) await markOnboardingComplete();
+              else setShowOnboarding(true);
+            }
+          } catch (error) {
+            console.warn("Onboarding state unavailable", error);
+          }
           setDbReady(true);
         } catch (error) {
           console.error("Database startup failed:", error);
@@ -120,12 +134,52 @@ function AppContent(){
     }, []);
 
     useEffect(() => {
+      const subscription = DeviceEventEmitter.addListener(REPLAY_ONBOARDING, () => setShowOnboarding(true));
+      return () => subscription.remove();
+    }, []);
+
+    const onboardingImportBusy = useRef(false);
+    const [onboardingHandoff, setOnboardingHandoff] = useState(false);
+    useEffect(() => {
+      const subscription = DeviceEventEmitter.addListener("ariascore.onboardingMetadataReady", (key: string) => {
+        if (navigationRef.getCurrentRoute()?.key !== key) return;
+        setShowOnboarding(false);
+        setOnboardingHandoff(false);
+        void markOnboardingComplete().catch(console.warn);
+      });
+      return () => subscription.remove();
+    }, []);
+    const finishOnboarding = async (importScore: boolean) => {
+      if (onboardingImportBusy.current) return;
+      if (!importScore) {
+        setShowOnboarding(false);
+        void markOnboardingComplete().catch(console.warn);
+        return;
+      }
+      if (!navigationRef.isReady()) return;
+      onboardingImportBusy.current = true;
+      try {
+        const score = await UploadLocalPDF();
+        if (!score) return;
+        setOnboardingHandoff(true);
+        navigationRef.navigate("Metadata", { ...{ mode: "add", pdfUri: score.uri, originalFilename: score.originalFilename, initialTitle: score.originalFilename.split("/").pop()?.replace(/\.pdf$/i, "") || "Untitled" }, fromOnboarding: true });
+      } catch (error) {
+        setOnboardingHandoff(false);
+        Alert.alert("Import Score", error instanceof Error ? error.message : "Unable to import the selected PDF.");
+      } finally {
+        onboardingImportBusy.current = false;
+      }
+    };
+
+    useEffect(() => {
       const handleSharedPdf = async () => {
         if (!dbReady || !hasShareIntent) return;
 
         const file = shareIntent?.files?.[0];
 
         if (!file || file.mimeType !== "application/pdf") return;
+        setShowOnboarding(false);
+        void markOnboardingComplete().catch(console.warn);
 
         console.log("Share file object:", JSON.stringify(file, null, 2));
 
@@ -188,6 +242,8 @@ function AppContent(){
         // );
 
         const imported = await importPdfNative(url);
+        setShowOnboarding(false);
+        void markOnboardingComplete().catch(console.warn);
 
         console.log("Open-with imported:", imported);
 
@@ -311,6 +367,7 @@ function AppContent(){
                     <Stack.Screen
                       name="Metadata"
                       component={MetadataScreen}
+                      options={({ route }) => route.params?.fromOnboarding ? { animation: "none" } : {}}
                     />
                     <Stack.Screen
                       name="OpenSourceLicenses"
@@ -350,6 +407,8 @@ function AppContent(){
             </PortalProvider>
             
 
+            {showOnboarding && <Onboarding onFinish={finishOnboarding} />}
+            {onboardingHandoff && <View style={{position:"absolute",top:0,bottom:0,left:0,right:0,zIndex:2000,elevation:2000,backgroundColor:colors.background,alignItems:"center",justifyContent:"center",gap:12}}><ActivityIndicator size="large" color={colors.accent}/><Text style={{color:colors.text}}>Opening score…</Text></View>}
             {showDevTools && <DevToolsButton />}
           </View>
         </SafeAreaProvider>

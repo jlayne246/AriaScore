@@ -1,3 +1,4 @@
+import {GuideTarget} from "../ScreenGuide";
 
 import React from "react";
 
@@ -94,7 +95,7 @@ export default function SetlistDetailOverview({
         ))}
       </View>
 
-      <TouchableOpacity
+      <GuideTarget name="perform"><TouchableOpacity
         disabled={disabled}
         onPress={onOpen}
         accessibilityRole="button"
@@ -124,7 +125,7 @@ export default function SetlistDetailOverview({
         >
           Open Setlist
         </Text>
-      </TouchableOpacity>
+      </TouchableOpacity></GuideTarget>
 
       <SetlistNotesSection
         notes={notes}
@@ -143,7 +144,7 @@ export default function SetlistDetailOverview({
           Performance Order
         </Text>
 
-        <TouchableOpacity
+        <GuideTarget name="addScores"><TouchableOpacity
           onPress={onAddScores}
           accessibilityRole="button"
           accessibilityLabel="Add scores"
@@ -165,7 +166,7 @@ export default function SetlistDetailOverview({
           >
             Add Scores
           </Text>
-        </TouchableOpacity>
+        </TouchableOpacity></GuideTarget>
       </View>
     </View>
   );

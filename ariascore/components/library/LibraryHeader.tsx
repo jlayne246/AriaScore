@@ -1,5 +1,6 @@
 
 import React, { ReactNode } from "react";
+import {GuideTarget} from "../ScreenGuide";
 
 import {
   View,
@@ -80,9 +81,9 @@ const LibraryHeader = ({
         </Text>
 
         <View style={styles.actions}>
-          {browseMenu}
+          {browseMenu && <GuideTarget name="browseMenu">{browseMenu}</GuideTarget>}
 
-          <TouchableOpacity
+          <GuideTarget name="search"><TouchableOpacity
             style={[
               styles.action,
               searchOpen && {
@@ -111,13 +112,13 @@ const LibraryHeader = ({
                   : colors.text
               }
             />
-          </TouchableOpacity>
+          </TouchableOpacity></GuideTarget>
 
-          {sortMenu}
+          {sortMenu && <GuideTarget name="sortMenu">{sortMenu}</GuideTarget>}
 
-          {filterMenu}
+          {filterMenu && <GuideTarget name="filterMenu">{filterMenu}</GuideTarget>}
 
-          <TouchableOpacity
+          <GuideTarget name="import"><TouchableOpacity
             style={styles.action}
             onPress={onImport}
             accessibilityRole="button"
@@ -128,7 +129,7 @@ const LibraryHeader = ({
               size={28}
               color={colors.accent}
             />
-          </TouchableOpacity>
+          </TouchableOpacity></GuideTarget>
         </View>
       </View>
     </View>

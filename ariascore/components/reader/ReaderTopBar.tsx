@@ -15,6 +15,8 @@ import { ThemeColors } from "../../utils/theme/types";
 
 interface ReaderTopBarProps {
   onBack: () => void;
+  guideTarget?: string;
+  onGuideLayout?: (x: number, y: number, width: number, height: number) => void;
   libraryMenu: ReactNode;
   bookmarksMenu: ReactNode;
   setlistMenu?: ReactNode;
@@ -83,6 +85,8 @@ const ToolbarButton = ({
 
 const ReaderTopBar = ({
   onBack,
+  guideTarget,
+  onGuideLayout,
   libraryMenu,
   bookmarksMenu,
   setlistMenu,
@@ -101,6 +105,12 @@ const ReaderTopBar = ({
   const styles = useMemo(
     () => createStyles(colors),
     [colors]
+  );
+
+  const target = (name: string, child: ReactNode) => (
+    <View key={name} collapsable={false} ref={node => { if (node && (guideTarget === name || (compact && guideTarget === "utilities" && name === "tools"))) node.measureInWindow((x,y,w,h) => onGuideLayout?.(x,y,w,h)); }}>
+      {child}
+    </View>
   );
 
   return (
@@ -130,25 +140,25 @@ const ReaderTopBar = ({
           />
         )} */}
 
-        {libraryMenu}
+        {target("library", libraryMenu)}
 
-        {bookmarksMenu}
+        {target("bookmarks", bookmarksMenu)}
 
-        {setlistMenu}
+        {target("setlist", setlistMenu)}
       </View>
 
       {/* Centre: Score information */}
-      {scoreInfoMenu}
+      <View collapsable={false} style={{flex:1,minWidth:0}} ref={node => { if (node && guideTarget === "scoreInfo") node.measureInWindow((x,y,w,h) => onGuideLayout?.(x,y,w,h)); }}>{scoreInfoMenu}</View>
 
       {/* Right: Reader utilities */}
       <View style={styles.group}>
-        {performanceMenu}
+        {target("performance", performanceMenu)}
 
-        {annotationsMenu}
+        {target("annotations", annotationsMenu)}
 
-        {!compact && musicUtilitiesMenu}
+        {!compact && target("utilities", musicUtilitiesMenu)}
 
-        {toolsMenu}
+        {target("tools", toolsMenu)}
       </View>
     </View>
   );
