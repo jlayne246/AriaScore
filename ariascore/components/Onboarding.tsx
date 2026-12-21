@@ -26,7 +26,7 @@ function Preview({ index }: { index: number }) {
       {index===2 && n===1 && <View style={{position:"absolute",left:8,right:12,top:8,height:14,backgroundColor:"#e9bb4266",borderRadius:3}}/>}
     </View>)}
   </View>;
-  return <View accessible accessibilityLabel="Illustrative feature preview" style={{width:"100%",maxWidth:400,alignSelf:"center",padding:14,borderRadius:20,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,gap:12}}>
+  return <View accessible accessibilityLabel="Illustrative feature preview" style={{width:"100%",maxWidth:440,alignSelf:"center",padding:14,borderRadius:20,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,gap:12}}>
     <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>{icon(pages[index].icon)}<Text style={{color:c.text,fontWeight:"600"}}>{["AriaScore","Library","Reader","Musical tools","Backups"][index]}</Text>{icon("ellipsis-horizontal")}</View>
     {index===0 || index===2 ? <>{score}<View style={{flexDirection:"row",justifyContent:"space-around"}}>{icon("bookmark-outline")}{icon("list-outline")}{icon("create-outline")}{icon("musical-note-outline")}</View></> : index===1 ? <>
       <View style={{padding:10,backgroundColor:c.surfaceSecondary,borderRadius:8,flexDirection:"row",gap:8}}>{icon("search-outline")}<Text style={{color:c.secondaryText}}>Search your music</Text></View>
@@ -54,15 +54,15 @@ export default function Onboarding({ onFinish }: {onFinish: (importScore: boolea
   );
   return <Modal visible animationType="fade" onRequestClose={()=>onFinish(false)} presentationStyle="fullScreen">
     <SafeAreaView style={{flex:1,backgroundColor:colors.background}}>
-      <View style={{flex:1,width:"100%",maxWidth:wide?960:600,alignSelf:"center",paddingHorizontal:24}}>
+      <View style={{flex:1,width:"100%",maxWidth:wide?960:560,alignSelf:"center",paddingHorizontal:24}}>
         <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
           <Text style={{color:colors.text,fontSize:20,fontWeight:"600"}}>AriaScore</Text>
           {button("Skip",()=>onFinish(false))}
         </View>
-        <ScrollView style={{flex:1}} contentContainerStyle={{flexGrow:1,justifyContent:"center",paddingVertical:16}}>
-          <View {...swipe.panHandlers} style={{flexDirection:wide?"row":"column",alignItems:"center",gap:24}}>
+        <ScrollView style={{flex:1}} contentContainerStyle={{flexGrow:1,justifyContent:"center",paddingVertical:24}}>
+          <View {...swipe.panHandlers} style={{flexDirection:wide?"row":"column",alignItems:"center",gap:wide?32:20}}>
             <View style={{width:wide?"48%":"100%"}}><Preview index={index}/></View>
-            <View style={{flex:wide?1:undefined,width:wide?undefined:"100%",gap:14}}>
+            <View style={{flex:wide?1:undefined,width:wide?undefined:"100%",gap:10}}>
               <Text accessibilityRole="header" style={{fontSize:30,fontWeight:"700",color:colors.text,textAlign:wide?"left":"center"}}>{page.title}</Text>
               <Text style={{fontSize:17,lineHeight:25,color:colors.secondaryText,textAlign:wide?"left":"center"}}>{page.description}</Text>
               {page.details.map(detail=><View key={detail} style={{flexDirection:"row",alignItems:"center",gap:10,padding:12,borderRadius:12,backgroundColor:colors.surfaceSecondary}}>
