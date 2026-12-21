@@ -1,7 +1,7 @@
 # AriaScore Practice System — Living Design Document
 
-**Status:** Proposed; pre-implementation  
-**Last reviewed:** 2026-12-17  
+**Status:** Proposed; isolated R&D prototype (no app integration)
+**Last reviewed:** 2026-12-21
 **Target:** AriaScore 2.x, following the musical utilities preview  
 **Scope:** Product design, data model, scheduling, reader integration and delivery roadmap.
 
@@ -287,3 +287,94 @@ Milestones may be reordered after implementation discovery. Avoid requiring nati
 | 2026-12-17 | Build the page skeleton and local data foundation first; defer reader performance optimization and advanced analytics. | Agreed direction |
 
 Update this log when decisions are accepted, rejected or superseded. Keep implementation status explicit; this document does not indicate that Practice has been implemented.
+
+
+## 14. Research increment 01 — target identity and scheduling (2026-12-21)
+
+The branch prototype is based on the cloud-sync feature line, which contains the
+December 17 design and current cloud deletion handling. It has no production
+navigation, persistence, native dependency, OTA or release configuration changes.
+
+### Model decisions for evaluation
+
+- Use stable atomic part IDs and a sorted canonical set; do not identify parts by
+  display label or implicitly transfer proficiency to a combination. An explicit
+  all-parts selection is represented as null, distinct from named part sets.
+  Persist normalized part membership plus a canonical unique identity in the
+  eventual schema. Validate that segment and part IDs actually belong to a score
+  at repository boundaries; the pure prototype only validates their shape.
+- Use one-based inclusive page ranges; no PDF or setlist modifications.
+- Keep difficulty and proficiency nullable, phase manually controlled, and
+  four-choice outcome separate from all three. Only an explicitly completed
+  target review is eligible to change its retention schedule.
+- Keep civil-calendar dates (YYYY-MM-DD) separate from timestamped session logs.
+  The app must supply the musician's local date; date arithmetic is DST-independent.
+- A deadline advances planned practice but does not rewrite retention state.
+  A manually selected review date overrides the recommendation.
+
+### Heuristic v1
+
+The initial intervals use the phase base (1, 2, 4, 7, 14, 30 days), multipliers
+for the four outcomes and neutral unknown ratings. Subsequent successful
+due-day reviews extend the previous interval by a rating-adjusted growth
+increment; weak reviews shorten it. Intervals are integer days, bounded by
+phase (3, 7, 14, 28, 60, 90). Strong due-day reviews can advance a one-day
+interval by one day; otherwise growth is bounded to approximately 1.8x.
+An Again outcome caps recovery at three days even for long-maintained work.
+Early successful rehearsals do not postpone the retention review, and repeated
+same-day successful reviews cannot inflate intervals. There is no penalty purely
+for lateness. Phase promotion is never automatic.
+
+Planning presently returns a reason, due date, lateness and explicit user
+priority; it does not yet rank a daily queue or propose a duration. The
+deadline rule is intentionally provisional: recommend at least two days before
+the performance, or today within that window. A completed same-day deadline
+rehearsal can still show as due until a planning/session completion policy is
+added. No automatic assessment, notification or phase transition is implied.
+
+### Simulation
+
+Synthetic reviews conducted on due days; fixed phase and ratings for each row.
+
+| Target | Reviews | Resulting intervals (days) |
+| --- | --- | --- |
+| Fugue pages 3–4, pedals only (hard, acquisition) | Again, Hard, Good, Good, Easy, Good | 1, 1, 2, 3, 4, 5 |
+| Same passage, manuals together (consolidation) | Good, Good, Easy, Good | 4, 5, 8, 10 |
+| Familiar hymn, all parts (maintenance) | Good, Easy, Again, Good | 41, 73, 3, 4 |
+
+The simulation exposed two problems with the initial implementation: rounded
+multiplicative intervals could trap difficult targets at one day, and a failed
+maintenance review could leave a recovery date weeks away. Both were corrected
+and regression-tested. These are synthetic results, not evidence of efficacy.
+
+### Integration audit and next increment
+
+- `App.tsx` registers the native navigation stack; the Dashboard quick actions
+  already expose an optional Practice callback. Wire those to an actual screen
+  only as a subsequent P0 change.
+- `utils/database.ts` initializes SQLite with foreign keys, explicit
+  table creation and column migrations. Practice should have its own repository
+  and migration transaction; no practice tables are installed by this prototype.
+- `src/services/backup/backup.repository.ts` explicitly snapshots/replaces
+  known tables rather than cloning SQLite. Extending a schema alone would lose
+  practice data on backup/restore. Test reset and deletion paths, preserve
+  immutable session snapshots, and define backward-compatible backup semantics
+  before activating writes.
+- Cloud sync uses score/setlist payloads, local identity mappings, revisions and
+  deletion handling. Practice will need stable cross-device target/session IDs,
+  tombstones and conflict rules, not raw local numeric music IDs in cloud data.
+  Initial R&D remains local-only; don't partially sync practice.
+
+Next: P0 screen skeleton with real empty states and local repository/schema
+tests (target uniqueness, archival, deletion, backup round trips); then
+session/timer persistence, explicit completion review, due queue, and Reader
+integration. Keep preview and production branches unchanged.
+
+Run the research checks with Node 24 from the repository root:
+```sh
+node --test ariascore/scripts/practice/research.test.mjs
+node ariascore/scripts/practice/simulate.mjs
+```
+
+22 focused pure-domain checks passed; no native build, complete app typecheck,
+SQLite migration, device validation or scientific validation was performed.

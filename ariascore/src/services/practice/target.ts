@@ -1,0 +1,25 @@
+import type { TargetIdentity } from './types';
+
+/** An order-independent identity for exact target matching, not a display label. */
+export function targetKey(target: TargetIdentity): string {
+  if (!Number.isSafeInteger(target.musicId) || target.musicId <= 0) {
+    throw new Error('Invalid music ID');
+  }
+  if (target.segmentId !== null && !target.segmentId.trim()) {
+    throw new Error('Invalid segment ID');
+  }
+  let parts: string[] | null = null;
+  if (target.partIds !== null) {
+    if (!target.partIds.length || target.partIds.some(id => !id.trim())) {
+      throw new Error('Explicit part sets must be nonempty');
+    }
+    parts = [...new Set(target.partIds)].sort();
+  }
+  return JSON.stringify([target.musicId, target.segmentId, parts]);
+}
+
+/** Page ranges are inclusive and one-based, like the reader UI. */
+export function validPracticeRange(start: number, end: number, pages: number): boolean {
+  return [start, end, pages].every(Number.isSafeInteger)
+    && start >= 1 && end >= start && end <= pages;
+}
