@@ -31,6 +31,7 @@ export type RootStackParamList = {
     setlistId?: number;
   };
   Metadata: {
+    fromOnboarding?: boolean;
     mode: "add" | "edit" | "view";
     musicId?: number;
     pdfUri?: string;
