@@ -7,12 +7,13 @@ import {useSafeAreaInsets} from "react-native-safe-area-context";
 
 type Step={target:string;title:string;body:string};
 type Rect={x:number;y:number;width:number;height:number};
-const Targets=createContext<React.MutableRefObject<Record<string,View|null>>|null>(null);
+const Targets=createContext<React.MutableRefObject<Record<string,View|null>>[]>([]);
 export function GuideTarget({name,children,flex=false}:{name:string;children:React.ReactNode;flex?:boolean}){
  const targets=useContext(Targets);
- return <View collapsable={false} style={flex?{flex:1}:undefined} ref={node=>{if(targets)targets.current[name]=node;}}>{children}</View>;
+ return <View collapsable={false} style={flex?{flex:1}:undefined} ref={node=>{for(const target of targets)target.current[name]=node;}}>{children}</View>;
 }
 export default function ScreenGuide({id,steps,children,enabled=true,actionLabel,onAction}:{id:string;steps:Step[];children:React.ReactNode;enabled?:boolean;actionLabel?:string;onAction?:()=>void}){
+ const parents=useContext(Targets);
  const targets=useRef<Record<string,View|null>>({});
  const focused=useIsFocused();
  const {colors}=useAppTheme();
@@ -23,10 +24,10 @@ export default function ScreenGuide({id,steps,children,enabled=true,actionLabel,
  const key="ariascore.screenGuide."+id+".v1";
  useEffect(()=>{let active=true;if(focused&&enabled)AsyncStorage.getItem(key).then(v=>{if(active&&!v)setIndex(0);}).catch(console.warn);return()=>{active=false;};},[focused,key,enabled]);
  const step=steps[index];
- useEffect(()=>{setRect(null);if(!focused||!step)return;let active=true;const frame=requestAnimationFrame(()=>{targets.current[step.target]?.measureInWindow((x,y,width,height)=>{if(active&&width>0&&height>0)setRect({x,y,width,height});});});return()=>{active=false;cancelAnimationFrame(frame);};},[focused,index,width,height,step?.target]);
+ useEffect(()=>{setRect(null);if(!focused||!enabled||!step)return;let active=true;const frame=requestAnimationFrame(()=>{targets.current[step.target]?.measureInWindow((x,y,width,height)=>{if(active&&width>0&&height>0)setRect({x,y,width,height});});});return()=>{active=false;cancelAnimationFrame(frame);};},[focused,enabled,index,width,height,step?.target]);
  const close=()=>{setIndex(-1);void AsyncStorage.setItem(key,"1").catch(console.warn);};
  const shade=(style:object)=><View pointerEvents="none" style={[{position:"absolute",backgroundColor:"rgba(0,0,0,0.65)"},style]}/>;
- return <Targets.Provider value={targets}>{children}
+ return <Targets.Provider value={[...parents,targets]}>{children}
  <Modal visible={focused&&enabled&&!!step} transparent animationType="none" statusBarTranslucent onRequestClose={close}>
  <View style={{flex:1}}>
  {rect?<>{shade({top:0,left:0,right:0,height:rect.y})}{shade({top:rect.y,left:0,width:rect.x,height:rect.height})}{shade({top:rect.y,left:rect.x+rect.width,right:0,height:rect.height})}{shade({top:rect.y+rect.height,left:0,right:0,bottom:0})}<View pointerEvents="none" style={{position:"absolute",left:rect.x,top:rect.y,width:rect.width,height:rect.height,borderWidth:2,borderColor:colors.accent,borderRadius:10}}/></>:shade(StyleSheet.absoluteFillObject)}
