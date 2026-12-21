@@ -1,11 +1,16 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { BookOpen, Bookmark, Library, ListMusic, Search, SlidersHorizontal } from "lucide-react";
+import { Archive, BookOpen, Bookmark, Library, ListMusic, Music2, PenLine, Search, SlidersHorizontal } from "lucide-react";
 import logo from "./assets/logo.png";
-import home from "./assets/home.png";
-import library from "./assets/library.png";
-import reader from "./assets/reader.png";
-import metadata from "./assets/metadata.png";
+import home from "./assets/preview-home.webp";
+import library from "./assets/preview-library.webp";
+import reader from "./assets/preview-reader.webp";
+import setlists from "./assets/preview-setlists.webp";
+import annotation from "./assets/preview-annotation.webp";
+import keyboard from "./assets/preview-keyboard.webp";
+import metronome from "./assets/preview-metronome.webp";
+import backup from "./assets/preview-backup.webp";
+import landscape from "./assets/preview-landscape.webp";
 import "./styles.css";
 
 const contactEmail = "layneinteractive@gmail.com";
@@ -24,7 +29,7 @@ function Shot({ image, title, description }) {
   return (
     <article className="shotCard">
       <div className="shotFrame">
-        <img src={image} alt={title} />
+        <img src={image} alt={title} loading="lazy" decoding="async" />
       </div>
       <div className="shotText">
         <h3>{title}</h3>
@@ -55,7 +60,7 @@ function App() {
           <h1>Digital sheet music for practice and performance.</h1>
           <p className="lead">
             AriaScore gives musicians a clean tablet-first library for scores,
-            setlists, bookmarks, metadata, and live performance.
+            setlists, annotations, bookmarks, and built-in musical tools for live performance.
           </p>
           <div className="actions">
             <a className="primary" href={`mailto:${contactEmail}`}>Contact developer</a>
@@ -79,19 +84,26 @@ function App() {
           <Feature icon={<Bookmark size={24} />} title="Bookmarks">Mark important pages and return to them quickly during practice or performance.</Feature>
           <Feature icon={<Search size={24} />} title="Search">Find repertoire quickly as your digital library grows.</Feature>
           <Feature icon={<SlidersHorizontal size={24} />} title="Filters">Narrow your library by category and keep large collections manageable.</Feature>
+          <Feature icon={<PenLine size={24} />} title="Annotations">Mark up scores using pens, highlighters, and annotation layers.</Feature>
+          <Feature icon={<Music2 size={24} />} title="Musical tools">Access a metronome and pitch keyboard while reading your music.</Feature>
+          <Feature icon={<Archive size={24} />} title="Backups">Save and restore portable copies of your library and performance materials.</Feature>
         </div>
       </section>
 
       <section id="screenshots" className="screenshots">
         <div className="sectionTitle">
-          <p className="eyebrow">Actual app screens</p>
+          <p className="eyebrow">From the current preview build</p>
           <h2>Minimal interface. Maximum focus on the score.</h2>
         </div>
         <div className="shotGrid">
           <Shot image={home} title="Start from your recent music" description="Open your library, manage sets, or add new scores from a simple home screen." />
           <Shot image={library} title="Browse and search your library" description="Keep a growing collection usable with search, filters, metadata, and clean score rows." />
           <Shot image={reader} title="Perform from a full-page reader" description="Read the score clearly, turn pages quickly, jump around, annotate, and access bookmarks." />
-          <Shot image={metadata} title="Capture meaningful information about your scores" description="Store composer, arranger, genre, key signature, time signature, and document type." />
+          <Shot image={setlists} title="Prepare your performances" description="Group your music into setlists and folders for rehearsals, services and recitals." />
+          <Shot image={annotation} title="Make the score your own" description="Mark important passages and organise annotations in layers." />
+          <Shot image={metronome} title="Keep your tempo" description="Set tempo, beat units, accents and subdivisions without leaving the reader." />
+          <Shot image={keyboard} title="Find your starting note" description="Open the pitch keyboard beside the score." />
+          <Shot image={backup} title="Keep your music safe" description="Export and restore portable library backups." />
         </div>
       </section>
 
@@ -105,9 +117,7 @@ function App() {
           </p>
         </div>
         <div className="deviceRow">
-          <img src={library} alt="Library screen" />
-          <img src={reader} alt="Reader screen" />
-          <img src={metadata} alt="Metadata screen" />
+          <img src={landscape} alt="Two-page view of Bach’s Prelude in C major in AriaScore’s landscape reader" loading="lazy" decoding="async" />
         </div>
       </section>
 
