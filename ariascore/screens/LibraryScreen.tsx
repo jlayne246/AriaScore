@@ -634,7 +634,7 @@ const LibraryScreen = () => {
 
       AppAlert.alert(
         "Delete Score",
-        "Unable to delete the selected score."
+        error instanceof Error ? error.message : "Unable to delete the selected score."
       );
     }
   };
@@ -662,7 +662,7 @@ const LibraryScreen = () => {
 
         AppAlert.alert(
           "Delete Score",
-          "Unable to delete the selected score."
+          error instanceof Error ? error.message : "Unable to delete the selected score."
         );
       }
     };
@@ -801,7 +801,7 @@ const LibraryScreen = () => {
       selectionMode={bulkSelection} selected={!!cloud&&selectedCloudIds.has(cloud.cloudId)} onToggleSelection={cloud&&item.id!=null?()=>toggleSelected(cloud.cloudId):undefined}
       onOpen={()=>openPDF(item)}
       onDelete={()=>{if(item.id!=null)handleDelete(item.id);}}
-      deleteMessage={r?"This removes the local copy and its local data. The cloud copy remains available; unpublished local changes may be lost.":undefined}
+      deleteMessage={r?"This removes the score from this device and stops automatic downloads. The cloud copy remains available for manual download. Unpublished local changes may be lost.":undefined}
       onShare={cloudOnly?undefined:()=>setExportItem(item)}
       onToggleFavourite={item.id!=null?()=>handleToggleFavourite(item.id):undefined}
       favouriteBusy={item.id!=null&&busyFavouriteIds.includes(item.id)}/>;

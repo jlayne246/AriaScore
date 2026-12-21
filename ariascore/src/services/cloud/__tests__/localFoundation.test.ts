@@ -1,6 +1,8 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import { CLOUD_ID_TABLES, getCloudIdentity, migrateCloudIdentities } from "../localIdentity";
-import { CloudOutbox, createCloudOutbox } from "../outbox";
+import { CloudOutbox, createCloudOutbox, scopeKey } from "../outbox";
+import { createRevisionStore, RevisionStore } from "../revisionStore";
+import { createLocalDeletionStore, deleteLocalEntity, isLocallyDeleted, clearLocalDeletion, applySetlistDeletions, missingCloudEntityIds } from "../localDeletion";
 import type { CloudRevision } from "../types";
 import { MemoryCloudLibrary, MemoryCloudProvider } from "../testing/MemoryCloudProvider";
 
@@ -163,5 +165,80 @@ describe("simulated cloud transport", () => {
     expect(await b.getQuota()).toEqual({ usedBytes: 4, limitBytes: 4 });
     await expect(a.createImmutableObject("c", "local-b", "application/pdf")).rejects.toThrow("Cloud storage full");
     await expect(a.createImmutableObject("a", "local-b", "application/pdf")).rejects.toThrow("collision");
+  });
+});
+
+describe("explicit deletion intent",()=>{
+  let raw:NativeDb;
+  let db:SQLiteDatabase;
+  const entity={kind:"setlist" as const,id:"list-a"};
+  const payload={name:"Sunday",description:null,notes:null,entries:[],memberships:[],folders:[]};
+  const original:CloudRevision={schemaVersion:1,entity,revisionId:"list-original",deviceId:"device-a",parentRevisionIds:[],operation:"put",value:payload};
+  const deletion:CloudRevision={schemaVersion:1,entity,revisionId:"list-deleted",deviceId:"device-b",parentRevisionIds:["list-original"],operation:"delete"};
+  const context={scope,device:"device-b",revisionId:"list-deleted"};
+  beforeEach(async()=>{
+    raw=new native!.DatabaseSync(":memory:");
+    db=connection(raw);
+    raw.exec(`PRAGMA foreign_keys=ON;
+      CREATE TABLE music(id INTEGER PRIMARY KEY,cloud_id TEXT);
+      CREATE TABLE setlists(id INTEGER PRIMARY KEY,cloud_id TEXT,name TEXT,description TEXT,notes TEXT);
+      CREATE TABLE music_setlists(id INTEGER PRIMARY KEY,cloud_id TEXT,music_id INTEGER REFERENCES music(id) ON DELETE CASCADE,setlist_id INTEGER REFERENCES setlists(id) ON DELETE CASCADE,position INTEGER,entry_title TEXT,notes TEXT,start_page INTEGER,end_page INTEGER);
+      CREATE TABLE setlist_folders(id INTEGER PRIMARY KEY,cloud_id TEXT,name TEXT,parent_id INTEGER);
+      CREATE TABLE setlist_folder_memberships(folder_id INTEGER,setlist_id INTEGER REFERENCES setlists(id) ON DELETE CASCADE);
+      CREATE TABLE cloud_extra_baselines(scope TEXT,kind TEXT,cloud_id TEXT,revision_id TEXT,payload TEXT);
+      INSERT INTO music VALUES(1,'score-a');
+      INSERT INTO setlists VALUES(1,'list-a','Sunday',NULL,NULL);`);
+    await createRevisionStore(db);
+    await createLocalDeletionStore(db);
+    await new RevisionStore(db,scope).record(original);
+    await db.runAsync("INSERT INTO cloud_extra_baselines VALUES(?,?,?,?,?)",scopeKey(scope),"setlist","list-a",original.revisionId,JSON.stringify(payload));
+  });
+  afterEach(()=>raw.close());
+  it("retains a local score removal across reconnect and allows explicit restoration",async()=>{
+    await new RevisionStore(db,scope).record(revision());
+    await deleteLocalEntity(db,"score",1);
+    expect(await missingCloudEntityIds(db,scope,"score")).toEqual([]);
+    expect(await isLocallyDeleted(connection(raw),"score","score-a")).toBe(true);
+    expect(await db.getFirstAsync("SELECT * FROM music WHERE id=1")).toBeNull();
+    expect(await new CloudOutbox(db,scope).pending()).toEqual([]);
+    await clearLocalDeletion(db,"score","score-a");
+    expect(await missingCloudEntityIds(db,scope,"score")).toEqual([{entity_id:"score-a"}]);
+    expect(await isLocallyDeleted(db,"score","score-a")).toBe(false);
+  });
+  it("records a synced setlist deletion in the durable outbox atomically",async()=>{
+    await deleteLocalEntity(db,"setlist",1,context);
+    expect(await db.getFirstAsync("SELECT * FROM setlists WHERE id=1")).toBeNull();
+    expect(await isLocallyDeleted(db,"setlist","list-a")).toBe(true);
+    expect((await new CloudOutbox(connection(raw),scope).pending()).map(x=>x.revision)).toEqual([deletion]);
+    expect(await new RevisionStore(db,scope).resolve(entity)).toEqual({status:"current",head:deletion});
+  });
+  it("does not erase a concurrent cloud edit",async()=>{
+    await new RevisionStore(db,scope).record({...original,revisionId:"list-edited",parentRevisionIds:[original.revisionId],value:{...payload,name:"Changed"}});
+    await deleteLocalEntity(db,"setlist",1,context);
+    expect((await new RevisionStore(db,scope).resolve(entity)).status).toBe("conflict");
+  });
+  it("applies a confirmed remote delete but retains library scores",async()=>{
+    await new RevisionStore(db,scope).record(deletion);
+    expect(await applySetlistDeletions(db,scope)).toEqual({changed:1,needsReview:0});
+    expect(await db.getFirstAsync("SELECT * FROM setlists WHERE id=1")).toBeNull();
+    expect(await db.getFirstAsync("SELECT * FROM music WHERE id=1")).not.toBeNull();
+  });
+  it("preserves an unsynced local setlist edit when another device deletes it",async()=>{
+    raw.exec("UPDATE setlists SET name='Local edit' WHERE id=1");
+    await new RevisionStore(db,scope).record(deletion);
+    expect(await applySetlistDeletions(db,scope)).toEqual({changed:0,needsReview:1});
+    expect(await db.getFirstAsync("SELECT * FROM setlists WHERE id=1")).not.toBeNull();
+  });
+  it("prevents a score deletion from silently removing synced setlist entries",async()=>{
+    raw.exec("INSERT INTO music_setlists VALUES(1,'entry-a',1,1,0,NULL,NULL,NULL,NULL)");
+    await expect(deleteLocalEntity(db,"score",1)).rejects.toThrow("Remove this score from its setlists first");
+    expect(await isLocallyDeleted(db,"score","score-a")).toBe(false);
+    expect(await db.getFirstAsync("SELECT * FROM music_setlists WHERE id=1")).not.toBeNull();
+  });
+  it("suppresses a local setlist deletion with no connected scope without publishing a tombstone",async()=>{
+    await deleteLocalEntity(db,"setlist",1);
+    expect(await missingCloudEntityIds(db,scope,"setlist")).toEqual([]);
+    expect(await isLocallyDeleted(db,"setlist","list-a")).toBe(true);
+    expect(await new CloudOutbox(db,scope).pending()).toEqual([]);
   });
 });
