@@ -35,6 +35,12 @@
       "channel": "preview",
       "environment": "preview"
     },
+    "preview-emulator": {
+      "extends": "preview",
+      "android": {
+        "gradleCommand": ":app:assemblePreviewRelease -PreactNativeArchitectures=x86_64"
+      }
+    },
     "diagnostic": {
       "developmentClient": false,
       "distribution": "internal",
@@ -114,6 +120,7 @@
   "submit": {
     "beta": {
       "android": {
+        "applicationId": "com.jlayne246.ariascore",
         "track": "alpha",
         "releaseStatus": "draft"
       }
