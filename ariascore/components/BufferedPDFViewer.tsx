@@ -1246,12 +1246,11 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [guideStep, setGuideStep] = useState<number | null>(null);
   const guideRoot = useRef<View>(null);
   const [guideRect,setGuideRect] = useState<{x:number;y:number;width:number;height:number;step:number}|null>(null);
-  const guideSteps = [
+  const guideSteps = context ? [{title:"Navigate your setlist",body:"Use the setlist menu to jump between scores. At the end of a score, advance to the next entry in your performance order.",region:"setlist"}] : [
     {title:"Turn pages",body:"Tap the left or right edge when Tap Zones is enabled.",region:"edges"},
     {title:"Show or hide controls",body:"Tap the centre of the score to reveal or hide the reader controls.",region:"centre"},
     {title:"Browse your library",body:"Open another score from your library.",region:"library"},
     {title:"Bookmark your place",body:"Open the bookmarks menu to save or revisit a page.",region:"bookmarks"},
-    {title:"Navigate setlists",body:"Open the setlist menu to navigate your performance.",region:"setlist"},
     {title:"Score information",body:"Tap the score title to view its details and edit its metadata.",region:"scoreInfo"},
     {title:"Annotate your score",body:"Open the annotation menu in the toolbar to mark your music.",region:"annotations"},
     {title:"Musical tools",body:"Open the musical utilities or tools menu for the metronome and pitch tools.",region:"utilities"},
@@ -4433,9 +4432,9 @@ const handleDeleteBookmark = async (
 
 
   useEffect(() => {
-    if (!isFocused || effectivePerformanceMode || context) return;
+    if (!isFocused || (effectivePerformanceMode && !context)) return;
     let active = true;
-    void AsyncStorage.getItem("ariascore.readerGuide.v2").then(seen => {
+    void AsyncStorage.getItem(context ? "ariascore.readerGuide.setlist.v1" : "ariascore.readerGuide.v2").then(seen => {
       if (active && !seen) setGuideStep(0);
     }).catch(console.warn);
     return () => { active = false; };
@@ -4450,7 +4449,7 @@ const handleDeleteBookmark = async (
   }, [guideStep]);
   const finishGuide = () => {
     setGuideStep(null);
-    void AsyncStorage.setItem("ariascore.readerGuide.v2","1").catch(console.warn);
+    void AsyncStorage.setItem(context ? "ariascore.readerGuide.setlist.v1" : "ariascore.readerGuide.v2","1").catch(console.warn);
     showChromeTemporarily();
   };
   // console.log("thumbnailPages:", thumbnailPages.length, "totalPages:", totalPages);
