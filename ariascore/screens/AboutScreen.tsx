@@ -1,6 +1,7 @@
 import React, { useLayoutEffect } from "react";
 import {
   ScrollView,
+  Alert,
   Text,
   Image,
   View,
@@ -248,10 +249,22 @@ export default function AboutScreen() {
             color: colors.secondaryText,
           }}
         >
-          Your music library and metadata are stored locally on your device.
-          Imported PDFs are not uploaded unless you explicitly enable a backup
-          feature.
+          Your music library is stored locally on your device. Optional Google Drive
+          synchronisation and backups transfer data only as configured by you.
         </Text>
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => {
+            void Linking.openURL("https://ariascore.vercel.app/privacy.html").catch(() =>
+              Alert.alert("Unable to open privacy policy", "Visit ariascore.vercel.app/privacy.html in your browser.")
+            );
+          }}
+          style={{ marginTop: 12 }}
+        >
+          <Text style={{ fontSize: 16, fontWeight: "700", color: colors.accent }}>
+            Privacy Policy
+          </Text>
+        </Pressable>
       </View>
 
       <View
