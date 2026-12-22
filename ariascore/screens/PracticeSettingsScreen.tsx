@@ -9,7 +9,7 @@ import { AppAlert } from '../utils/appAlert';
 import SettingsSection from '../components/settings/SettingsSection';
 import SettingsSegmentedRow from '../components/settings/SettingsSegmentedRow';
 import { PracticeKeyboardViewport, PracticeFormScroll, usePracticeFieldFocus } from '../components/practice/PracticeKeyboard';
-import { PHASE_ORDER, reviewTarget } from '../src/services/practice/scheduler';
+import { defaultReviewScheme, PHASE_ORDER, reviewTarget } from '../src/services/practice/scheduler';
 import { defaultPracticePreferences, loadPracticePreferences, savePracticePreferences, type PracticePreferences } from '../src/services/practice/preferences';
 import type { Phase } from '../src/services/practice/types';
 

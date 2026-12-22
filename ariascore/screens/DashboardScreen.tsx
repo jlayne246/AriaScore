@@ -15,7 +15,8 @@ import {
   ActivityIndicator,
   RefreshControl,
   StyleSheet,
-  } from "react-native";
+  Platform,
+} from "react-native";
 
 import {
   useFocusEffect,
