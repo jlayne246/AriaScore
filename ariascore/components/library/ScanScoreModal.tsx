@@ -133,6 +133,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const owned = useRef(new Set<string>());
   const sequence = useRef(0);
   const pickerShown = useRef(false);
+  const [startingPicker, setStartingPicker] = useState(initialMode === "photos");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState("");
   const lock = useRef(false);
@@ -150,13 +151,16 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       validateScanBatch(next); update(next);
     } catch (e) { owned.current.delete(uri); throw e; }
   };
-  const choose = async () => {
+  const choose = async (initial = false) => {
     if (lock.current) return;
     lock.current = true; setBusy("Selecting photos…");
     const newOwned: string[] = [];
+    let cancelSession = false;
     try {
       const result = await DocumentPicker.getDocumentAsync({ type: ["image/jpeg", "image/png"], multiple: true, copyToCacheDirectory: true });
-      if (!result.canceled) {
+      if (result.canceled) {
+        cancelSession = initial && pagesRef.current.length === 0;
+      } else {
         for (const asset of result.assets) {
           if (FS.cacheDirectory && asset.uri.startsWith(FS.cacheDirectory) && !owned.current.has(asset.uri)) {
             owned.current.add(asset.uri); newOwned.push(asset.uri);
@@ -169,7 +173,11 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     } catch (e) {
       for (const uri of newOwned) { owned.current.delete(uri); void removeTemp(uri); }
       report(e);
-    } finally { lock.current = false; setBusy(""); }
+    } finally {
+      lock.current = false; setBusy("");
+      if (cancelSession) onClose();
+      else if (initial) setStartingPicker(false);
+    }
   };
   const move = (i: number, delta: number) => {
     const next = [...pagesRef.current];
@@ -223,7 +231,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     </View>}
   </View>;
   return <Modal visible animationType="slide" onShow={() => {
-    if (initialMode === "photos" && !pickerShown.current) { pickerShown.current = true; void choose(); }
+    if (initialMode === "photos" && !pickerShown.current) { pickerShown.current = true; void choose(true); }
   }} onRequestClose={close}>
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={[styles.header, { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.separator }]}>
@@ -231,7 +239,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
         <Text style={[styles.headerTitle, { color: colors.text }]}>Scan music</Text>
         {!!pages.length && <Text style={{ color: colors.secondaryText, fontSize: 13, paddingRight: 14 }}>{pages.length} {pages.length === 1 ? "page" : "pages"}</Text>}
       </View>
-      {camera ? <Capture onPhoto={capture} onDone={() => setCamera(false)} enabled={!limitReached} count={pages.length} onBusy={setCameraBusy}/> : <>
+      {startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} onDone={() => setCamera(false)} enabled={!limitReached} count={pages.length} onBusy={setCameraBusy}/> : <>
         <FlatList key={columns} data={pages} numColumns={columns} keyExtractor={p => p.id}
           keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 24 }}
           columnWrapperStyle={columns > 1 ? { gap: 12 } : undefined}

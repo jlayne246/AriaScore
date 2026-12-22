@@ -1,5 +1,6 @@
 import { AppAlert } from "../utils/appAlert";
 import ScoreImportMenu, { type ScoreImportAction } from "../components/library/ScoreImportMenu";
+import ScanScoreModal from "../components/library/ScanScoreModal";
 
 import React, {
   useCallback,
@@ -302,12 +303,13 @@ const DashboardScreen = () => {
     [navigation]
   );
 
+  const [scanMode, setScanMode] = useState<"camera" | "photos" | null>(null);
   const scanEnabled = Platform.OS === "android" && process.env.EXPO_PUBLIC_BUILD_MODE === "preview";
   const selectImport = useCallback((action: ScoreImportAction) => {
     if (importingRef.current) return;
     if (action === "pdf") { void handleImport(); return; }
-    navigation.navigate("Library", { initialScanMode: action });
-  }, [handleImport, navigation]);
+    setScanMode(action);
+  }, [handleImport]);
 
   // -----------------------------
   // Primary navigation
@@ -586,6 +588,15 @@ const DashboardScreen = () => {
         },
       ]}
     >
+      {scanMode && <ScanScoreModal initialMode={scanMode} onClose={() => setScanMode(null)}
+        onComplete={file => {
+          setScanMode(null);
+          navigation.navigate("Metadata", {
+            mode: "add", pdfUri: file.uri,
+            initialTitle: file.originalFilename.replace(/\.pdf$/i, ""),
+            originalFilename: file.originalFilename,
+          });
+        }} />}
       <DashboardHeader
         onImport={handleImport}
         importMenu={scanEnabled ? <ScoreImportMenu onSelect={selectImport} disabled={importing} /> : undefined}
