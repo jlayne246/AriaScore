@@ -39,9 +39,6 @@ import DeleteModal from "./DeleteModal";
 type Props = {
   item: MusicItemWithAllData;
 
-  onDelete:
-    (id: number | undefined) => void;
-
   onShare?:
     (id: number | undefined) => void;
 
@@ -66,7 +63,16 @@ type Props = {
   selectionMode?:boolean;
   selected?:boolean;
   onToggleSelection?:()=>void;
-};
+} & (
+  | { onDelete: (id: number | undefined) => void; pickerAction?: never }
+  | { onDelete?: never; pickerAction: {
+      label: string;
+      accessibilityLabel?: string;
+      icon: keyof typeof Ionicons.glyphMap;
+      onPress: () => void;
+      disabled?: boolean;
+    } }
+);
 
 
 function MusicMenuItem({
@@ -124,6 +130,7 @@ type NavigationProp =
 const MusicItemCard: React.FC<Props> = ({
   item,
   onDelete,
+  pickerAction,
   onShare,
   onOpen,
   deleteTitle,
@@ -167,6 +174,8 @@ const MusicItemCard: React.FC<Props> = ({
     useState(false);
 
   useEffect(() => {
+    let alive = true;
+    setThumbnailUri("");
     const loadDocumentData = async () => {
       if (!item.uri || cloudOnly) { setThumbnailUri(""); return; }
 
@@ -178,13 +187,14 @@ const MusicItemCard: React.FC<Props> = ({
           height: 300,
         });
 
-        setThumbnailUri(result.uri);
+        if (alive) setThumbnailUri(result.uri);
       } catch (error) {
         console.error("Failed to load PDF thumbnail:", error);
       }
     };
 
     loadDocumentData();
+    return () => { alive = false; };
   }, [item.uri, cloudOnly]);
 
   const metadata = item.metadata;
@@ -221,7 +231,7 @@ const MusicItemCard: React.FC<Props> = ({
 
   const isFavourite =
     item.is_favourite === 1;
-  const libraryLayout = libraryHeight !== undefined;
+  const libraryLayout = libraryHeight !== undefined || !!pickerAction;
   const cardStyle: ViewStyle = {
     flexDirection: "row",
     backgroundColor: colors.background,
@@ -357,6 +367,38 @@ const MusicItemCard: React.FC<Props> = ({
     </>
   );
 
+  // A picker selects a score; it never opens the library management menu.
+  if (pickerAction) {
+    return (
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={[
+          pickerAction.accessibilityLabel ?? pickerAction.label,
+          resolvedTitle, resolvedSubtitle, ...detailParts,
+        ].filter(Boolean).join(", ")}
+        accessibilityState={{ disabled: !!pickerAction.disabled }}
+        disabled={pickerAction.disabled}
+        onPress={pickerAction.onPress}
+        activeOpacity={0.75}
+        style={[cardStyle, {
+          height: undefined,
+          minHeight: 132,
+          backgroundColor: colors.background,
+          borderWidth: 1,
+          borderColor: colors.separator,
+          paddingHorizontal: 10,
+          opacity: pickerAction.disabled ? 0.5 : 1,
+        }]}
+      >
+        {scoreContent}
+        <View style={{ alignItems: "center", justifyContent: "center", minWidth: 48, marginLeft: 8, gap: 4 }}>
+          <Ionicons name={pickerAction.icon} size={26} color={colors.accent} />
+          <Text style={{ fontSize: 11, color: colors.accent, fontWeight: "600" }}>{pickerAction.label}</Text>
+        </View>
+      </TouchableOpacity>
+    );
+  }
+
   const menu = (
       <Menu onClose={handleMenuClose}>
         <MenuTrigger
@@ -470,7 +512,7 @@ const MusicItemCard: React.FC<Props> = ({
 
         onDelete={(id) => {
           setShowDeleteConfirmation(false);
-          onDelete(id);
+          onDelete?.(id);
         }}
 
         confirmLabel={deleteConfirmLabel}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Keyboard, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, Keyboard, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +9,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { PracticeKeyboardViewport, PracticeFormScroll, usePracticeFieldFocus } from '../components/practice/PracticeKeyboard';
 import { useAppTheme } from '../utils/theme/useAppTheme';
 import { AppAlert } from '../utils/appAlert';
-import type { RootStackParamList } from '../types';
+import type { MusicItemWithAllData, RootStackParamList } from '../types';
+import MusicItemCard from '../components/MusicItemCard';
+import { getMusicWithAllData, initDB } from '../utils/database';
+import { getScoreTitle, getScoreContributors } from '../utils/library/attribution';
+import { targetKey } from '../src/services/practice/target';
 import AriaScorePdfRenderer from '../native/AriaScorePdfRenderer';
 import * as practice from '../src/services/practice/repository';
 import type { ProfileFields, Score, Session, Target } from '../src/services/practice/repository';
@@ -100,11 +104,6 @@ function Sheet({title,onClose,children}:{title:string;onClose:()=>void;children:
   const close=()=>{Keyboard.dismiss();onClose();};
   return <Modal visible animationType="slide" transparent onRequestClose={close}><PracticeKeyboardViewport style={{backgroundColor:'rgba(0,0,0,.45)'}} contentStyle={{justifyContent:'flex-end'}}><View style={{backgroundColor:colors.surface,borderTopLeftRadius:22,borderTopRightRadius:22,padding:16,paddingBottom:insets.bottom+16,maxHeight:'90%',flexShrink:1,width:'100%',maxWidth:720,alignSelf:'center',gap:12}}><View style={styles.line}><View style={{flex:1}}><Heading>{title}</Heading></View><IconAction icon="close" label="Close" onPress={close}/></View>{children}</View></PracticeKeyboardViewport></Modal>;
 }
-function ScoreThumb({score}:{score:Score}){
-  const {colors}=useAppTheme();const [uri,setUri]=useState('');
-  useEffect(()=>{let alive=true;setUri('');void AriaScorePdfRenderer.renderPage({pdfPath:score.uri,page:1,width:100,height:140}).then(r=>{if(alive)setUri(r.uri);}).catch(()=>{});return()=>{alive=false;};},[score.uri]);
-  return <View style={{width:44,height:60,borderRadius:4,backgroundColor:colors.surfaceSecondary,overflow:'hidden',alignItems:'center',justifyContent:'center'}}>{uri?<Image source={{uri}} resizeMode="contain" style={{width:44,height:60}}/>:<Ionicons name="musical-notes-outline" size={23} color={colors.secondaryText}/>}</View>;
-}
 function DateField({label,value,onChange}:{label:string;value:string;onChange:(s:string)=>void}){
   const {colors}=useAppTheme();const [open,setOpen]=useState(false),[month,setMonth]=useState(new Date());
   const first=new Date(month.getFullYear(),month.getMonth(),1),count=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
@@ -122,17 +121,18 @@ function TargetRow({target:t,onOpen,onStart,busy,showTitle=false,current=false,p
   </View>;
 }
 export function PracticeScreen(){
-  const navigation=useNavigation<Nav>(); const {colors}=useAppTheme();const {width}=useWindowDimensions();
+  const navigation=useNavigation<Nav>(); const {colors}=useAppTheme();const {width,height}=useWindowDimensions();
   const [tab,setTab]=useState<'Today'|'Repertoire'|'History'>('Today');
-  const [targets,setTargets]=useState<Target[]>([]),[scores,setScores]=useState<Score[]>([]),[logs,setLogs]=useState<Session[]>([]);
+  const [targets,setTargets]=useState<Target[]>([]),[scores,setScores]=useState<MusicItemWithAllData[]>([]),[logs,setLogs]=useState<Session[]>([]);
   const [pending,setPending]=useState<Session|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState<string|null>(null);
   const [adding,setAdding]=useState(false),[search,setSearch]=useState(''),[query,setQuery]=useState(''),[filter,setFilter]=useState<'Active'|'Archived'>('Active');
   const [planOpen,setPlanOpen]=useState(false),[plan,setPlan]=useState<{day:string;items:{targetId:string;minutes:string;sessionId?:string;skipped?:boolean}[]}|null>(null);
   const [schedule,setSchedule]=useState(false),[settings,setSettings]=useState(false),[goal,setGoal]=useState('30'),[goalDraft,setGoalDraft]=useState('30');
   const action=useAction();
   const refresh=useCallback(async()=>{
-    const [t,s,h,p,g,savedPlan]=await Promise.all([practice.listTargets(),practice.listScores(),practice.history(),practice.pendingSession(),AsyncStorage.getItem('practice.dailyGoalMinutes'),AsyncStorage.getItem('practice.dailyPlan')]);
-    setTargets(t);setScores(s);setLogs(h);setPending(p);setGoal(g??'30');if(savedPlan){try{const parsed=JSON.parse(savedPlan);setPlan(parsed.day===practice.localToday()&&Array.isArray(parsed.items)?parsed:null);}catch{setPlan(null);}}else setPlan(null);setError(null);
+    await initDB();
+    const [t,s,h,p,g,savedPlan]=await Promise.all([practice.listTargets(),getMusicWithAllData(),practice.history(),practice.pendingSession(),AsyncStorage.getItem('practice.dailyGoalMinutes'),AsyncStorage.getItem('practice.dailyPlan')]);
+    setTargets(t);setScores(s.filter(item=>item.id!=null&&!!item.uri).sort((a,b)=>getScoreTitle(a).localeCompare(getScoreTitle(b))));setLogs(h);setPending(p);setGoal(g??'30');if(savedPlan){try{const parsed=JSON.parse(savedPlan);setPlan(parsed.day===practice.localToday()&&Array.isArray(parsed.items)?parsed:null);}catch{setPlan(null);}}else setPlan(null);setError(null);
   },[]);
   useFocusEffect(useCallback(()=>{let alive=true;setLoading(true);void refresh().catch(e=>{if(alive)setError(errorMessage(e));}).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[refresh]));
   const active=targets.filter(t=>!t.archived);
@@ -141,8 +141,13 @@ export function PracticeScreen(){
   });
   const start=(t:Target)=>void action.run(async()=>{if(pending){await resume(navigation,pending);return;}openReader(navigation,t,await practice.startSession(t));});
   const profile=(t:Target)=>navigation.navigate('PracticeProfile',{targetId:t.id});
-  const add=(s:Score)=>void action.run(async()=>{
-    const t=await practice.createTarget(s,'Whole score',null,null,null);setAdding(false);profile(t);
+  const wholeTargets=new Map(targets.map(t=>[t.identity_key,t]));
+  const add=(s:MusicItemWithAllData)=>void action.run(async()=>{
+    if(s.id==null)return;
+    const existing=wholeTargets.get(targetKey({musicId:s.id,segmentId:null,partIds:null}));
+    const score:Score={id:s.id,title:s.title,uri:s.uri,composer:s.metadata?.composer??null,page_count:s.metadata?.page_count??null};
+    const t=existing&&!existing.archived?existing:await practice.createTarget(score,'Whole score',null,null,null);
+    Keyboard.dismiss();setAdding(false);profile(t);
   });
   const today=practice.localToday(), monday=addDays(today,-((new Date().getDay()+6)%7));
   const daySeconds=(day:string)=>logs.filter(s=>s.completed_at&&practice.localToday(new Date(s.completed_at))===day).reduce((n,s)=>n+s.active_seconds,0);
@@ -181,7 +186,26 @@ export function PracticeScreen(){
     </>}
     {tab==='History'&&<><Heading>Practice history</Heading>{logs.length?groupBy(logs,s=>s.completed_at?practice.localToday(new Date(s.completed_at)):'').map(([day,items])=><Card key={day}><View style={styles.line}><View style={{flex:1}}><Heading>{day?dayLabel(String(day)):'Unknown date'}</Heading></View><Body muted>{minutes(items.reduce((n,s)=>n+s.active_seconds,0))}</Body></View>{items.map(s=><View key={s.id} style={{gap:4,paddingVertical:10,borderTopWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}}><Text style={{fontSize:16,color:colors.text,fontWeight:'700'}}>{s.score_title}</Text><Body>{s.target_label} · {duration(s.active_seconds)} · {s.outcome?OUTCOME_LABELS[s.outcome]:''}</Body><Body muted>{s.completed_at?new Date(s.completed_at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):''}{s.achieved_tempo?` · ${s.achieved_tempo} BPM`:''}</Body>{!!s.notes&&<Body>{s.notes}</Body>}</View>)}</Card>):<Card><Body muted>No completed sessions yet.</Body></Card>}</>}
     </>}
-    {adding&&<Sheet title="Add from library" onClose={()=>setAdding(false)}><Field label="Search scores" value={search} onChange={setSearch} placeholder="Title or composer"/><FlatList style={{maxHeight:440,flexShrink:1}} keyboardShouldPersistTaps="handled" data={scores.filter(s=>(s.title+' '+(s.composer??'')).toLowerCase().includes(search.toLowerCase()))} keyExtractor={s=>String(s.id)} ListEmptyComponent={<Body muted>No matching local scores.</Body>} renderItem={({item:s})=><TouchableOpacity disabled={action.busy} onPress={()=>add(s)} style={[styles.line,{paddingVertical:10,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}]}><ScoreThumb score={s}/><View style={{flex:1}}><Body>{s.title}</Body>{!!s.composer&&<Body muted>{s.composer}</Body>}</View><Ionicons name="add-circle-outline" color={colors.accent} size={24}/></TouchableOpacity>}/></Sheet>}
+    {adding&&<Sheet title="Add from library" onClose={()=>setAdding(false)}>
+      <Field label="Search scores" value={search} onChange={setSearch} placeholder="Title, composer or arranger"/>
+      <FlatList
+        style={{maxHeight:Math.min(640,height*.62),flexShrink:1}}
+        keyboardShouldPersistTaps="handled"
+        data={scores.filter(s=>[getScoreTitle(s),s.title,...getScoreContributors(s)].join(' ').toLowerCase().includes(search.trim().toLowerCase()))}
+        keyExtractor={s=>String(s.id)}
+        ItemSeparatorComponent={()=> <View style={{height:8}}/>}
+        ListEmptyComponent={<Body muted>{scores.length?'No matching local scores.':'No local scores in your library.'}</Body>}
+        renderItem={({item:s})=>{
+          const existing=s.id==null?undefined:wholeTargets.get(targetKey({musicId:s.id,segmentId:null,partIds:null}));
+          return <MusicItemCard item={s} pickerAction={{
+            label:existing?(existing.archived?'Restore':'Added'):'Add',
+            icon:existing?(existing.archived?'refresh-circle-outline':'checkmark-circle-outline'):'add-circle-outline',
+            accessibilityLabel:existing?(existing.archived?'Restore to repertoire':'Open practice profile'):'Add to repertoire',
+            onPress:()=>add(s),disabled:action.busy,
+          }}/>;
+        }}
+      />
+    </Sheet>}
     {schedule&&<Sheet title="Practice schedule" onClose={()=>setSchedule(false)}><ScrollView style={{maxHeight:490,flexShrink:1}}>{groupBy([...active].sort((a,b)=>practice.planning(a).dueOn.localeCompare(practice.planning(b).dueOn)),t=>practice.planning(t).dueOn).map(([day,items])=><View key={day} style={{gap:6,marginBottom:16}}><Heading>{dayLabel(String(day))}</Heading>{items.map(t=><TargetRow key={t.id} target={t} showTitle busy={!!pending||action.busy} onOpen={()=>{setSchedule(false);profile(t);}} onStart={()=>{setSchedule(false);start(t);}}/>)}</View>)}{!active.length&&<Body muted>No scheduled targets yet.</Body>}</ScrollView></Sheet>}
     {planOpen&&plan&&<Sheet title="Today's practice session" onClose={()=>setPlanOpen(false)}><PracticeFormScroll style={{maxHeight:480,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:16}}>
       <Card><Body muted>{planCompleted} of {plan.items.length} activities completed</Body><Heading>{minutes(planActual)} / {planMinutes} min</Heading><Bar fraction={planMinutes?planActual/(planMinutes*60):0}/></Card>
