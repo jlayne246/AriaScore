@@ -1,7 +1,7 @@
 # AriaScore Practice System — Living Design Document
 
 **Status:** Practice MVP and mockup-led UI refinement implemented; device validation pending
-**Last reviewed:** 2026-12-21
+**Last reviewed:** 2026-12-22
 **Target:** AriaScore 2.x, following the musical utilities preview  
 **Scope:** Product design, data model, scheduling, reader integration and delivery roadmap.
 
@@ -259,7 +259,7 @@ Tests should cover migrations, target uniqueness and part mappings, range valida
 
 ### P3 — Refinement
 - Calendar, trends, configurable practice goals, general practice reminders and richer recommendations.
-- More sophisticated retention modeling, only where supported by evidence.
+- More sophisticated retention modeling, only where supported by evidence; see section 16 for observation design, candidate models and validation gates.
 - Optional recording review integration and deeper analytics.
 - Consider MIDI/structured-score assessment later; not a prerequisite for 2.x feature completeness.
 
@@ -294,7 +294,9 @@ Milestones may be reordered after implementation discovery. Avoid requiring nati
 | 2026-12-17 | Prefer contextual reader controls and the four-choice review presentation; scheduling mapping remains open. | Agreed design direction |
 | 2026-12-17 | Build the page skeleton and local data foundation first; defer reader performance optimization and advanced analytics. | Agreed direction |
 
-Update this log when decisions are accepted, rejected or superseded. Keep implementation status explicit; this document does not indicate that Practice has been implemented.
+| 2026-12-22 | Retain heuristic v1 as the baseline; investigate personalised retention modelling, entry-versus-exit assessments and on-device adaptive planning under section 16. | Proposed R&D documented; implementation not authorised by this design update |
+
+Update this log when decisions are accepted, rejected or superseded. Keep implementation status explicit; later increments record prototype/MVP implementation and outstanding validation.
 
 
 ## 14. Research increment 01 — target identity and scheduling (2026-12-21)
@@ -460,3 +462,90 @@ returns to its ordinary height when the keyboard closes. Repeat in portrait and
 landscape. Geometry tests cover already-resized windows, overlapping keyboards,
 visible/hidden fields, and small viewports; actual IME behavior requires device
 testing.
+
+## 16. Research increment 03 — scientific foundations and personalised scheduling (2026-12-22)
+
+**Status:** Research direction; not implemented or scientifically validated. The existing heuristic v1 (section 14) remains the scheduling baseline. This increment proposes investigation and data instrumentation before replacing it. No dependency, schema migration, UI, model training, or deployment is implied by this document update.
+
+### 16.1 Scientific rationale and limits
+
+- **Distributed practice / spacing effect:** Learning episodes separated in time can yield better delayed retention than massed practice. A meta-analysis of verbal learning (Cepeda et al., 2006; 317 experiments) found that effective spacing depends on the desired retention horizon. This supports revisiting established targets at increasingly separated intervals, but does not establish the prototype's particular 1/2/4/7/14/30-day defaults for music.
+- **Procedural memory consolidation:** Simmons (2012) studied 29 non-pianist musicians learning a nine-note keyboard sequence with 5-minute, 6-hour or 24-hour spacing. Only the 24-hour group significantly improved accuracy at the second session; speed results also suggested possible wake- and sleep-related consolidation. This is relevant evidence for spacing motor practice, not proof that every musician or complex repertoire target needs a 24-hour gap.
+- **Retrieval and reconstruction:** A delayed attempt reveals retained fluency better than a repetition immediately following practice. For music, the relevant outcome may be accurate, continuous execution at a specified tempo with the score available, not necessarily unaided memorisation.
+- **Musical learning is multidimensional:** Note/rhythm accuracy, motor coordination, continuity, tempo, interpretation, endurance and confidence need not progress or decay at identical rates. A well-learned pedal part does not establish reliable hands-and-pedals execution. Avoid importing verbal-recall models or treating subjective ratings as objective performance accuracy without testing.
+- **Within-session and between-session practice serve different purposes:** Immediate repetition can be valuable for acquisition and correction; it should not automatically imply better delayed retention. Preserve the current same-day and early-success scheduling safeguards. Distinguish initial learning from established repertoire maintenance.
+
+### 16.2 Current baseline versus proposed intelligence
+
+| Level | Behaviour | Status |
+| --- | --- | --- |
+| Rule-based adaptation | Phase-based starting intervals, bounded changes after completed reviews, optional difficulty/proficiency, and independent target schedules; deadline and manual overrides influence planning separately. | Heuristic v1 implemented; parameters experimental |
+| Personalised retention | Estimate how durable a specific skill is for this player; adapt model parameters using their observed delayed practice outcomes. | Proposed R&D |
+| Contextual practice planning | Combine retention estimates, time availability, performance dates, user priorities, target dependencies and practice preferences to recommend a feasible session. | Proposed later R&D |
+
+The existing schedule is responsive to practice outcomes; it does not yet establish a statistically fitted individual model. Preserve the transparent baseline as a fallback and comparator. Do not conflate a learning stage, current proficiency, rating, priority, or deadline with predicted retention.
+
+### 16.3 Candidate models
+
+**FSRS-inspired difficulty, stability and retrievability.** Anki's Free Spaced Repetition Scheduler models difficulty (how challenging it is to strengthen a memory), stability (time for recall probability to decline to a reference level), and retrievability (estimated recall probability at the elapsed interval). It can fit parameters against review histories. Investigate analogous target-specific quantities for musical execution. Do not assume FSRS's flashcard parameters, outcomes, or target retention settings are valid for motor learning.
+
+**Half-life regression (HLR).** Settles and Meeder (2016) describe a trainable language-learning model in which estimated memory strength depends on learner/item features and previous observations. A lightweight musical adaptation could test an exponential decay baseline:
+
+```text
+p(t) = 2 ^ (-t / h)
+h = 2 ^ (w · x)
+t_next = -h * log2(p_target)
+```
+
+Here t is elapsed time, h is an estimated half-life, x is an eligible feature vector and w contains fitted coefficients. Alternatively define stability S as duration to a 90% predicted success level, giving the illustrative curve p(t) = 0.9 ^ (t / S). These are candidate mathematical assumptions, not measurements of musical competency or chosen production formulas. Define a meaningful observed success criterion before fitting and compare alternative decay shapes with held-out data. An estimated probability must not be displayed as percentage mastery.
+
+**Incremental personalisation.** Start with population-independent conservative defaults and shrink individual estimates towards the baseline until sufficient evidence accumulates. Fit or update a small regularised model on-device rather than requiring a neural network, LLM, microphone, cloud service or account. Estimate uncertainty, constrain interval growth/recovery, handle sparse targets and cold starts, and allow reset/recalibration and manual overrides. Preserve algorithm version and prior estimates for reproducibility. Only enable personalised scheduling when it demonstrably improves on the heuristic; otherwise retain v1.
+
+### 16.4 Observation design and data requirements
+
+An essential distinction is **entry performance (retention)** versus **exit performance (progress after today's practice)**. A successful final run may reflect newly reacquired fluency rather than what remained from the previous session. A lightweight optional opening assessment before warm-up/repetition on the target can provide a delayed observation. Record the observation context and avoid penalising users who skip it.
+
+Audit existing session history and immutable before/after snapshots before adding fields; reuse existing data rather than duplicate it. Potential additional versioned observations include:
+
+| Observation | Purpose |
+| --- | --- |
+| Stable target identity, part combination, passage and target version | Compare like-for-like performances; avoid transferring mastery across unrelated targets |
+| Actual elapsed time since prior eligible review, planned interval and schedule version | Fit delayed-performance curves using actual, not assumed, intervals |
+| Entry assessment / first-run outcome and assessment conditions | Measure retained performance before relearning |
+| Exit assessment, outcome and achieved tempo | Measure same-session improvement separately |
+| Goal tempo and assessed tempo, when explicitly supplied | Distinguish reliable execution under comparable tempo conditions |
+| Active practice duration, technique/method and repetitions where optionally supplied | Investigate useful session lengths and approaches; do not infer learning merely from time or metronome use |
+| Scheduled, early, late, manual, deadline-driven or unscheduled review | Separate voluntary planning behaviour from retention observations |
+| Difficulty, phase, proficiency, priority and deadline snapshots | Preserve context; priority and deadline are planning inputs, not labels of memory strength |
+| Missing/partial/abandoned status; model prediction and uncertainty at review time | Exclude ineligible observations from successful-review updates and evaluate prospective calibration |
+
+Avoid demanding detailed journalling from every musician. Optional quick entry and exit ratings (e.g. the established four-choice vocabulary) may be sufficient for a first experiment. Do not silently map skipped ratings to failure, interpret self-report as objective accuracy, or treat an unobserved missed review as forgetting. Keep observations immutable, mutable model state separate, and historical backups backward compatible. Add synchronisation only after stable cross-device identity, merge and deletion rules are established. Practice remains local-first; no pooled telemetry or cross-user training without a separate explicit consent/design review.
+
+### 16.5 Musical targets and personalised planning
+
+The existing independent-target architecture is central to this research. A score's whole-piece target and its passage/part sub-targets can have different learning rates and retention intervals. For example, an organist may retain a hymn's manuals for weeks while a demanding pedal passage needs earlier revision, or perform separate hands reliably without being ready to combine them. Parent readiness should account for critical passages and integration runs rather than average the children mechanically. Practice overlap must not double-count session time or automatically grant a successful review to all overlapping targets.
+
+Patterns worth testing (not established user facts): recurring difficulties with particular part combinations; differing retention by learning phase or target type; improvement after shorter distributed sessions; and tempo-dependent changes in execution. Use only observed, comparable data and distinguish correlation from causation. Do not recommend an intervention with unwarranted confidence from a handful of reviews.
+
+Keep two mechanisms separate:
+
+- **Retention model:** estimate delayed success under specified conditions, with uncertainty and a recommended review window.
+- **Planning model:** choose and order work within the user's available time, balancing weak/overdue targets, upcoming services or performances, importance, maintenance coverage, and preferences. Performance deadlines can trigger additional rehearsals without inflating or reducing the intrinsic retention estimate. A user can always practise or defer a target manually.
+
+A hypothetical 45-minute organ session could distribute 12 minutes to a weak pedal passage, 15 to an upcoming communion voluntary, 10 to a fugue exposition due for consolidation, and 8 to established repertoire maintenance. Explain each recommendation in ordinary language (e.g. "frequently rated Hard after a week" or "performance on Sunday"), rather than exposing an opaque score. Suggestions are advisory; avoid starving maintenance targets or prioritising frequently practised material merely because it has more data.
+
+### 16.6 R&D delivery and validation gates
+
+1. **Instrument (next research increment):** Audit v1's actual scheduling inputs, persistence and review entry flow; design a low-friction entry/exit assessment and append-only observations. Add versioned schema/backup migration and deterministic tests if implemented. Preserve current scheduling.
+2. **Model offline:** Build a deterministic simulation and candidate prediction module; compare v1 with simple fixed-interval and personalised baselines. Synthetic data can test bounds and recovery, not efficacy. Collect voluntary real practice logs with actual elapsed intervals and assessment context.
+3. **Fit and shadow-evaluate:** Estimate target/player parameters with regularisation and minimum evidence requirements; compute predictions beside v1 without changing due dates. Use chronological held-out observations to avoid leakage, including early/late reviews, sparse targets and phase changes. Check probability calibration (Brier score/log loss for a defined binary outcome, or suitable ordinal metrics for ratings), prediction error/uncertainty, and per-target/per-player results.
+4. **Trial planning:** If prediction performance and calibration justify the change, opt in to bounded personalised recommendations; measure delayed proficiency at comparable tempo/setup, practice minutes needed to maintain repertoire, deadline readiness, user burden and override frequency. Compare against v1 prospectively; verify that improvements are not just more frequent practice or selection bias.
+5. **Release decision:** Document real validation, fallback, privacy, backup and device acceptance results. Keep the baseline available; no automated performance assessment, beta integration, OTA or native release is authorised merely by proposing this R&D.
+
+### 16.7 References
+
+- Cepeda, N. J., Pashler, H., Vul, E., Wixted, J. T., & Rohrer, D. (2006). Distributed practice in verbal recall tasks: A review and quantitative synthesis. *Psychological Bulletin*, 132(3), 354–380. [DOI: 10.1037/0033-2909.132.3.354](https://doi.org/10.1037/0033-2909.132.3.354).
+- Simmons, A. L. (2012). Distributed practice and procedural memory consolidation in musicians' skill learning. *Journal of Research in Music Education*, 59(4), 357–368. [DOI: 10.1177/0022429411424798](https://doi.org/10.1177/0022429411424798).
+- Settles, B., & Meeder, B. (2016). A trainable spaced repetition model for language learning. *Proceedings of ACL 2016*, 1848–1858. [Paper](https://research.duolingo.com/papers/settles.acl16.pdf).
+- Anki FAQs. [What spaced repetition algorithm does Anki use?](https://faqs.ankiweb.net/what-spaced-repetition-algorithm). Technical reference for FSRS's difficulty/stability/retrievability framework, not evidence of efficacy for music.
+
