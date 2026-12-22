@@ -123,7 +123,7 @@ export default ({ config }) => {
     },
 
     // Bump this runtime whenever native code or native dependencies change.
-    runtimeVersion: "2.0.0-scanner.1",
+    runtimeVersion: "2.0.0-scanner.2",
 
     updates: {
       ...config.updates,

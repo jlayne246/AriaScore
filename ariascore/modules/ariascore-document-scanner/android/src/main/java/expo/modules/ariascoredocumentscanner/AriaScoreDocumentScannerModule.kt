@@ -32,10 +32,7 @@ class AriaScoreDocumentScannerModule : Module() {
     session.promise.reject(code, message, null)
   }
 
-  override fun definition() = ModuleDefinition {
-    Name("AriaScoreDocumentScanner")
-
-    AsyncFunction("scan") { pageLimit: Int, byteLimit: Int, promise: Promise ->
+  private fun startScan(pageLimit: Int, byteLimit: Int, mode: String, promise: Promise) {
       val activity = appContext.currentActivity
       if (activity == null) {
         promise.reject("ERR_NO_ACTIVITY", "Open AriaScore before scanning.", null)
@@ -47,8 +44,17 @@ class AriaScoreDocumentScannerModule : Module() {
         val session = Session(promise, pageLimit, byteLimit.toLong())
         pending = session
         try {
+          val scannerMode = when (mode) {
+            "base" -> GmsDocumentScannerOptions.SCANNER_MODE_BASE
+            "filters" -> GmsDocumentScannerOptions.SCANNER_MODE_BASE_WITH_FILTER
+            "full" -> GmsDocumentScannerOptions.SCANNER_MODE_FULL
+            else -> {
+              reject(session, "ERR_SCAN_MODE", "Unsupported scanner mode.")
+              return
+            }
+          }
           val options = GmsDocumentScannerOptions.Builder()
-            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .setScannerMode(scannerMode)
             .setGalleryImportAllowed(false)
             .setPageLimit(pageLimit)
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
@@ -70,6 +76,17 @@ class AriaScoreDocumentScannerModule : Module() {
           reject(session, "ERR_SCAN_OPEN", "The document scanner could not start.")
         }
       }
+  }
+
+  override fun definition() = ModuleDefinition {
+    Name("AriaScoreDocumentScanner")
+
+    AsyncFunction("scan") { pageLimit: Int, byteLimit: Int, promise: Promise ->
+      startScan(pageLimit, byteLimit, "base", promise)
+    }.runOnQueue(Queues.MAIN)
+    // Expose supported modes to compatible JS bundles; no native rebuild for mode experiments.
+    AsyncFunction("scanWithMode") { pageLimit: Int, byteLimit: Int, mode: String, promise: Promise ->
+      startScan(pageLimit, byteLimit, mode, promise)
     }.runOnQueue(Queues.MAIN)
 
     // Cancel only while fetching the first scanner intent; the scanner's own
