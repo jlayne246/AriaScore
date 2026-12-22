@@ -1,4 +1,4 @@
-import { scanFilterMatrix, readerColorMatrix, readerPaper, invertedInk } from "../colorFilters";
+import { defaultScanFilterStrength, scanFilterMatrix, readerColorMatrix, readerPaper, invertedInk } from "../colorFilters";
 
 function apply(matrix:number[], rgb:number[]) {
   return [0,1,2].map(i=>Math.max(0,Math.min(1,matrix.slice(i*5,i*5+4).reduce((sum,x,j)=>sum+x*(rgb[j]??1),matrix[i*5+4]))));
@@ -20,3 +20,5 @@ test("reader colours preserve black in sepia and invert paper and ink",()=>{
   expect(invertedInk("#000")).toBe("#b8b8b8");
   expect(invertedInk("#ffff00")).toBe("#ffff00");
 });
+
+test("gentler defaults protect detail and music preset keeps dark ink",()=>{expect(defaultScanFilterStrength("enhanced")).toBe(0.55);expect(defaultScanFilterStrength("blackWhite")).toBe(0.5);expect(apply(scanFilterMatrix("music"),[0.2,0.2,0.2])[0]).toBeCloseTo(0.15);expect(apply(scanFilterMatrix("music"),[0.5,0.5,0.5])[0]).toBeCloseTo(0.555);});

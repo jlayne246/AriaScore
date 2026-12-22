@@ -5,9 +5,9 @@ import { Canvas, ColorMatrix, Image as SkiaImage, Skia, type SkImage } from "@sh
 import { File } from "expo-file-system";
 import { neutralizeJpegOrientation, pageRotation } from "../src/services/scanning/scanImage";
 
-// Only mounted for filtered pages. Decode once per source, not on slider changes.
-export default function FilteredPageImage({ uri, width, height, matrix, scan = false, paper = "#ffffff" }: {
-  uri: string; width: number; height: number; matrix: number[]; scan?: boolean; paper?: string;
+// Decode once per source, even when switching between original and filters.
+export default function FilteredPageImage({ uri, width, height, matrix, scan = false, paper = "#ffffff", scanOriginal = false }: {
+  uri: string; width: number; height: number; matrix: number[]; scan?: boolean; paper?: string; scanOriginal?: boolean;
 }) {
   const [result,setResult] = useState<{uri:string; image?: SkImage; rotation?: number; error?: string}>();
   useEffect(()=>{
@@ -38,9 +38,9 @@ export default function FilteredPageImage({ uri, width, height, matrix, scan = f
       <SkiaImage image={current.image} x={0} y={0} width={w} height={h} fit={scan?"contain":"fill"}>
         <ColorMatrix matrix={matrix}/>
       </SkiaImage>
-    </Canvas> : current?.error && !scan ? <>
-      <ExpoImage source={{uri}} contentFit="fill" style={StyleSheet.absoluteFill}/>
-      <Text style={{position:"absolute",bottom:4,right:4,backgroundColor:"#222",color:"white",padding:4,fontSize:11}}>Filter unavailable</Text>
+    </Canvas> : current?.error && (!scan || scanOriginal) ? <>
+      <ExpoImage source={{uri}} contentFit={scan?"contain":"fill"} transition={0} style={StyleSheet.absoluteFill}/>
+      {!scan && <Text style={{position:"absolute",bottom:4,right:4,backgroundColor:"#222",color:"white",padding:4,fontSize:11}}>Filter unavailable</Text>}
     </> : <View style={[StyleSheet.absoluteFill,{justifyContent:"center",alignItems:"center",padding:12}]}>
       {current?.error ? <Text style={{color:paper==="#000000"?"white":"#333",textAlign:"center"}}>{current.error}</Text> : <ActivityIndicator color={paper==="#000000"?"white":"#777"}/>}
     </View>}

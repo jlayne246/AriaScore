@@ -1,10 +1,11 @@
-export type ScanFilter = "original" | "grayscale" | "enhanced" | "blackWhite";
+export type ScanFilter = "original" | "grayscale" | "enhanced" | "blackWhite" | "music";
 export type ReaderPageColorMode = "normal" | "sepia" | "inverted";
 export const scanFilters: { value: ScanFilter; label: string }[] = [
   { value: "original", label: "Original" },
   { value: "grayscale", label: "Grayscale" },
   { value: "enhanced", label: "Enhanced" },
   { value: "blackWhite", label: "Black & white" },
+  { value: "music", label: "Music" },
 ];
 export const readerColorModes: { value: ReaderPageColorMode; label: string; paper: string }[] = [
   { value: "normal", label: "Original", paper: "#ffffff" },
@@ -19,10 +20,14 @@ const mono = (contrast: number, offset: number) => [
   ...luminance.map(v=>v*contrast),0,offset,
   0,0,0,1,0,
 ];
+export function defaultScanFilterStrength(filter: ScanFilter): number {
+  return filter === "enhanced" ? 0.55 : filter === "blackWhite" ? 0.5 : filter === "music" ? 0.65 : 1;
+}
 export function scanFilterMatrix(filter: ScanFilter = "original", intensity = 1): number[] {
   const t = Number.isFinite(intensity) ? Math.max(0,Math.min(1,intensity)) : 1;
   const target = filter === "grayscale" ? mono(1,0)
     : filter === "blackWhite" ? mono(5,-1.6)
+    : filter === "music" ? mono(1.35,-0.12)
     : filter === "enhanced" ? [1.65,0,0,0,-0.24, 0,1.65,0,0,-0.24, 0,0,1.65,0,-0.24, 0,0,0,1,0]
     : identity;
   return identity.map((v,i)=>v+(target[i]-v)*t);
