@@ -95,9 +95,9 @@ export default function SetlistEntryCard({
       ]}
     >
       <TouchableOpacity
-        onLongPress={onDrag}
-        delayLongPress={150}
-        disabled={isActive}
+        onLongPress={() => { if (!isActive) onDrag(); }}
+        delayLongPress={180}
+        activeOpacity={1}
         accessibilityRole="button"
         accessibilityLabel={
           `Reorder entry ${index + 1}`
@@ -122,7 +122,7 @@ export default function SetlistEntryCard({
         />
       </TouchableOpacity>
 
-      <View style={styles.content}>
+      <View style={styles.content} pointerEvents={isActive ? "none" : "auto"}>
         <MusicItemCard
           item={music}
           displayTitle={
@@ -242,12 +242,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
-    marginBottom: 14,
+    paddingBottom: 14,
     gap: 6,
   },
 
   dragHandle: {
-    width: 34,
+    width: 44,
     minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
