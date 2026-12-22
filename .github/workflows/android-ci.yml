@@ -134,7 +134,7 @@ jobs:
   eas-preview:
     name: EAS Android preview deployment
     needs: validate
-    if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/feature/cloud-sync' || github.ref == 'refs/heads/feature/practice') && (contains(github.event.head_commit.message, '[preview-ota]') || contains(github.event.head_commit.message, '[preview-build]'))) || (github.event_name == 'workflow_dispatch' && inputs.eas_action != 'none' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/feature/ota-updates' || github.ref == 'refs/heads/feature/cloud-sync' || github.ref == 'refs/heads/feature/practice' || github.ref == 'refs/heads/main')) }}
+    if: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/feature/cloud-sync' || (github.ref == 'refs/heads/feature/practice' || github.ref == 'refs/heads/feature/music-scanning')) && (contains(github.event.head_commit.message, '[preview-ota]') || contains(github.event.head_commit.message, '[preview-build]'))) || (github.event_name == 'workflow_dispatch' && inputs.eas_action != 'none' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/feature/ota-updates' || github.ref == 'refs/heads/feature/cloud-sync' || (github.ref == 'refs/heads/feature/practice' || github.ref == 'refs/heads/feature/music-scanning') || github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment: eas-preview

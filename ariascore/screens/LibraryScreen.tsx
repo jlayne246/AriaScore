@@ -11,6 +11,7 @@ import React, {
 import {
   ActivityIndicator,
   Keyboard,
+  Platform,
   RefreshControl,
   FlatList,
   StyleSheet,
@@ -65,6 +66,7 @@ import LibraryScoreExportModal from "../components/library/LibraryScoreExportMod
 import DeleteModal from "../components/DeleteModal";
 
 import LibraryHeader from "../components/library/LibraryHeader";
+import ScanScoreModal from "../components/library/ScanScoreModal";
 import LibraryTabs from "../components/library/LibraryTabs";
 import LibrarySearchBar from "../components/library/LibrarySearchBar";
 import LibraryBrowseMenu from "../components/library/LibraryBrowseMenu";
@@ -558,6 +560,9 @@ const LibraryScreen = () => {
   // Import
   // -----------------------------
 
+  const [scanMode, setScanMode] = useState<"camera" | "photos" | null>(null);
+  const scanEnabled = Platform.OS === "android" && process.env.EXPO_PUBLIC_BUILD_MODE === "preview";
+
   const handleImport = async () => {
     try {
       const file =
@@ -591,6 +596,16 @@ const LibraryScreen = () => {
         "Unable to import the selected PDF."
       );
     }
+  };
+
+  const chooseImport = () => {
+    if (!scanEnabled) { void handleImport(); return; }
+    AppAlert.alert("Add score", "Choose how to add your music.", [
+      {text:"Import PDF", onPress:()=>void handleImport()},
+      {text:"Import photos", onPress:()=>setScanMode("photos")},
+      {text:"Scan music", onPress:()=>setScanMode("camera")},
+      {text:"Cancel", style:"cancel"},
+    ]);
   };
 
   // -----------------------------
@@ -965,12 +980,21 @@ const LibraryScreen = () => {
         },
       ]}
     >
+      {scanMode && <ScanScoreModal initialMode={scanMode} onClose={()=>setScanMode(null)}
+        onComplete={file=>{
+          setScanMode(null);
+          navigation.navigate("Metadata", {
+            mode:"add", pdfUri:file.uri,
+            initialTitle:file.originalFilename.replace(/\.pdf$/i,""),
+            originalFilename:file.originalFilename,
+          });
+        }}/>}
       <LibraryHeader
         onBack={() =>
           navigation.goBack()
         }
 
-        onImport={handleImport}
+        onImport={chooseImport}
 
         searchOpen={searchOpen}
 
@@ -1253,9 +1277,7 @@ const LibraryScreen = () => {
                       null
                     }
 
-                    onImport={
-                      handleImport
-                    }
+                    onImport={chooseImport}
 
                     onClearSearch={
                       handleClearSearch
