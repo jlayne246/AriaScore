@@ -216,3 +216,7 @@ Device testing exposed CameraX rejecting a zoom operation during startup. The sc
 ### Scanner V2 capture appearance
 
 The custom camera chrome now uses the application's resolved theme tokens (background, text, accent, selected and disabled surfaces). The viewfinder displays untinted camera pixels against a neutral backing, with a non-cropping preview and unobtrusive corner guides. Flash and zoom are grouped in a compact toolbar; the centered capture panel includes a prominent themed shutter, latest capture and numbered Review badge, Single/Batch selection, import/native fallback and disabled Coming soon controls. The capture panel moves beside the viewfinder on short landscape screens. The camera-start lifecycle fix remains in place; physical-device visual and orientation checks are still required.
+
+### Filtered grid thumbnails
+
+Grid review now displays each page with its chosen filter and strength, rather than showing an unfiltered source with an edited label. Original pages use the native image view; processed thumbnails are generated serially on surfaces capped at 480 pixels on the long edge, preserving EXIF orientation and manual rotation. A bounded per-session cache avoids repeatedly rendering the same filtered thumbnail; the source photographs and PDF quality are unchanged. A fixed filter-label row (including Original) aligns all page-card controls. Physical-device visual verification remains pending.

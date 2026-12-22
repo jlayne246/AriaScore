@@ -2,6 +2,7 @@ import { selectedReviewIndex, selectionAfterRemoval, replaceReviewPage } from ".
 import { isDocumentScannerAvailable, scanDocuments, cancelDocumentScannerOpening } from "../../native/AriaScoreDocumentScanner";
 import Slider from "@react-native-community/slider";
 import FilteredPageImage from "../FilteredPageImage";
+import ScanGridThumbnail, { type ThumbnailCache } from "./ScanGridThumbnail";
 import { Image as ExpoImage } from "expo-image";
 import { scanFilters, scanFilterMatrix, defaultScanFilterStrength, type ScanFilter } from "../../src/services/images/colorFilters";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -320,6 +321,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const [capturedIds,setCapturedIds] = useState<string[]>([]);
   const [pages, setPages] = useState<ReviewPage[]>([]);
   const pagesRef = useRef<ReviewPage[]>([]);
+  const thumbnailCache=useRef<ThumbnailCache>(new Map());
   const owned = useRef(new Set<string>());
   const sequence = useRef(0);
   const pickerShown = useRef(false);
@@ -339,7 +341,10 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const openCamera = (id: string|null = null) => { setScannerError(""); setRetakeId(id); setCapturedIds([]); setCamera(true); };
   const finishCamera = () => { setRetakeId(null); setCamera(false); setViewMode("page"); };
   const releasePage = (page:ReviewPage,next:ReviewPage[]) => {
-    if(!next.some(p=>p.uri===page.uri)&&owned.current.delete(page.uri)) void removeTemp(page.uri);
+    if(!next.some(p=>p.uri===page.uri)) {
+      if(owned.current.delete(page.uri)) void removeTemp(page.uri);
+      for(const key of thumbnailCache.current.keys()) if(JSON.parse(key)[0]===page.uri)thumbnailCache.current.delete(key);
+    }
   };
   useEffect(() => {
     mounted.current = true;
@@ -534,15 +539,13 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
           initialNumToRender={Math.max(6, columns * 2)} maxToRenderPerBatch={columns * 2} windowSize={5}
           renderItem={({ item: page, index }) => {
             const photoWidth = cardWidth - 18, photoHeight = photoWidth * 1.28;
-            const rotated = page.rotation % 180 !== 0;
             return <View style={[styles.card, { width: cardWidth, backgroundColor: colors.surface, borderColor: colors.border }]}>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={"Preview page " + (index + 1)} disabled={!!busy} onPress={() => {setPreviewId(page.id);setViewMode("page");}}
                 style={[styles.thumbnail, { width: photoWidth, height: photoHeight }]}>
-                <Image source={{ uri: page.uri }} resizeMode="contain" resizeMethod="resize"
-                  style={{ width: rotated ? photoHeight : photoWidth, height: rotated ? photoWidth : photoHeight, transform: [{ rotate: page.rotation + "deg" }] }} />
+                <ScanGridThumbnail page={page} width={photoWidth} height={photoHeight} cache={thumbnailCache.current}/>
               </TouchableOpacity>
               <Text style={{ color: colors.text, fontWeight: "600", paddingTop: 9, textAlign: "center" }}>Page {index + 1}</Text>
-              {page.filter && page.filter!=="original" && <Text style={{color:colors.accent,textAlign:"center",fontSize:12}}>{scanFilters.find(f=>f.value===page.filter)?.label}</Text>}
+              <Text numberOfLines={1} style={{color:page.filter&&page.filter!=="original"?colors.accent:colors.secondaryText,textAlign:"center",fontSize:12,minHeight:18}}>{scanFilters.find(f=>f.value===(page.filter??"original"))?.label??"Original"}</Text>
               <View style={styles.cardActions}>
                 <IconAction icon="chevron-back-outline" label={"Move page " + (index + 1) + " earlier"} disabled={!!busy || index === 0} onPress={() => move(index, -1)} />
                 <IconAction icon="chevron-forward-outline" label={"Move page " + (index + 1) + " later"} disabled={!!busy || index === pages.length - 1} onPress={() => move(index, 1)} />
