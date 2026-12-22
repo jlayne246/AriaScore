@@ -321,8 +321,8 @@ function OriginalScanPreview({ uri }: { uri:string }) {
   </View>;
 }
 
-function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetake, onFilter, onApplyAll, onCrop, onAutoCrop, onManage, disabled }: {
-  page: ReviewPage; pages:ReviewPage[]; index: number; disabled: boolean; onRemove:()=>void; onRetake:()=>void; onRotate: () => void; onSelect: (id:string) => void; onFilter: (filter: ScanFilter, intensity: number) => void; onApplyAll: () => void; onCrop:()=>void; onAutoCrop:()=>void; onManage:()=>void;
+function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetake, onFilter, onApplyAll, onCrop, onManage, disabled }: {
+  page: ReviewPage; pages:ReviewPage[]; index: number; disabled: boolean; onRemove:()=>void; onRetake:()=>void; onRotate: () => void; onSelect: (id:string) => void; onFilter: (filter: ScanFilter, intensity: number) => void; onApplyAll: () => void; onCrop:()=>void; onManage:()=>void;
 }) {
   const { colors } = useAppTheme();
   const {width:screenWidth,height:screenHeight}=useWindowDimensions();
@@ -427,7 +427,6 @@ function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetak
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{paddingHorizontal:10,gap:6,flexGrow:1,justifyContent:"space-between"}} style={{borderTopWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}}>
           {editTool("camera-outline","Retake",onRetake)}
           {editTool("refresh-outline","Rotate",onRotate)}
-          {editTool("scan-outline","Auto crop",onAutoCrop)}
           {editTool("crop-outline","Crop",onCrop)}
           {editTool("grid-outline","Pages",onManage)}
           {editTool("trash-outline","Delete",onRemove,true)}
@@ -591,17 +590,6 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     if (i + delta < 0 || i + delta >= next.length) return;
     [next[i], next[i + delta]] = [next[i + delta], next[i]]; update(next);
   };
-  const autoCropPage=async(page:ReviewPage)=>{
-    if(lock.current)return;
-    lock.current=true;setScannerError("");setBusy("Detecting page edges…");
-    try{
-      const crop=await detectCapturedPage(page.uri);
-      if(!crop){if(mounted.current)setScannerError("Could not detect all page edges. Use Crop to adjust them manually.");return;}
-      await renderCropPreview(page.uri,crop,"original",1,480);
-      if(mounted.current)update(pagesRef.current.map(p=>p.id===page.id&&p.uri===page.uri?{...p,crop}:p));
-    }catch{if(mounted.current)setScannerError("Unable to auto crop this page. You can still crop it manually.");}
-    finally{lock.current=false;if(mounted.current)setBusy("");}
-  };
   const rotate = (id: string) => update(pagesRef.current.map(p => p.id === id ? { ...p, rotation: (p.rotation + 90) % 360 } : p));
   const remove = (page: ReviewPage) => {
     const current = pagesRef.current;
@@ -693,7 +681,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
           <PagePreview key={JSON.stringify(pages.map(p=>[p.id,p.uri]))} page={selectedPage} pages={pages} index={previewIndex} disabled={!!busy}
             onRotate={()=>rotate(selectedPage.id)}
             onSelect={id=>{setScannerError("");setPreviewId(id);}}
-            onCrop={()=>{setScannerError("");setCropId(selectedPage.id);}} onAutoCrop={()=>void autoCropPage(selectedPage)} onManage={()=>setViewMode("grid")} onRemove={()=>remove(selectedPage)} onRetake={()=>openCamera(selectedPage.id)}
+            onCrop={()=>{setScannerError("");setCropId(selectedPage.id);}} onManage={()=>setViewMode("grid")} onRemove={()=>remove(selectedPage)} onRetake={()=>openCamera(selectedPage.id)}
             onFilter={(filter,intensity)=>update(pagesRef.current.map(p=>p.id===selectedPage.id?{...p,filter,intensity}:p))}
             onApplyAll={()=>{const current=pagesRef.current.find(p=>p.id===selectedPage.id);if(current)update(pagesRef.current.map(p=>({...p,filter:current.filter,intensity:current.intensity})));}}/>
         : <FlatList key={columns} data={pages} numColumns={columns} keyExtractor={p => p.id}

@@ -3,7 +3,7 @@ import { Skia, ImageFormat } from "@shopify/react-native-skia";
 import { defaultScanFilterStrength, scanFilterMatrix, type ScanFilter } from "../images/colorFilters";
 import { neutralizeJpegOrientation, pageRotation } from "./scanImage";
 
-import type {CropQuad} from "./cropGeometry";
+import {fullCrop,type CropQuad} from "./cropGeometry";
 import {renderCropPreview} from "./scanCropRenderer";
 
 export type ScanThumbnailResult = { uri:string; rotation:number };
@@ -56,7 +56,7 @@ async function renderScanThumbnail(uri:string,filter:ScanFilter,strength:number,
 
 let queue:Promise<unknown>=Promise.resolve();
 export function enqueueScanThumbnail(uri:string,filter:ScanFilter,strength:number,cancelled:()=>boolean,crop?:CropQuad,maxEdge=MAX_THUMBNAIL_EDGE) {
-  const job=queue.then(()=>cancelled()?undefined:crop?renderCropPreview(uri,crop,filter,strength,maxEdge):renderScanThumbnail(uri,filter,strength,maxEdge));
+  const job=queue.then(()=>cancelled()?undefined:(crop||filter==="blackWhite")?renderCropPreview(uri,crop??fullCrop(),filter,strength,maxEdge):renderScanThumbnail(uri,filter,strength,maxEdge));
   queue=job.catch(()=>undefined);
   return job;
 }

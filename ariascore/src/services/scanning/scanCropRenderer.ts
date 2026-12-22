@@ -2,6 +2,9 @@ import {Skia, ImageFormat, TileMode, FilterMode, MipmapMode} from "@shopify/reac
 import {File} from "expo-file-system";
 import {neutralizeJpegOrientation,pageRotation} from "./scanImage";
 import {cropDimensions,cropHomography,uprightSize,type CropQuad} from "./cropGeometry";
+import {withShadowCorrection} from "./scanShadowShader";
+import {SHADOW_ANALYSIS_EDGE} from "./shadowCorrection";
+import type {SkShader} from "@shopify/react-native-skia";
 import {scanFilterMatrix,type ScanFilter} from "../images/colorFilters";
 
 const sourceUri=(uri:string)=>uri.startsWith("/")?"file://"+uri:uri;
@@ -54,21 +57,31 @@ async function withCroppedImage<T>(bytes:Uint8Array,quad:CropQuad,filter:ScanFil
       try {
         const child=image.makeShaderOptions(TileMode.Clamp,TileMode.Clamp,FilterMode.Linear,MipmapMode.None);
         try {
-          const shader=effect.makeShaderWithChildren([...cropHomography(quad),width,height,rw,rh,rotation],[child]);
+          const homography=cropHomography(quad);
+          const shader=effect.makeShaderWithChildren([...homography,width,height,rw,rh,rotation],[child]);
           try {
-            const paint=Skia.Paint();
-            try {
-              paint.setShader(shader);
-              const color=Skia.ColorFilter.MakeMatrix(scanFilterMatrix(filter,strength));
+            const draw=(source:SkShader)=>{
+              const paint=Skia.Paint();
               try {
-                paint.setColorFilter(color);
-                const canvas=surface.getCanvas();
-                canvas.clear(Skia.Color("white"));
-                canvas.drawRect({x:0,y:0,width,height},paint);
-                const snapshot=surface.makeImageSnapshot();
-                try {return encode(snapshot);} finally {snapshot.dispose();}
-              } finally {color.dispose();}
-            } finally {paint.dispose();}
+                paint.setShader(source);
+                const color=Skia.ColorFilter.MakeMatrix(scanFilterMatrix(filter,strength));
+                try {
+                  paint.setColorFilter(color);
+                  const canvas=surface.getCanvas();
+                  canvas.clear(Skia.Color("white"));
+                  canvas.drawRect({x:0,y:0,width,height},paint);
+                  const snapshot=surface.makeImageSnapshot();
+                  try {return encode(snapshot);} finally {snapshot.dispose();}
+                } finally {color.dispose();}
+              } finally {paint.dispose();}
+            };
+            if(filter==="blackWhite"){
+              const analysis=cropDimensions(quad,size.width,size.height,SHADOW_ANALYSIS_EDGE);
+              const analysisShader=effect.makeShaderWithChildren([...homography,analysis.width,analysis.height,rw,rh,rotation],[child]);
+              try{return withShadowCorrection(analysisShader,shader,analysis.width,analysis.height,width,height,draw);}
+              finally{analysisShader.dispose();}
+            }
+            return draw(shader);
           } finally {shader.dispose();}
         } finally {child.dispose();}
       } finally {effect.dispose();}

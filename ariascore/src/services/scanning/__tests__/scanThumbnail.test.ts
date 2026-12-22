@@ -36,8 +36,8 @@ test("grid processing matches the selected filter including zero-strength monoch
 });
 test("filtered thumbnail renders the actual matrix into a small surface, then releases resources",async()=>{
   mockDispose.mockClear();
-  const result=await enqueueScanThumbnail("file:///score.jpg","blackWhite",.5,()=>false);
-  expect(mockMatrix).toHaveBeenCalledWith(scanFilterMatrix("blackWhite",.5));
+  const result=await enqueueScanThumbnail("file:///score.jpg","enhanced",.5,()=>false);
+  expect(mockMatrix).toHaveBeenCalledWith(scanFilterMatrix("enhanced",.5));
   expect(mockSurface).toHaveBeenCalledWith(360,480);
   expect(mockDraw).toHaveBeenCalledWith(expect.anything(),{x:0,y:0,width:3000,height:4000},{x:0,y:0,width:360,height:480},expect.anything());
   expect(result).toEqual({uri:"data:image/jpeg;base64,dGh1bWI=",rotation:0});
@@ -56,6 +56,11 @@ test("cropped thumbnails and detailed previews render the corrected geometry eve
 });
 
 test("full-page filtered review uses its own higher-resolution output",async()=>{
-  await enqueueScanThumbnail("file:///score.jpg","blackWhite",.5,()=>false,undefined,1800);
+  await enqueueScanThumbnail("file:///score.jpg","enhanced",.5,()=>false,undefined,1800);
   expect(mockSurface).toHaveBeenLastCalledWith(1350,1800);
+});
+
+test("B&W uses the shadow-aware crop pipeline even without a custom crop",async()=>{
+  await enqueueScanThumbnail("file:///score.jpg","blackWhite",.5,()=>false,undefined,1800);
+  expect(mockCropPreview).toHaveBeenLastCalledWith("file:///score.jpg",fullCrop(),"blackWhite",.5,1800);
 });

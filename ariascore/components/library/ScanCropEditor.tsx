@@ -5,6 +5,7 @@ import Svg,{Path,Polygon} from "react-native-svg";
 import {useAppTheme} from "../../utils/theme/useAppTheme";
 import {fullCrop,isFullCrop,moveCropCorner,type CropQuad,type CropPoint} from "../../src/services/scanning/cropGeometry";
 import {scanCropImageSize,renderCropPreview} from "../../src/services/scanning/scanCropRenderer";
+import {detectCapturedPage} from "../../src/services/scanning/scanPageDetection";
 import type {ScanPage} from "../../src/services/scanning/scanPdf";
 
 const HANDLE=44;
@@ -42,6 +43,8 @@ export default function ScanCropEditor({page,onCancel,onApply}:{page:ScanPage;on
   const [size,setSize]=useState<{width:number;height:number}>();
   const [error,setError]=useState("");
   const [checking,setChecking]=useState(false);
+  const [detecting,setDetecting]=useState(false);
+  const busy=checking||detecting;
   const [loaded,setLoaded]=useState(false);
   const active=useRef(true);
   useEffect(()=>{
@@ -54,8 +57,19 @@ export default function ScanCropEditor({page,onCancel,onApply}:{page:ScanPage;on
   const polygon=quad.map(p=>`${p.x*width},${p.y*height}`).join(" ");
   const cutout=`M0 0 H${width} V${height} H0 Z M${polygon.replace(/ /g," L")} Z`;
   const move=(i:number,p:CropPoint)=>setQuad(q=>moveCropCorner(q,i,p));
+  const autoCrop=async()=>{
+    if(busy||!loaded)return;
+    setDetecting(true);setError("");
+    try{
+      const found=await detectCapturedPage(page.uri);
+      if(!active.current)return;
+      if(found)setQuad(found);
+      else setError("Could not find all four edges. Adjust the corners manually.");
+    }catch{if(active.current)setError("Unable to detect edges. Adjust the corners manually.");}
+    finally{if(active.current)setDetecting(false);}
+  };
   const apply=async()=>{
-    if(checking||!loaded)return;
+    if(busy||!loaded)return;
     if(isFullCrop(quad)){onApply(undefined);return;}
     setChecking(true);setError("");
     try{
@@ -77,7 +91,7 @@ export default function ScanCropEditor({page,onCancel,onApply}:{page:ScanPage;on
             <Polygon points={polygon} fill="transparent" stroke="#fff" strokeWidth={3}/>
             <Polygon points={polygon} fill="transparent" stroke={colors.accent} strokeWidth={1.5}/>
           </Svg>
-          {!checking&&quad.map((point,index)=><Corner key={index} point={point} index={index} width={width} height={height} onMove={move}/>)}
+          {!busy&&quad.map((point,index)=><Corner key={index} point={point} index={index} width={width} height={height} onMove={move}/>)}
         </>}
       </View>:!error&&<ActivityIndicator color={colors.accent}/>}
       {!!error&&<View style={{position:"absolute",bottom:8,left:12,right:12,padding:12,borderRadius:10,backgroundColor:colors.background}}>
@@ -85,14 +99,18 @@ export default function ScanCropEditor({page,onCancel,onApply}:{page:ScanPage;on
       </View>}
     </View>
     <View style={{padding:12,gap:8,borderTopWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Auto crop" onPress={()=>void autoCrop()} disabled={!loaded||busy} style={{minHeight:44,flexDirection:"row",gap:8,alignItems:"center",justifyContent:"center",backgroundColor:colors.selectedBackground,borderRadius:10,opacity:(!loaded||busy)?.5:1}}>
+        {detecting&&<ActivityIndicator color={colors.accent}/>}
+        <Text style={{fontWeight:"600",color:colors.accent}}>{detecting?"Detecting edges…":"Auto crop"}</Text>
+      </TouchableOpacity>
       <View style={{flexDirection:"row",gap:8}}>
-        <TouchableOpacity onPress={onCancel} disabled={checking} style={{flex:1,minHeight:46,alignItems:"center",justifyContent:"center",backgroundColor:colors.surface,borderRadius:10}}>
+        <TouchableOpacity onPress={onCancel} disabled={busy} style={{flex:1,minHeight:46,alignItems:"center",justifyContent:"center",backgroundColor:colors.surface,borderRadius:10}}>
           <Text style={{fontWeight:"600",color:colors.text}}>Cancel</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={()=>{setQuad(fullCrop());setError("");}} disabled={!loaded||checking} style={{flex:1,minHeight:46,alignItems:"center",justifyContent:"center",backgroundColor:colors.surface,borderRadius:10,opacity:(!loaded||checking)?0.5:1}}>
+        <TouchableOpacity onPress={()=>{setQuad(fullCrop());setError("");}} disabled={!loaded||busy} style={{flex:1,minHeight:46,alignItems:"center",justifyContent:"center",backgroundColor:colors.surface,borderRadius:10,opacity:(!loaded||busy)?0.5:1}}>
           <Text style={{fontWeight:"600",color:colors.accent}}>Reset</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={()=>void apply()} disabled={!loaded||checking} accessibilityRole="button" style={{flex:2,minHeight:46,flexDirection:"row",gap:8,alignItems:"center",justifyContent:"center",backgroundColor:colors.accent,borderRadius:10,opacity:(!loaded||checking)?0.5:1}}>
+        <TouchableOpacity onPress={()=>void apply()} disabled={!loaded||busy} accessibilityRole="button" style={{flex:2,minHeight:46,flexDirection:"row",gap:8,alignItems:"center",justifyContent:"center",backgroundColor:colors.accent,borderRadius:10,opacity:(!loaded||busy)?0.5:1}}>
           {checking&&<ActivityIndicator color={colors.onAccent}/>}
           <Text style={{fontWeight:"600",color:colors.onAccent}}>{checking?"Applying…":"Apply crop"}</Text>
         </TouchableOpacity>
