@@ -19,7 +19,7 @@ export function mergeCloudCatalogue(local:MusicItemWithAllData[],view:CloudView|
     if(!cloudId)return item;
     seen.add(cloudId);
     const r=remote.get(cloudId);
-    const state:LibraryCloudInfo["state"]=!r?"local-only":r.status==="on-device"||r.status==="cloud-only"?"cloud-copy":r.status;
+    const state:LibraryCloudInfo["state"]=!r?"local-only":r.status==="cloud-only"?"cloud-only":r.status==="on-device"?"cloud-copy":r.status;
     return {...item,cloud:{cloudId,remote:r,state}};
   });
   for(const r of view.remote){
@@ -39,5 +39,5 @@ export function mergeCloudCatalogue(local:MusicItemWithAllData[],view:CloudView|
 
 export function filterCloudAvailability(items:UnifiedScore[],availability:CloudAvailability):UnifiedScore[]{
   if(availability==="all")return items;
-  return items.filter(item=>availability==="on-device"?item.id!=null&&!!item.uri:item.id==null&&!!item.cloud);
+  return items.filter(item=>availability==="on-device"?item.id!=null&&!!item.uri:!item.uri&&!!item.cloud);
 }

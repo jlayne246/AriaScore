@@ -348,6 +348,10 @@ const DashboardScreen = () => {
     (
       item: MusicItemWithAllData
     ) => {
+      if (item.id != null && !item.uri) {
+        AppAlert.alert("Download required", "Download this score in the Library first.");
+        return;
+      }
       if (
         item.id == null ||
         !item.uri ||
@@ -402,6 +406,10 @@ const DashboardScreen = () => {
           hasSavedPosition,
         } = position;
 
+        if (item.id != null && !item.uri) {
+          AppAlert.alert("Download required", "Download this score in the Library first.");
+          return;
+        }
         if (
           item.id == null ||
           !item.uri ||

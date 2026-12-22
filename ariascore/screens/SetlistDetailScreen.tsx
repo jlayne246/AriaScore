@@ -331,7 +331,7 @@ export default function SetlistDetailScreen({
       if (!entry.music.uri) {
         AppAlert.alert(
           "Score unavailable",
-          "The selected score could not be opened."
+          "This score is not downloaded. Open the Library to download it before performing."
         );
 
         return;
@@ -383,6 +383,10 @@ export default function SetlistDetailScreen({
   );
 
   const openSetlist = useCallback(() => {
+    if(entriesRef.current.some(entry=>!entry.music.uri)){
+      AppAlert.alert("Download required","Download the cloud-only scores in the Library before starting this setlist.");
+      return;
+    }
     const firstEntry =
       entriesRef.current[0];
 
