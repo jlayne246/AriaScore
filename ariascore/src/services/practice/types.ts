@@ -24,13 +24,20 @@ export interface ReviewState {
   retentionDueOn: LocalDay | null;
 }
 
+export interface ReviewScheme {
+  initial: Record<Phase, number>;
+  maximum: Record<Phase, number>;
+}
+
 export interface ReviewInput {
   today: LocalDay;
   outcome: ReviewOutcome;
   /** No implicit phase promotion: the musician owns phase and proficiency. */
   state: ReviewState;
+  scheme?: ReviewScheme;
 }
 
 export interface ReviewResult extends ReviewState {
-  algorithmVersion: 'practice-heuristic-v1';
+  algorithmVersion: 'practice-heuristic-v1' | 'practice-custom-v1';
+  scheme?: ReviewScheme;
 }

@@ -32,7 +32,7 @@ export function validatePracticeBackup(value:PracticeBackup|undefined,musicIds:S
       !['exploration','acquisition','consolidation','refinement','performance-ready','maintenance'].includes(t.phase)||
       !PRIORITIES.includes(t.priority)||!optionalInteger(t.difficulty,1,5)||!optionalInteger(t.proficiency,1,5)||
       !optionalInteger(t.target_tempo,20,400)||!optionalInteger(t.retention_interval_days,1,90)||![0,1].includes(t.archived)||
-      !(t.algorithm_version===null||t.algorithm_version==='practice-heuristic-v1')||
+      !(t.algorithm_version===null||t.algorithm_version==='practice-heuristic-v1'||t.algorithm_version==='practice-custom-v1')||
       !((t.start_page===null&&t.end_page===null)||(integer(t.start_page,1)&&integer(t.end_page,t.start_page!))))bad();
     const parts=JSON.parse(t.parts_json);
     if(parts!==null&&(!Array.isArray(parts)||parts.some(p=>typeof p!=='string')))bad();

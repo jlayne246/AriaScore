@@ -3,7 +3,7 @@ import { initDB, openDatabase } from '../../../utils/database';
 import { daysBetween, planReview, reviewTarget } from './scheduler';
 import { targetKey, validPracticeRange } from './target';
 import { PRIORITY_RANK, legacyPriority, prioritySql } from './priority';
-import type { Phase, Priority, Rating, ReviewOutcome, ReviewState } from './types';
+import type { Phase, Priority, Rating, ReviewOutcome, ReviewState, ReviewScheme } from './types';
 
 export interface Score { id: number; title: string; uri: string; composer: string | null; page_count: number | null }
 export interface Target {
@@ -118,7 +118,7 @@ export async function requestReview(id: string, seconds: number) {
 export async function discardSession(id: string) {
   await (await db()).runAsync("UPDATE practice_sessions SET status='cancelled' WHERE id=? AND status IN ('paused','running','review')",id);
 }
-export async function completeSession(id: string, outcome: ReviewOutcome, notes: string, tempo: number|null, today=localToday(), override: string|null=null) {
+export async function completeSession(id: string, outcome: ReviewOutcome, notes: string, tempo: number|null, today=localToday(), override: string|null=null, scheme?: ReviewScheme) {
   if(override!==null) daysBetween(override,override);
   if(tempo!==null&&(!Number.isInteger(tempo)||tempo<20||tempo>400)) throw new Error('Tempo must be between 20 and 400 BPM.');
   const conn=await db();
@@ -128,7 +128,7 @@ export async function completeSession(id: string, outcome: ReviewOutcome, notes:
     if(session.active_seconds<1) throw new Error('Practise before submitting a review.');
     const target=await tx.getFirstAsync<Target>(selectTargets+' WHERE t.id=?',session.target_id);
     if(!target) throw new Error('Target is no longer available.');
-    const before=stateOf(target), after=reviewTarget({today,outcome,state:before});
+    const before=stateOf(target), after=reviewTarget({today,outcome,state:before,scheme});
     await tx.runAsync(`UPDATE practice_targets SET retention_interval_days=?,retention_due_on=?,last_reviewed_on=?,algorithm_version=?,override_on=? WHERE id=?`,
       after.retentionIntervalDays,after.retentionDueOn,after.lastReviewedOn,after.algorithmVersion,override,target.id);
     const result=await tx.runAsync(`UPDATE practice_sessions SET status='completed',completed_at=?,outcome=?,notes=?,achieved_tempo=?,review_before_json=?,review_after_json=?
