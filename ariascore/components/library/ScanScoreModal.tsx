@@ -11,7 +11,8 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as DocumentPicker from "expo-document-picker";
 import * as FS from "expo-file-system/legacy";
-import { Camera, useCameraDevice, useCameraPermission, usePhotoOutput } from "react-native-vision-camera";
+import { Camera, type CameraRef, useCameraDevice, useCameraPermission, usePhotoOutput } from "react-native-vision-camera";
+import { isCameraTransitionError, nextCameraZoom } from "../../src/services/scanning/cameraControls";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { createScannedScore, inspectScanPage, validateScanBatch, MAX_SCAN_BYTES, MAX_SCAN_PAGES, type ScanPage } from "../../src/services/scanning/scanPdf";
@@ -50,22 +51,58 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [zooming,setZooming] = useState(false);
+  const [cameraError,setCameraError] = useState("");
+  const cameraRef = useRef<CameraRef>(null);
+  const readyRef = useRef(false);
+  const zoomLock = useRef(false);
   const lock = useRef(false);
+  const outputs = useMemo(()=>[photoOutput],[photoOutput]);
   const zoomValue = device ? Math.max(device.minZoom, Math.min(device.maxZoom, zoom)) : 1;
-  const blocked = busy || busyExternal;
+  const blocked = busy || busyExternal || zooming;
+  const markStopped = () => { readyRef.current=false; setReady(false); };
+  const markPreviewStarted = () => {
+    readyRef.current=true; setReady(true); setCameraError("");
+    // Read the actual zoom only; applying a zoom here races CameraX startup.
+    try { const controller=cameraRef.current?.controller; if(controller) setZoom(controller.zoom); } catch {}
+  };
+  const handleCameraError = (e:unknown) => {
+    if (isCameraTransitionError(e)) return;
+    console.warn("Scanner camera:",e);
+    setCameraError("The camera encountered a problem. Close and reopen the scanner, or use Native scanner.");
+  };
   useEffect(() => {
-    const s = AppState.addEventListener("change", state => { setActive(state === "active"); if (state !== "active") setReady(false); });
-    return () => s.remove();
+    const s = AppState.addEventListener("change", state => { setActive(state === "active"); if (state !== "active") markStopped(); });
+    return () => { readyRef.current=false; s.remove(); };
   }, []);
-  async function capture() {
-    if (lock.current || !enabled || !active || !ready || busyExternal) return;
-    lock.current = true; setBusy(true); onBusy(true);
+  useEffect(()=>{ if(busyExternal) markStopped(); },[busyExternal]);
+  async function changeZoom(direction:-1|1) {
+    const controller=cameraRef.current?.controller;
+    if (!controller || !device || !active || !readyRef.current || blocked || zoomLock.current || lock.current) return;
+    zoomLock.current=true; setZooming(true);
     try {
-      const photo = await photoOutput.capturePhotoToFile({ flashMode: flash && device?.hasFlash ? "on" : "off" }, {});
-      const uri = photo.filePath.startsWith("file://") ? photo.filePath : "file://" + photo.filePath;
-      try { await onPhoto(uri); } catch (e) { await removeTemp(uri); throw e; }
-    } catch (e) { report(e); }
-    finally { lock.current = false; setBusy(false); onBusy(false); }
+      const target=nextCameraZoom(controller.zoom,controller.minZoom,controller.maxZoom,direction);
+      await controller.setZoom(target);
+      if (readyRef.current && cameraRef.current?.controller===controller) setZoom(controller.zoom);
+    } catch(e) {
+      if (!isCameraTransitionError(e)) handleCameraError(e);
+    } finally { zoomLock.current=false; setZooming(false); }
+  }
+  async function capture() {
+    if (lock.current || zoomLock.current || !enabled || !active || !readyRef.current || busyExternal) return;
+    lock.current = true; setBusy(true); onBusy(true); setCameraError("");
+    try {
+      let uri: string;
+      try {
+        const photo = await photoOutput.capturePhotoToFile({ flashMode: flash && device?.hasFlash ? "on" : "off" }, {});
+        uri = photo.filePath.startsWith("file://") ? photo.filePath : "file://" + photo.filePath;
+      } catch(e) {
+        if(isCameraTransitionError(e)) setCameraError("Camera is not ready. Wait for the preview and try again.");
+        else handleCameraError(e);
+        return;
+      }
+      try { await onPhoto(uri); } catch (e) { await removeTemp(uri); report(e); }
+    } finally { lock.current = false; setBusy(false); onBusy(false); }
   }
   const tool = (icon: IconName, label: string, action: () => void, disabled = false, selected = false) =>
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,selected}} disabled={disabled} onPress={action}
@@ -74,15 +111,16 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
       <Text style={{color:"white",fontSize:11}}>{label}</Text>
     </TouchableOpacity>;
   return <View style={styles.capture}>
-    <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-around",paddingHorizontal:10,paddingVertical:5}}>
-      {tool(flash?"flash":"flash-off-outline","Flash",()=>setFlash(v=>!v),blocked||!device?.hasFlash,flash)}
-      {tool("remove-circle-outline","Zoom out",()=>setZoom(z=>Math.max(device?.minZoom??1,z-0.5)),blocked||!device||zoomValue<=device.minZoom)}
-      <Text style={{color:"white",fontVariant:["tabular-nums"]}}>{zoomValue.toFixed(1)}×</Text>
-      {tool("add-circle-outline","Zoom in",()=>setZoom(z=>Math.min(device?.maxZoom??1,3,z+0.5)),blocked||!device||zoomValue>=Math.min(device.maxZoom,3))}
+    <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-around",paddingHorizontal:10,paddingVertical:5,flexShrink:0,backgroundColor:"#111"}}>
+      {tool(flash?"flash":"flash-off-outline","Flash",()=>setFlash(v=>!v),blocked||!ready||!device?.hasFlash,flash)}
+      {tool("remove-circle-outline","Zoom out",()=>void changeZoom(-1),blocked||!active||!ready||!device||zoomValue<=device.minZoom)}
+      <Text style={{color:"white",fontVariant:["tabular-nums"]}}>{ready?zoomValue.toFixed(1)+"×":"—"}</Text>
+      {tool("add-circle-outline","Zoom in",()=>void changeZoom(1),blocked||!active||!ready||!device||zoomValue>=Math.min(device.maxZoom,3))}
     </View>
-    {permission.hasPermission && device ? <View style={{ flex: 1 }}>
-      <Camera style={StyleSheet.absoluteFill} device={device} isActive={active&&!busyExternal} outputs={[photoOutput]} zoom={zoomValue}
-        onStarted={() => setReady(true)} onStopped={() => setReady(false)} onError={report} />
+    {permission.hasPermission && device ? <View style={{ flex: 1,minHeight:0,overflow:"hidden",position:"relative" }}>
+      <Camera ref={cameraRef} style={StyleSheet.absoluteFill} device={device} isActive={active&&!busyExternal} outputs={outputs}
+        implementationMode="compatible" onPreviewStarted={markPreviewStarted} onPreviewStopped={markStopped}
+        onStopped={markStopped} onInterruptionStarted={markStopped} onError={handleCameraError} />
       <View pointerEvents="none" style={styles.frame} />
       <View pointerEvents="none" style={{position:"absolute",top:10,alignSelf:"center",backgroundColor:"#222d",borderRadius:15,paddingHorizontal:12,paddingVertical:6}}>
         <Text style={{color:"#ddd",fontSize:12}}>Auto detection · Coming soon</Text>
@@ -94,7 +132,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         <Text style={{ color: "#8acbff", textAlign: "center", padding: 12 }}>Allow camera</Text>
       </TouchableOpacity>}
     </View>}
-    {!!error && <Text accessibilityRole="alert" style={{color:"#ffd18a",padding:8,textAlign:"center"}}>{error}</Text>}
+    {!!(error||cameraError) && <Text accessibilityRole="alert" style={{color:"#ffd18a",padding:8,textAlign:"center"}}>{error||cameraError}</Text>}
     <Text style={[styles.cameraText, { paddingTop: 8 }]}>{retaking?"Retake this page":enabled ? "Keep the entire page flat and visible." : "Import limit reached. Review your pages."}</Text>
     {!retaking && <View style={{flexDirection:"row",alignSelf:"center",backgroundColor:"#333",borderRadius:20,padding:3,marginTop:8}}>
       {(["single","batch"] as const).map(value=><TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked:mode===value}} disabled={blocked} onPress={()=>onMode(value)} style={{paddingVertical:7,paddingHorizontal:22,borderRadius:18,backgroundColor:mode===value?"#555":"transparent"}}>
@@ -456,7 +494,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   </Modal>;
 }
 const styles = StyleSheet.create({
-  header: { minHeight: 56, flexDirection: "row", alignItems: "center", paddingHorizontal: 8 },
+  header: { minHeight: 56, flexShrink:0, flexDirection: "row", alignItems: "center", paddingHorizontal: 8 },
   headerTitle: { flex: 1, marginLeft: 4, fontSize: 22, fontWeight: "600" },
   pageBar: {flexDirection:"row",alignItems:"center",paddingHorizontal:12,borderBottomWidth:StyleSheet.hairlineWidth,minHeight:44},
   iconAction: { flexGrow: 1, minWidth: 32, maxWidth: 46, height: 44, justifyContent: "center", alignItems: "center" },
@@ -470,7 +508,7 @@ const styles = StyleSheet.create({
   progress: { flexDirection: "row", gap: 10, alignItems: "center" },
   primary: { minHeight: 50, borderRadius: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   previewControls: { minHeight: 48, paddingHorizontal: 12, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  capture: { flex: 1, backgroundColor: "#111" },
+  capture: { flex: 1, minHeight:0, backgroundColor: "#111" },
   frame: { position: "absolute", top: "8%", bottom: "8%", left: "8%", right: "8%", borderWidth: 2, borderColor: "#fff", borderRadius: 12 },
   cameraMessage: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 12 },
   cameraText: { color: "white", textAlign: "center", paddingHorizontal: 16 },
