@@ -8,6 +8,8 @@ const mockImport = jest.fn(async (uri: string, name: string) => ({
 }));
 const mockFilter = jest.fn(async (bytes:Uint8Array, ..._args:unknown[])=>bytes);
 jest.mock("../scanFilterRenderer",()=>({renderScanFilter:(...args: Parameters<typeof mockFilter>)=>mockFilter(...args)}));
+const mockCrop = jest.fn(async (bytes:Uint8Array,..._args:unknown[])=>bytes);
+jest.mock("../scanCropRenderer",()=>({renderScanCrop:(...args:Parameters<typeof mockCrop>)=>mockCrop(...args)}));
 const mockDelete = jest.fn(async () => {});
 jest.mock("expo-file-system", () => ({
   Paths: { cache: "file:///cache" },
@@ -29,7 +31,7 @@ jest.mock("../../../../utils/fileUtils", () => ({
 const png = decodeFromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z1sAAAAASUVORK5CYII=");
 const page = (uri: string, rotation=0): ScanPage => ({uri,rotation,size:png.length});
 beforeEach(() => {
-  mockFiles.clear(); mockOutput=undefined; mockImport.mockClear(); mockDelete.mockClear(); mockFilter.mockClear();
+  mockFiles.clear(); mockOutput=undefined; mockImport.mockClear(); mockDelete.mockClear(); mockFilter.mockClear(); mockCrop.mockClear();
 });
 test("embeds one image per page in review order and preserves manual rotations",async()=>{
   mockFiles.set("a",png);mockFiles.set("b",png);
@@ -64,4 +66,14 @@ test("zero-strength monochrome remains grayscale in the exported PDF",async()=>{
   await createScannedScore([{...page("a"),filter:"blackWhite",intensity:0},{...page("b"),filter:"enhanced",intensity:0}],"Monochrome",()=>{});
   expect(mockFilter).toHaveBeenCalledTimes(1);
   expect(mockFilter).toHaveBeenCalledWith(png,false,"blackWhite",0);
+});
+
+test("cropped pages use the shared crop and filter renderer before embedding",async()=>{
+  const crop:[{x:number;y:number},{x:number;y:number},{x:number;y:number},{x:number;y:number}]=[{x:.1,y:.1},{x:.9,y:.1},{x:.9,y:.9},{x:.1,y:.9}];
+  mockFiles.set("a",png);
+  await createScannedScore([{...page("a",90),crop,filter:"blackWhite",intensity:.5}],"Crop",()=>{});
+  expect(mockCrop).toHaveBeenCalledWith(png,false,crop,"blackWhite",.5);
+  expect(mockFilter).not.toHaveBeenCalled();
+  const pdf=await PDFDocument.load(mockOutput!);
+  expect(pdf.getPages()[0].getRotation().angle).toBe(90);
 });

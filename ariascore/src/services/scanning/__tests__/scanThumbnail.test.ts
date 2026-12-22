@@ -16,6 +16,9 @@ jest.mock("@shopify/react-native-skia",()=>({Skia:{
   ColorFilter:{MakeMatrix:(...args:unknown[])=> (mockMatrix as Function)(...args)},
   Color:()=>0,
 },ImageFormat:{JPEG:0}}));
+const mockCropPreview=jest.fn(async (..._args:unknown[])=>({uri:"data:image/jpeg;base64,Y3JvcA==",rotation:0}));
+jest.mock("../scanCropRenderer",()=>({renderCropPreview:(...args:unknown[])=>mockCropPreview(...args)}));
+import {fullCrop} from "../cropGeometry";
 import {thumbnailDimensions,thumbnailFilter,enqueueScanThumbnail} from "../scanThumbnail";
 import {scanFilterMatrix} from "../../images/colorFilters";
 
@@ -44,4 +47,10 @@ test("cancelled grid work skips decoding",async()=>{
   mockBytes.mockClear();
   expect(await enqueueScanThumbnail("file:///score.jpg","music",1,()=>true)).toBeUndefined();
   expect(mockBytes).not.toHaveBeenCalled();
+});
+
+test("cropped thumbnails and detailed previews render the corrected geometry even with Original selected",async()=>{
+  const crop=fullCrop();
+  expect(await enqueueScanThumbnail("file:///score.jpg","original",1,()=>false,crop,1800)).toEqual({uri:"data:image/jpeg;base64,Y3JvcA==",rotation:0});
+  expect(mockCropPreview).toHaveBeenCalledWith("file:///score.jpg",crop,"original",1,1800);
 });

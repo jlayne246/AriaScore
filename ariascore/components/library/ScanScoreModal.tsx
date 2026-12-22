@@ -2,6 +2,7 @@ import { selectedReviewIndex, selectionAfterRemoval, replaceReviewPage } from ".
 import { isDocumentScannerAvailable, scanDocuments, cancelDocumentScannerOpening } from "../../native/AriaScoreDocumentScanner";
 import Slider from "@react-native-community/slider";
 import FilteredPageImage from "../FilteredPageImage";
+import ScanCropEditor from "./ScanCropEditor";
 import ScanGridThumbnail, { type ThumbnailCache } from "./ScanGridThumbnail";
 import { Image as ExpoImage } from "expo-image";
 import { scanFilters, scanFilterMatrix, defaultScanFilterStrength, type ScanFilter } from "../../src/services/images/colorFilters";
@@ -228,14 +229,15 @@ function OriginalScanPreview({ uri }: { uri:string }) {
   </View>;
 }
 
-function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove, onRetake, onFilter, onApplyAll, disabled }: {
-  page: ReviewPage; index: number; count: number; disabled: boolean; onReorder: (delta:number)=>void; onRemove:()=>void; onRetake:()=>void; onRotate: () => void; onMove: (delta: number) => void; onFilter: (filter: ScanFilter, intensity: number) => void; onApplyAll: () => void;
+function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove, onRetake, onFilter, onApplyAll, onCrop, disabled }: {
+  page: ReviewPage; index: number; count: number; disabled: boolean; onReorder: (delta:number)=>void; onRemove:()=>void; onRetake:()=>void; onRotate: () => void; onMove: (delta: number) => void; onFilter: (filter: ScanFilter, intensity: number) => void; onApplyAll: () => void; onCrop:()=>void;
 }) {
   const { colors } = useAppTheme();
   const {width:screenWidth,height:screenHeight}=useWindowDimensions();
   const compactLandscape=screenWidth>650 && screenHeight<650;
   const [zoom, setZoom] = useState(1);
   const [before, setBefore] = useState(false);
+  const previewCache=useRef<ThumbnailCache>(new Map());
   const filter = page.filter ?? "original";
   const intensity = page.intensity ?? defaultScanFilterStrength(filter);
   const [viewport, setViewport] = useState({ width: 1, height: 1 });
@@ -248,7 +250,7 @@ function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove
   }),[disabled,zoom,onMove]);
   const image = viewport.width>1 && viewport.height>1 ? <View style={{width:w,height:h,alignItems:"center",justifyContent:"center"}}>
     <View style={{width:landscape?h:w,height:landscape?w:h,transform:[{rotate:page.rotation+"deg"}]}}>
-      {showOriginal ? <OriginalScanPreview key={page.uri} uri={page.uri}/> :
+      {page.crop ? <ScanGridThumbnail page={{...page,rotation:0,filter:showOriginal?"original":filter,intensity}} width={landscape?h:w} height={landscape?w:h} cache={previewCache.current} maxEdge={1800}/> : showOriginal ? <OriginalScanPreview key={page.uri} uri={page.uri}/> :
         <FilteredPageImage key={page.uri} uri={page.uri} width={landscape?h:w} height={landscape?w:h} matrix={scanFilterMatrix(filter,intensity)} scan paper={colors.surfaceSecondary}/>}
     </View>
   </View> : null;
@@ -287,7 +289,7 @@ function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove
         <Slider style={{flex:1,height:38}} minimumValue={0} maximumValue={1} step={0.05} value={intensity} disabled={disabled||filter==="original"} minimumTrackTintColor={colors.accent} thumbTintColor={colors.accent} onValueChange={v=>{setBefore(false);onFilter(filter,v);}} accessibilityLabel="Filter strength"/>
         <Text style={{color:colors.text,width:42,textAlign:"right"}}>{Math.round(intensity*100)}%</Text>
       </View>
-      <View style={{flexDirection:"row",alignItems:"center",gap:7,opacity:0.5}}><Ionicons name="crop-outline" color={colors.secondaryText} size={17}/><Text style={{color:colors.secondaryText,fontSize:12}}>Crop & perspective correction · Coming soon</Text></View>
+      <TouchableOpacity accessibilityRole="button" onPress={onCrop} disabled={disabled} style={{flexDirection:"row",alignItems:"center",gap:7,minHeight:40,borderRadius:8,paddingHorizontal:10,backgroundColor:colors.surface,borderWidth:StyleSheet.hairlineWidth,borderColor:colors.border}}><Ionicons name="crop-outline" color={colors.accent} size={20}/><Text style={{color:colors.accent,fontWeight:"600",flex:1}}>{page.crop?"Edit crop & perspective":"Crop & perspective"}</Text><Ionicons name="chevron-forward" color={colors.secondaryText} size={17}/></TouchableOpacity>
       {count>1 && <TouchableOpacity disabled={disabled} onPress={onApplyAll} style={{alignSelf:"flex-end",padding:6}}><Text style={{color:colors.accent,fontWeight:"600"}}>Apply to all pages</Text></TouchableOpacity>}
     </ScrollView>
     </View>
@@ -330,6 +332,8 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const [busy, setBusy] = useState("");
   const lock = useRef(false);
   const [viewMode,setViewMode] = useState<"page"|"grid">("page");
+  const [cropId,setCropId]=useState<string|null>(null);
+  const cropPage=pages.find(p=>p.id===cropId);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewIndex = selectedReviewIndex(pages, previewId);
   const selectedPage = pages[previewIndex];
@@ -449,6 +453,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     if(!next.length && page.source!=="photos" && !camera) openCamera();
   };
   const close = () => {
+    if(cropId){setCropId(null);return;}
     if(discardPrompt) { setDiscardPrompt(false); return; }
     if (scanning.current) {
       void cancelDocumentScannerOpening().catch(report);
@@ -501,14 +506,14 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     <SafeAreaView edges={["top","bottom","left","right"]} style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={{flex:1,minHeight:0}} accessibilityElementsHidden={discardPrompt} importantForAccessibility={discardPrompt?"no-hide-descendants":"auto"}>
       <View style={[styles.header, { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.separator }]}>
-        <IconAction icon="close" label="Close scanner" disabled={(!!busy && !scannerOpening) || cameraBusy} onPress={close} />
-        <Text style={[styles.headerTitle, { color: colors.text }]}>{camera&&retakeId?"Retake page":"Scan music"}</Text>
-        {!!pages.length && !camera && !scannerOpening && !startingPicker && <View style={{flexDirection:"row",gap:4,backgroundColor:colors.surface,borderRadius:10,padding:3}}>
+        <IconAction icon="close" label={cropPage?"Cancel crop":"Close scanner"} disabled={(!!busy && !scannerOpening) || cameraBusy} onPress={close} />
+        <Text style={[styles.headerTitle, { color: colors.text }]}>{cropPage?"Crop page":camera&&retakeId?"Retake page":"Scan music"}</Text>
+        {!!pages.length && !cropPage && !camera && !scannerOpening && !startingPicker && <View style={{flexDirection:"row",gap:4,backgroundColor:colors.surface,borderRadius:10,padding:3}}>
           {layoutButton("page","document-outline","Single-page review")}
           {layoutButton("grid","grid-outline","Grid review")}
         </View>}
       </View>
-      {scannerOpening ? <View style={{ flex:1,justifyContent:"center",alignItems:"center",gap:12,padding:24 }}>
+      {cropPage ? <ScanCropEditor key={cropPage.id+":"+cropPage.uri} page={cropPage} onCancel={()=>setCropId(null)} onApply={crop=>{update(pagesRef.current.map(p=>p.id===cropPage.id?{...p,crop}:p));setCropId(null);}}/> : scannerOpening ? <View style={{ flex:1,justifyContent:"center",alignItems:"center",gap:12,padding:24 }}>
         <ActivityIndicator color={colors.accent}/>
         <Text style={{color:colors.text,fontWeight:"600"}}>{busy || "Opening document scanner…"}</Text>
         <Text style={{color:colors.secondaryText,textAlign:"center"}}>The first scan may take a little longer while the native scanner prepares.</Text>
@@ -526,7 +531,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
             onRotate={()=>rotate(selectedPage.id)}
             onMove={delta=>{const next=pages[previewIndex+delta];if(next)setPreviewId(next.id);}}
             onReorder={delta=>move(previewIndex,delta)}
-            onRemove={()=>remove(selectedPage)} onRetake={()=>openCamera(selectedPage.id)}
+            onCrop={()=>setCropId(selectedPage.id)} onRemove={()=>remove(selectedPage)} onRetake={()=>openCamera(selectedPage.id)}
             onFilter={(filter,intensity)=>update(pagesRef.current.map(p=>p.id===selectedPage.id?{...p,filter,intensity}:p))}
             onApplyAll={()=>{const current=pagesRef.current.find(p=>p.id===selectedPage.id);if(current)update(pagesRef.current.map(p=>({...p,filter:current.filter,intensity:current.intensity})));}}/>
         : <FlatList key={columns} data={pages} numColumns={columns} keyExtractor={p => p.id}
@@ -545,7 +550,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
                 <ScanGridThumbnail page={page} width={photoWidth} height={photoHeight} cache={thumbnailCache.current}/>
               </TouchableOpacity>
               <Text style={{ color: colors.text, fontWeight: "600", paddingTop: 9, textAlign: "center" }}>Page {index + 1}</Text>
-              <Text numberOfLines={1} style={{color:page.filter&&page.filter!=="original"?colors.accent:colors.secondaryText,textAlign:"center",fontSize:12,minHeight:18}}>{scanFilters.find(f=>f.value===(page.filter??"original"))?.label??"Original"}</Text>
+              <Text numberOfLines={1} style={{color:page.filter&&page.filter!=="original"?colors.accent:colors.secondaryText,textAlign:"center",fontSize:12,minHeight:18}}>{scanFilters.find(f=>f.value===(page.filter??"original"))?.label??"Original"}{page.crop?" · Cropped":""}</Text>
               <View style={styles.cardActions}>
                 <IconAction icon="chevron-back-outline" label={"Move page " + (index + 1) + " earlier"} disabled={!!busy || index === 0} onPress={() => move(index, -1)} />
                 <IconAction icon="chevron-forward-outline" label={"Move page " + (index + 1) + " later"} disabled={!!busy || index === pages.length - 1} onPress={() => move(index, 1)} />

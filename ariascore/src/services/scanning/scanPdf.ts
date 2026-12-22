@@ -8,7 +8,9 @@ export const MAX_SCAN_BYTES = 100 * 1024 * 1024;
 export const MAX_SCAN_PNG_PIXELS = 120_000_000;
 export const SCAN_LIMIT_MESSAGE = "Use up to 100 pages and 100 MB of source images per score.";
 import type { ScanFilter } from "../images/colorFilters";
-export type ScanPage = { uri: string; rotation: number; size: number; filter?: ScanFilter; intensity?: number };
+import type { CropQuad } from "./cropGeometry";
+import { renderScanCrop } from "./scanCropRenderer";
+export type ScanPage = { uri: string; rotation: number; size: number; filter?: ScanFilter; intensity?: number; crop?: CropQuad };
 
 import { jpegOrientation, pageRotation } from "./scanImage";
 import { renderScanFilter } from "./scanFilterRenderer";
@@ -42,11 +44,14 @@ export async function createScannedScore(pages: ScanPage[], title: string, onPro
       pngPixels += pixels;
       if (pngPixels > MAX_SCAN_PNG_PIXELS) throw new Error("This batch contains too many high-resolution PNG pixels. Use JPEGs or divide the score into smaller batches.");
     }
-    const rotation = pageRotation(jpeg ? jpegOrientation(bytes) : 1, page.rotation);
+    const rotation = pageRotation(page.crop ? 1 : jpeg ? jpegOrientation(bytes) : 1, page.rotation);
     const filter = page.filter ?? "original";
     const intensity = page.intensity ?? 1;
     let outputBytes: Uint8Array = bytes;
-    if (filter !== "original" && (filter !== "enhanced" || intensity > 0)) {
+    if (page.crop) {
+      await new Promise<void>(resolve=>setTimeout(resolve,0));
+      outputBytes = await renderScanCrop(bytes, jpeg, page.crop, filter, intensity);
+    } else if (filter !== "original" && (filter !== "enhanced" || intensity > 0)) {
       await new Promise<void>(resolve=>setTimeout(resolve,0));
       outputBytes = await renderScanFilter(bytes, jpeg, filter, intensity);
     }
