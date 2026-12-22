@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  ActivityIndicator, Alert, AppState, FlatList, Image, Modal, ScrollView,
+  ActivityIndicator, AppState, FlatList, Image, Modal, ScrollView,
   StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -9,6 +9,8 @@ import * as FS from "expo-file-system/legacy";
 import { Camera, useCameraDevice, useCameraPermission, usePhotoOutput } from "react-native-vision-camera";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
+import { AlertQueue } from "../../utils/appAlert";
+import AppAlertHost from "../AppAlertHost";
 import { createScannedScore, inspectScanPage, validateScanBatch, MAX_SCAN_BYTES, MAX_SCAN_PAGES, type ScanPage } from "../../src/services/scanning/scanPdf";
 
 type Result = { uri: string; originalFilename: string };
@@ -16,7 +18,6 @@ type Props = { initialMode: "camera" | "photos"; onClose: () => void; onComplete
 type ReviewPage = ScanPage & { id: string };
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 const removeTemp = (uri: string) => FS.deleteAsync(uri, { idempotent: true }).catch(() => {});
-const report = (e: unknown) => Alert.alert("Scan music", e instanceof Error ? e.message : "Unable to complete this action.");
 const formatSize = (bytes: number) => bytes >= 1024 * 1024
   ? (bytes / (1024 * 1024)).toFixed(1) + " MB"
   : Math.max(1, Math.round(bytes / 1024)) + " KB";
@@ -32,8 +33,8 @@ function IconAction({ icon, label, onPress, disabled = false, destructive = fals
   </TouchableOpacity>;
 }
 
-function Capture({ onPhoto, onDone, enabled, count, onBusy }: {
-  onPhoto: (uri: string) => Promise<void>; onDone: () => void; enabled: boolean; count: number; onBusy: (busy: boolean) => void;
+function Capture({ onPhoto, onDone, enabled, count, onBusy, report }: {
+  onPhoto: (uri: string) => Promise<void>; onDone: () => void; enabled: boolean; count: number; onBusy: (busy: boolean) => void; report: (error: unknown) => void;
 }) {
   const device = useCameraDevice("back");
   const permission = useCameraPermission();
@@ -124,6 +125,12 @@ function PagePreview({ page, index, count, onClose, onRotate, onMove }: {
 export default function ScanScoreModal({ initialMode, onClose, onComplete }: Props) {
   const { colors } = useAppTheme();
   const { width } = useWindowDimensions();
+  const [alertQueue] = useState(() => new AlertQueue());
+  const alertVisible = !!useSyncExternalStore(alertQueue.subscribe, alertQueue.snapshot, alertQueue.snapshot);
+  const report = useCallback((error: unknown) => {
+    if (alertQueue.snapshot()) return;
+    alertQueue.enqueue("Scan music", error instanceof Error ? error.message : "Unable to complete this action.", undefined, {icon:"warning",cancelable:true});
+  }, [alertQueue]);
   const columns = width < 352 ? 1 : Math.max(2, Math.min(5, Math.floor((width - 32 + 12) / 196)));
   const cardWidth = (width - 32 - (columns - 1) * 12) / columns;
   const [camera, setCamera] = useState(initialMode === "camera");
@@ -190,10 +197,12 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     if (!next.some(p => p.uri === page.uri) && owned.current.delete(page.uri)) void removeTemp(page.uri);
   };
   const close = () => {
+    const alert = alertQueue.snapshot();
+    if (alert) { alertQueue.take(alert.id)?.(); return; }
     if (previewId) { setPreviewId(null); return; }
     if (cameraBusy || lock.current) return;
     if (!pages.length) { onClose(); return; }
-    Alert.alert("Discard scan?", "Unsaved pages will be removed.", [{ text: "Keep editing", style: "cancel" }, { text: "Discard", style: "destructive", onPress: onClose }]);
+    alertQueue.enqueue("Discard scan?", "Unsaved pages will be removed.", [{ text: "Keep editing", style: "cancel" }, { text: "Discard", style: "destructive", onPress: onClose }], {icon:"delete",cancelable:true});
   };
   const save = async () => {
     if (lock.current || !pages.length) return;
@@ -234,12 +243,13 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     if (initialMode === "photos" && !pickerShown.current) { pickerShown.current = true; void choose(true); }
   }} onRequestClose={close}>
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={{flex:1}} importantForAccessibility={alertVisible?"no-hide-descendants":"auto"} accessibilityElementsHidden={alertVisible}>
       <View style={[styles.header, { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.separator }]}>
         <IconAction icon="close" label="Close scanner" disabled={!!busy || cameraBusy} onPress={close} />
         <Text style={[styles.headerTitle, { color: colors.text }]}>Scan music</Text>
         {!!pages.length && <Text style={{ color: colors.secondaryText, fontSize: 13, paddingRight: 14 }}>{pages.length} {pages.length === 1 ? "page" : "pages"}</Text>}
       </View>
-      {startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} onDone={() => setCamera(false)} enabled={!limitReached} count={pages.length} onBusy={setCameraBusy}/> : <>
+      {startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} onDone={() => setCamera(false)} enabled={!limitReached} count={pages.length} onBusy={setCameraBusy} report={report}/> : <>
         <FlatList key={columns} data={pages} numColumns={columns} keyExtractor={p => p.id}
           keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 24 }}
           columnWrapperStyle={columns > 1 ? { gap: 12 } : undefined}
@@ -275,6 +285,8 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       {previewIndex >= 0 && <PagePreview page={pages[previewIndex]} index={previewIndex} count={pages.length}
         onClose={() => setPreviewId(null)} onRotate={() => rotate(pages[previewIndex].id)}
         onMove={delta => setPreviewId(pages[previewIndex + delta]?.id ?? previewId)}/>}
+      </View>
+      <AppAlertHost queue={alertQueue} inline />
     </SafeAreaView>
   </Modal>;
 }

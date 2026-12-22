@@ -1,5 +1,14 @@
 import {AlertQueue,resolveAlertIcon} from "../appAlert";
 describe("app alert queue",()=>{
+ it("isolates a scanner-local discard dialog from the application alert queue",()=>{
+  const app=new AlertQueue(), scanner=new AlertQueue(),discard=jest.fn();
+  app.enqueue("Background alert");
+  scanner.enqueue("Discard scan?",undefined,[{text:"Keep editing",style:"cancel"},{text:"Discard",style:"destructive",onPress:discard}],{icon:"delete",cancelable:true});
+  scanner.take(scanner.snapshot()!.id)?.();
+  expect(discard).not.toHaveBeenCalled();
+  expect(scanner.snapshot()).toBeNull();
+  expect(app.snapshot()?.title).toBe("Background alert");
+ });
  it("serializes requests and runs a selected action once after dismissal",()=>{
   const q=new AlertQueue(),action=jest.fn();q.enqueue("First","Message",[{text:"Cancel",style:"cancel"},{text:"Delete",style:"destructive",onPress:action}]);q.enqueue("Second");
   const id=q.snapshot()!.id;const done=q.take(id,1)!;expect(q.snapshot()).toBeNull();expect(q.take(id,1)).toBeUndefined();expect(action).not.toHaveBeenCalled();

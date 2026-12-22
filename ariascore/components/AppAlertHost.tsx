@@ -3,7 +3,7 @@ import {Modal,View,Text,ScrollView,TouchableOpacity,StyleSheet,useWindowDimensio
 import {Ionicons} from "@expo/vector-icons";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useAppTheme} from "../utils/theme/useAppTheme";
-import {appAlertQueue,resolveAlertIcon,type AlertIconKind} from "../utils/appAlert";
+import {appAlertQueue,resolveAlertIcon,type AlertIconKind,type AlertQueue} from "../utils/appAlert";
 
 const iconNames:Record<AlertIconKind,keyof typeof Ionicons.glyphMap>={
  cloud:"cloud-outline",sync:"sync-outline",delete:"trash-outline",warning:"warning-outline",
@@ -11,9 +11,9 @@ const iconNames:Record<AlertIconKind,keyof typeof Ionicons.glyphMap>={
  upload:"cloud-upload-outline",backup:"archive-outline",restore:"reload-outline",annotation:"create-outline",
  success:"checkmark-circle-outline",logout:"log-out-outline",update:"refresh-circle-outline",
 };
-export default function AppAlertHost(){
+export default function AppAlertHost({queue=appAlertQueue,inline=false}:{queue?:AlertQueue;inline?:boolean}={}){
  const {colors}=useAppTheme();
- const request=useSyncExternalStore(appAlertQueue.subscribe,appAlertQueue.snapshot,appAlertQueue.snapshot);
+ const request=useSyncExternalStore(queue.subscribe,queue.snapshot,queue.snapshot);
  const insets=useSafeAreaInsets();
  const {width}=useWindowDimensions();
  const pending=useRef<(()=>void)|undefined>(undefined);
@@ -22,8 +22,9 @@ export default function AppAlertHost(){
  };
  const respond=(index?:number)=>{
    if(!request)return;
-   const callback=appAlertQueue.take(request.id,index);
+   const callback=queue.take(request.id,index);
    if(!callback)return;
+   if(inline){callback();return;}
    pending.current=callback;
    // No native dismissal animation: allow the React/native host to remove its
    // window before the action opens another modal or navigates. onDismiss is
@@ -35,8 +36,7 @@ export default function AppAlertHost(){
  const stack=(request?.buttons.length??0)>2||width<360;
  const actions=request?.buttons.map((button,index)=>({button,index})).sort((a,b)=>Number(b.button.style==="cancel")-Number(a.button.style==="cancel"))??[];
  const tone=destructive||kind==="delete"?colors.danger:kind==="warning"?colors.warning:kind==="success"?colors.success:colors.accent;
- return <Modal visible={!!request} transparent animationType="none" onRequestClose={()=>respond()} onDismiss={finish} statusBarTranslucent>
-  {request&&<View style={[styles.overlay,{backgroundColor:colors.overlay,paddingTop:Math.max(insets.top,20),paddingBottom:Math.max(insets.bottom,20)}]}>
+ const dialog=request&&<View style={[styles.overlay,{backgroundColor:colors.overlay,paddingTop:inline?20:Math.max(insets.top,20),paddingBottom:inline?20:Math.max(insets.bottom,20)}]}>
     <View accessibilityViewIsModal style={[styles.dialog,{backgroundColor:colors.elevated,borderColor:colors.border}]}>
       <View style={styles.header}>
        <View style={[styles.icon,{backgroundColor:destructive||kind==="delete"?colors.dangerBackground:kind==="warning"||kind==="success"?colors.surfaceSecondary:colors.selectedBackground}]}><Ionicons name={iconNames[kind]} size={26} color={tone}/></View>
@@ -54,8 +54,11 @@ export default function AppAlertHost(){
         })}
       </View>
     </View>
-  </View>}
- </Modal>;
+  </View>;
+ // A local queue can render inside a native Modal, above its content, without
+ // trying to present a second native Modal from the root navigator.
+ if(inline)return request?<View style={[StyleSheet.absoluteFill,{zIndex:100}]} accessibilityViewIsModal onStartShouldSetResponder={()=>true}>{dialog}</View>:null;
+ return <Modal visible={!!request} transparent animationType="none" onRequestClose={()=>respond()} onDismiss={finish} statusBarTranslucent>{dialog}</Modal>;
 }
 const styles=StyleSheet.create({
  overlay:{flex:1,alignItems:"center",justifyContent:"center",paddingHorizontal:20},
