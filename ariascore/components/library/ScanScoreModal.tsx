@@ -100,7 +100,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
     try {
       let uri: string;
       try {
-        const photo = await photoOutput.capturePhotoToFile({ flashMode: flash && device?.hasFlash ? "on" : "off" }, {});
+        const photo = await photoOutput.capturePhotoToFile({ flashMode: flash && device?.hasFlash ? "on" : "off", enableShutterSound: false }, {});
         uri = photo.filePath.startsWith("file://") ? photo.filePath : "file://" + photo.filePath;
       } catch(e) {
         if(isCameraTransitionError(e)) setCameraError("Camera is not ready. Wait for the preview and try again.");
