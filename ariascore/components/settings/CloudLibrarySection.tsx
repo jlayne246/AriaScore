@@ -1,7 +1,8 @@
 import { AppAlert } from "../../utils/appAlert";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Switch, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Platform, Switch, Text, TouchableOpacity, View } from "react-native";
 import Constants from "expo-constants";
+import { cloudSettingsVisible } from "../../src/services/cloud/featureAvailability";
 import { Ionicons } from "@expo/vector-icons";
 import SettingsSection from "./SettingsSection";
 import BulkCloudUploadModal from "./BulkCloudUploadModal";
@@ -38,7 +39,7 @@ export default function CloudLibrarySection() {
     reload();
     return()=>{alive=false;offOperation();offChanges();};
   }, []);
-  if (Constants.expoConfig?.extra?.appVariant !== "preview") return null;
+  if (!cloudSettingsVisible(Constants.expoConfig?.extra?.appVariant, Platform.OS)) return null;
   if(!googleDriveAuthAvailable())return <CloudDiagnosticsSection/>;
   const execute = async (action: () => Promise<CloudView>) => {
     setBusy(true); setError(undefined);

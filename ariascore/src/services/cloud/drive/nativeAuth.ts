@@ -9,7 +9,7 @@ const native = Platform.OS === "android"
 export const googleDriveAuthAvailable = (): boolean => native !== null;
 
 export async function authorizeGoogleDrive(): Promise<string> {
-  if (!native) throw new Error("Google Drive diagnostics require a new Android preview build.");
+  if (!native) throw new Error("Google Drive requires a compatible Android build.");
   return native.authorize();
 }
 

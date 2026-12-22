@@ -268,14 +268,14 @@ jobs:
   eas-store-ota:
     name: EAS Android ${{ matrix.channel }} OTA
     needs: validate
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/release/2.0.0-beta' && (contains(github.event.head_commit.message, '[store-ota]') || contains(github.event.head_commit.message, '[beta-preview-ota]')) }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/release/2.0.0-beta' && (contains(github.event.head_commit.message, '[store-ota]') || contains(github.event.head_commit.message, '[beta-preview-ota]') || contains(github.event.head_commit.message, '[beta-ota]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: eas-preview
     strategy:
       fail-fast: false
       matrix:
-        channel: ${{ fromJSON(contains(github.event.head_commit.message, '[beta-preview-ota]') && '["preview"]' || '["beta","production"]') }}
+        channel: ${{ fromJSON(contains(github.event.head_commit.message, '[beta-preview-ota]') && '["preview"]' || (contains(github.event.head_commit.message, '[beta-ota]') && '["beta"]' || '["beta","production"]')) }}
     concurrency:
       group: ariascore-eas-${{ matrix.channel }}
       cancel-in-progress: false
@@ -333,13 +333,56 @@ jobs:
           git merge-base --is-ancestor "$NATIVE_BUILD_SHA" HEAD
           git diff --exit-code "$NATIVE_BUILD_SHA" HEAD -- \
             android ios modules native plugins \
-            package.json package-lock.json app.json app.config.js eas.json \
+            package.json package-lock.json app.json app.config.js \
             metro.config.js babel.config.js react-native.config.js \
             ':(glob)**/*.kt' ':(glob)**/*.java' ':(glob)**/*.swift' \
             ':(glob)**/*.mm' ':(glob)**/*.m' ':(glob)**/*.podspec'
+          # A submission-only change or an unrelated build profile does not alter
+          # the native runtime. Compare all other EAS settings and the complete
+          # selected profile inheritance chain against the signed build.
+          node - "$NATIVE_BUILD_SHA" "$OTA_CHANNEL" <<'NODE'
+          const fs = require("fs");
+          const {execFileSync} = require("child_process");
+          const {isDeepStrictEqual} = require("util");
+          const [sha, profile] = process.argv.slice(2);
+          const previous = JSON.parse(execFileSync("git", ["show", sha + ":ariascore/eas.json"], {encoding:"utf8"}));
+          const current = JSON.parse(fs.readFileSync("eas.json", "utf8"));
+          function settings(c) {
+            const {build, submit, ...rest} = c;
+            const chain = {};
+            let name = profile;
+            while (name) {
+              if (!build[name] || chain[name]) throw Error("Invalid build profile inheritance: " + name);
+              chain[name] = build[name];
+              name = build[name].extends;
+            }
+            return {rest, chain};
+          }
+          if (!isDeepStrictEqual(settings(previous), settings(current))) {
+            throw Error("EAS native build settings changed for " + profile);
+          }
+          NODE
           echo "compatible=true" >> "$GITHUB_OUTPUT"
           echo "Native compatibility verified for $OTA_CHANNEL runtime $RUNTIME_VERSION." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify beta channel isolation
+        if: steps.compatibility.outputs.compatible == 'true' && matrix.channel == 'beta' && contains(github.event.head_commit.message, '[beta-ota]')
+        run: |
+          eas channel:list --limit 25 --json --non-interactive > "$RUNNER_TEMP/ota-channels.json"
+          node - "$RUNNER_TEMP/ota-channels.json" <<'NODE'
+          const fs = require("fs");
+          const result = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+          const channels = Array.isArray(result) ? result : result.currentPage;
+          if (!Array.isArray(channels) || channels.length >= 25) throw Error("Cannot verify all update channels");
+          const beta = channels.find(c => c.name === "beta");
+          if (!beta) throw Error("Beta channel missing");
+          const mappings = c => JSON.parse(c.branchMapping).data;
+          const target = mappings(beta);
+          if (target.length !== 1 || target[0].branchMappingLogic !== "true" || !target[0].branchId) throw Error("Expected an unconditional beta branch mapping");
+          if (channels.some(c => c.name !== "beta" && mappings(c).some(m => m.branchId === target[0].branchId))) throw Error("Beta update branch is shared with another channel");
+          console.log("Verified beta channel is isolated.");
+          NODE
+
       - name: Publish Android OTA
         if: steps.compatibility.outputs.compatible == 'true'
-        run: eas update --channel "$OTA_CHANNEL" --environment "$OTA_ENVIRONMENT" --platform android --non-interactive --message "Phone music utilities ${GITHUB_SHA}"
+        run: eas update --channel "$OTA_CHANNEL" --environment "$OTA_ENVIRONMENT" --platform android --non-interactive --message "CI ${OTA_CHANNEL} ${GITHUB_SHA}"
