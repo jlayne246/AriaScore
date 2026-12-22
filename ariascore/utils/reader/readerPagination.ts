@@ -160,3 +160,36 @@ export function spreadIndexToVisiblePages(
     pages,
   };
 }
+/** Map a continuous slider position to a physical page within the active score. */
+export function roundSliderPage(
+  value: number,
+  minimumPage: number,
+  maximumPage: number,
+): number {
+  return Math.max(
+    minimumPage,
+    Math.min(maximumPage, Number.isFinite(value) ? Math.round(value) : minimumPage),
+  );
+}
+
+/** Find the adjacent visible spread without leaving the active score/excerpt. */
+export function getAdjacentPageInRange(
+  page: number,
+  direction: -1 | 1,
+  options: ReaderPaginationOptions,
+  minimumPage: number = 1,
+  maximumPage: number = options.totalPages,
+): number | null {
+  if (options.totalPages <= 0 || maximumPage < minimumPage ||
+      page < minimumPage || page > maximumPage) {
+    return null;
+  }
+
+  const targetIndex = physicalPageToSpreadIndex(page, options) + direction;
+  const firstIndex = physicalPageToSpreadIndex(minimumPage, options);
+  const lastIndex = physicalPageToSpreadIndex(maximumPage, options);
+  if (targetIndex < firstIndex || targetIndex > lastIndex) return null;
+
+  const anchor = spreadIndexToVisiblePages(targetIndex, options).anchorPage;
+  return anchor === null ? null : Math.max(minimumPage, anchor);
+}

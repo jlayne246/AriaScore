@@ -79,6 +79,7 @@ import {
 } from "../utils/reader/readerGestures";
 import {
   clampPage,
+  getAdjacentPageInRange,
   getSpreadCount,
   physicalPageToSpreadIndex,
   spreadIndexToVisiblePages,
@@ -5084,6 +5085,8 @@ const handleDeleteBookmark = async (
 
           minimumPage={minimumPage}
           maximumPage={maximumPage}
+          previousPage={getAdjacentPageInRange(currentPage, -1, paginationOptions, minimumPage, maximumPage)}
+          nextPage={getAdjacentPageInRange(currentPage, 1, paginationOptions, minimumPage, maximumPage)}
 
           thumbnails={sliderThumbnailImages}
           bookmarks={bookmarks}

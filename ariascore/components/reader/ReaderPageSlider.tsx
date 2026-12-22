@@ -11,11 +11,13 @@ import {
   Text,
   StyleSheet,
   ActivityIndicator,
+  Pressable,
 } from "react-native";
 
 import { Image } from "expo-image";
 import Slider from "@react-native-community/slider";
 import type { Bookmark } from "../../types";
+import { roundSliderPage } from "../../utils/reader/readerPagination";
 import { Ionicons } from "@expo/vector-icons";
 
 import {useAppTheme} from "../../utils/theme/useAppTheme";
@@ -27,6 +29,8 @@ export interface ReaderPageSliderProps {
 
   minimumPage?: number;
   maximumPage?: number;
+  previousPage: number | null;
+  nextPage: number | null;
 
 
   thumbnails: Record<number, string>;
@@ -52,6 +56,8 @@ const ReaderPageSlider = ({
 
   minimumPage = 1,
   maximumPage = totalPages,
+  previousPage,
+  nextPage,
 
 
   bookmarks = [],
@@ -76,6 +82,7 @@ const ReaderPageSlider = ({
     useState(0);
 
   const scrubbingRef = useRef(false);
+  const [sliderRevision, setSliderRevision] = useState(0);
 
   const {colors} = useAppTheme();
   const styles = useMemo(
@@ -140,7 +147,7 @@ const ReaderPageSlider = ({
     scrubbingRef.current = true;
 
     setScrubbing(true);
-    setScrubPage(Math.round(value));
+    setScrubPage(roundSliderPage(value, minimumPage, maximumPage));
     setPreviewVisible(false);
 
     onInteractionStart?.();
@@ -159,7 +166,7 @@ const ReaderPageSlider = ({
       return;
     }
 
-    setScrubPage(Math.round(value));
+    setScrubPage(roundSliderPage(value, minimumPage, maximumPage));
   };
 
   const handleSlidingComplete = (value: number) => {
@@ -167,15 +174,25 @@ const ReaderPageSlider = ({
 
     scrubbingRef.current = false;
 
-    const page = Math.max(
-      minimumPage,
-      Math.min(maximumPage, Math.round(value))
-    );
+    const page = roundSliderPage(value, minimumPage, maximumPage);
 
     setScrubPage(page);
     setPreviewVisible(false);
     setScrubbing(false);
 
+    if (page !== currentPage) {
+      onPageChange(page);
+    } else if (value !== page) {
+      // The native slider's value prop is write-only. If the rounded page
+      // hasn't changed, remount it to restore the exact integer position.
+      setSliderRevision((revision) => revision + 1);
+    }
+    onInteractionEnd?.();
+  };
+
+  const navigateToAdjacentPage = (page: number | null) => {
+    if (page === null || scrubbingRef.current) return;
+    onInteractionStart?.();
     onPageChange(page);
     onInteractionEnd?.();
   };
@@ -238,153 +255,202 @@ const ReaderPageSlider = ({
     thumbnails[displayedPage];
 
   return (
-    <View
-      style={styles.container}
-    >
-      <View
-        style={styles.trackContainer}
-        onLayout={(event) => {
-          setTrackWidth(
-            event.nativeEvent.layout.width
-          );
-        }}
+    <View style={styles.container}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Previous page"
+        accessibilityState={{ disabled: previousPage === null || scrubbing }}
+        disabled={previousPage === null || scrubbing}
+        onPress={() => navigateToAdjacentPage(previousPage)}
+        style={({ pressed }) => [
+          styles.arrow,
+          (previousPage === null || scrubbing || pressed) && styles.arrowDimmed,
+        ]}
       >
-        {previewVisible && (
-          <View
-            pointerEvents="none"
-            style={[
-              styles.preview,
-              {
-                left: previewLeft,
-                width: PREVIEW_WIDTH,
-              },
-            ]}
-          >
-            {thumbnailUri ? (
-              <Image
-                source={{ uri: thumbnailUri }}
-                style={styles.thumbnail}
-                contentFit="contain"
-                recyclingKey={`${displayedPage}`}
-                transition={0}
-              />
-            ) : (
-              <View style={styles.thumbnailLoading}>
-                <ActivityIndicator
-                  color={colors.accent}
-                />
-              </View>
-            )}
+        <Ionicons name="chevron-back" size={24} color={colors.accent} />
+      </Pressable>
 
-            <Text style={styles.previewLabel}>
-              Page {displayedPage}
-            </Text>
-
-            {activeBookmarks.length > 0 && (
-                <View style={styles.previewBookmarks}>
-                    {activeBookmarks.slice(0, 2).map(
-                    (bookmark, index) => (
-                        <View
-                        key={index}
-                        style={styles.bookmarkLabelRow}
-                        >
-                        <Ionicons
-                            name="bookmark"
-                            size={12}
-                            color={colors.bookmark}
-                        />
-
-                        <Text
-                            style={styles.bookmarkLabel}
-                            numberOfLines={2}
-                        >
-                            {bookmark.label || "Bookmark"}
-                        </Text>
-                        </View>
-                    )
-                    )}
-
-                    {activeBookmarks.length > 2 && (
-                    <Text style={styles.additionalBookmarks}>
-                        +{activeBookmarks.length - 2} more
-                    </Text>
-                    )}
-                </View>
-                )}
-          </View>
-        )}
-
-        <Slider
-          style={styles.slider}
-          minimumValue={minimumPage}
-          maximumValue={Math.max(
-            minimumPage + 1,
-            maximumPage
-          )}
-          step={1}
-
-          value={currentPage}
-
-          disabled={pageRange <= 0}
-
-          minimumTrackTintColor={colors.trackActive}
-          maximumTrackTintColor={colors.trackInactive}
-          thumbTintColor={pageRange > 0 ? colors.accent : colors.thumbInactive}
-
-          onSlidingStart={handleSlidingStart}
-          onValueChange={handleValueChange}
-          onSlidingComplete={handleSlidingComplete}
-
-          accessibilityLabel="Page navigation"
-          accessibilityValue={{
-            min: minimumPage,
-            max: maximumPage,
-            now: displayedPage,
+      <View style={styles.trackColumn}>
+        <View
+          style={styles.trackContainer}
+          onLayout={(event) => {
+            setTrackWidth(
+              event.nativeEvent.layout.width
+            );
           }}
-        />
-
-        {trackWidth > 0 && (
+        >
+          {previewVisible && (
             <View
-                pointerEvents="none"
-                style={styles.bookmarkTrack}
+              pointerEvents="none"
+              style={[
+                styles.preview,
+                {
+                  left: previewLeft,
+                  width: PREVIEW_WIDTH,
+                },
+              ]}
             >
-                {bookmarkedPages.map((page) => (
-                <View
-                    key={page}
-                    style={[
-                    styles.bookmarkMarker,
-                    {
-                        left: getPagePosition(page) - 2,
-                    },
-                    page === displayedPage &&
-                        styles.activeBookmarkMarker,
-                    ]}
+              {thumbnailUri ? (
+                <Image
+                  source={{ uri: thumbnailUri }}
+                  style={styles.thumbnail}
+                  contentFit="contain"
+                  recyclingKey={`${displayedPage}`}
+                  transition={0}
                 />
-                ))}
+              ) : (
+                <View style={styles.thumbnailLoading}>
+                  <ActivityIndicator
+                    color={colors.accent}
+                  />
+                </View>
+              )}
+
+              <Text style={styles.previewLabel}>
+                Page {displayedPage}
+              </Text>
+
+              {activeBookmarks.length > 0 && (
+                  <View style={styles.previewBookmarks}>
+                      {activeBookmarks.slice(0, 2).map(
+                      (bookmark, index) => (
+                          <View
+                          key={index}
+                          style={styles.bookmarkLabelRow}
+                          >
+                          <Ionicons
+                              name="bookmark"
+                              size={12}
+                              color={colors.bookmark}
+                          />
+
+                          <Text
+                              style={styles.bookmarkLabel}
+                              numberOfLines={2}
+                          >
+                              {bookmark.label || "Bookmark"}
+                          </Text>
+                          </View>
+                      )
+                      )}
+
+                      {activeBookmarks.length > 2 && (
+                      <Text style={styles.additionalBookmarks}>
+                          +{activeBookmarks.length - 2} more
+                      </Text>
+                      )}
+                  </View>
+                  )}
             </View>
+          )}
+
+          <Slider
+            key={sliderRevision}
+            style={styles.slider}
+            minimumValue={minimumPage}
+            maximumValue={Math.max(
+              minimumPage + 1,
+              maximumPage
             )}
+            step={0}
+
+            value={currentPage}
+
+            disabled={pageRange <= 0}
+
+            minimumTrackTintColor={colors.trackActive}
+            maximumTrackTintColor={colors.trackInactive}
+            thumbTintColor={pageRange > 0 ? colors.accent : colors.thumbInactive}
+
+            onSlidingStart={handleSlidingStart}
+            onValueChange={handleValueChange}
+            onSlidingComplete={handleSlidingComplete}
+
+            accessibilityLabel="Page navigation"
+            accessibilityValue={{
+              min: minimumPage,
+              max: maximumPage,
+              now: displayedPage,
+            }}
+          />
+
+          {trackWidth > 0 && (
+              <View
+                  pointerEvents="none"
+                  style={styles.bookmarkTrack}
+              >
+                  {bookmarkedPages.map((page) => (
+                  <View
+                      key={page}
+                      style={[
+                      styles.bookmarkMarker,
+                      {
+                          left: getPagePosition(page) - 2,
+                      },
+                      page === displayedPage &&
+                          styles.activeBookmarkMarker,
+                      ]}
+                  />
+                  ))}
+              </View>
+              )}
+        </View>
+
+        <View style={styles.labels}>
+          <Text style={styles.endpoint}>
+            {minimumPage}
+          </Text>
+
+          <Text style={styles.pageLabel}>
+            {displayedPage} of {totalPages}
+          </Text>
+
+          <Text style={styles.endpoint}>
+            {maximumPage}
+          </Text>
+        </View>
       </View>
 
-      <View style={styles.labels}>
-        <Text style={styles.endpoint}>
-          {minimumPage}
-        </Text>
-
-        <Text style={styles.pageLabel}>
-          {displayedPage} of {totalPages}
-        </Text>
-
-        <Text style={styles.endpoint}>
-          {maximumPage}
-        </Text>
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Next page"
+        accessibilityState={{ disabled: nextPage === null || scrubbing }}
+        disabled={nextPage === null || scrubbing}
+        onPress={() => navigateToAdjacentPage(nextPage)}
+        style={({ pressed }) => [
+          styles.arrow,
+          (nextPage === null || scrubbing || pressed) && styles.arrowDimmed,
+        ]}
+      >
+        <Ionicons name="chevron-forward" size={24} color={colors.accent} />
+      </Pressable>
     </View>
   );
 };
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   container: {
-    width: '100%'
+    width: '100%',
+    flexDirection: "row",
+    alignItems: "flex-start",
+  },
+
+  trackColumn: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  arrow: {
+    width: 44,
+    height: 44,
+    marginTop: -4,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 22,
+  },
+
+  arrowDimmed: {
+    opacity: 0.35,
   },
 
   trackContainer: {

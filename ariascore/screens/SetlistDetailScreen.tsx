@@ -65,8 +65,16 @@ import SetlistPdfExportModal from "../components/setlists/SetlistPdfExportModal"
 import SetlistDetailHeader from "../components/setlists/SetlistDetailHeader";
 import SetlistDetailOverview from "../components/setlists/SetlistDetailOverview";
 import SetlistEntryCard from "../components/setlists/SetlistEntryCard";
+import { applyEntryOrder, createSetlistOrderWriter } from "../utils/setlists/reordering";
 import SetlistFormModal from "../components/setlists/SetlistFormModal";
 import SetlistNotesModal from "../components/setlists/SetlistNotesModal";
+
+const ENTRY_DRAG_ANIMATION = {
+  damping: 24,
+  stiffness: 200,
+  overshootClamping: true,
+};
+const entryKeyExtractor = (entry: SetlistEntryWithMusic) => String(entry.id);
 
 type DialogState =
   | { type: "none" }
@@ -115,7 +123,10 @@ export default function SetlistDetailScreen({
       type: "none",
     });
 
-  const orderSavingRef = useRef(false);
+  const orderRevision = useRef(0);
+  const dragActive = useRef(false);
+  const entryMutation = useRef(false);
+  const failedOrder = useRef<readonly number[] | null>(null);
   const deletingRef = useRef(false);
 
   // ----------------------------------
@@ -140,6 +151,22 @@ export default function SetlistDetailScreen({
     []
   );
 
+  const orderWriter = useMemo(() => createSetlistOrderWriter(
+    ids => updateSetlistOrder(setlistId, ids),
+    (confirmed, error) => {
+      console.error("Could not save performance order:", error);
+      // Never replace the list beneath a finger. Restore the last committed
+      // order when the current gesture finishes if there is no new drop.
+      if (dragActive.current) {
+        failedOrder.current = confirmed;
+        return;
+      }
+      const restored = applyEntryOrder(entriesRef.current, confirmed);
+      if (restored) replaceEntries(restored);
+      AppAlert.alert("Could not reorder scores", "Please try again.");
+    },
+  ), [setlistId, replaceEntries]);
+
   const loadSetlist = useCallback(
     async () => {
       const result =
@@ -154,6 +181,8 @@ export default function SetlistDetailScreen({
 
   const loadScores = useCallback(
     async () => {
+      await orderWriter.wait();
+      const revision = orderRevision.current;
       const setlistEntries =
         await getSetlistEntries(
           setlistId
@@ -190,9 +219,11 @@ export default function SetlistDetailScreen({
 
       setAllScores(allMusic);
 
-      replaceEntries(nextEntries);
+      if (!dragActive.current && revision === orderRevision.current && !orderWriter.isSaving()) {
+        replaceEntries(nextEntries);
+      }
     },
-    [setlistId, replaceEntries]
+    [setlistId, replaceEntries, orderWriter]
   );
 
   const loadScreen = useCallback(
@@ -402,7 +433,9 @@ export default function SetlistDetailScreen({
   const handleAddFullScores = async (
     selectedIds: number[]
   ) => {
+    entryMutation.current = true;
     try {
+      await orderWriter.wait();
       for (const musicId of selectedIds) {
         await addSetlistEntry(
           musicId,
@@ -428,73 +461,57 @@ export default function SetlistDetailScreen({
         "Could not add all scores",
         "Check the setlist before trying again."
       );
+    } finally {
+      entryMutation.current = false;
     }
   };
 
   const handleAddExcerpt = async (
     excerpt: ExcerptToAdd
   ) => {
-    await addSetlistEntry(
-      excerpt.musicId,
-      setlistId,
-      excerpt.entryTitle,
-      excerpt.startPage,
-      excerpt.endPage
-    );
+    entryMutation.current = true;
+    try {
+      await orderWriter.wait();
+      await addSetlistEntry(
+        excerpt.musicId,
+        setlistId,
+        excerpt.entryTitle,
+        excerpt.startPage,
+        excerpt.endPage
+      );
 
-    await loadScores();
+      await loadScores();
+    } finally {
+      entryMutation.current = false;
+    }
   };
 
   // ----------------------------------
   // Performance order.
   // ----------------------------------
 
-  const handleDragEnd = async ({
-    data,
-  }: {
-    data: SetlistEntryWithMusic[];
-  }) => {
-    if (orderSavingRef.current) return;
+  const handleDragEnd = useCallback(({ data }: { data: SetlistEntryWithMusic[] }) => {
+    dragActive.current = false;
+    const previous = entriesRef.current;
+    const ids = data.map(entry => entry.id);
+    const rollback = failedOrder.current;
+    failedOrder.current = null;
 
-    const previous =
-      entriesRef.current;
-
-    const unchanged =
-      previous.length === data.length &&
-      previous.every(
-        (entry, index) =>
-          entry.id === data[index].id
-      );
-
-    if (unchanged) return;
-
-    orderSavingRef.current = true;
-
-    replaceEntries(data);
-
-    try {
-      await updateSetlistOrder(
-        setlistId,
-        data.map(entry => entry.id)
-      );
-    } catch (error) {
-      console.error(
-        "Could not save performance order:",
-        error
-      );
-
-      replaceEntries(previous);
-
-      await loadScreen(false);
-
-      AppAlert.alert(
-        "Could not reorder scores",
-        "Please try again."
-      );
-    } finally {
-      orderSavingRef.current = false;
+    const reordered = applyEntryOrder(previous, ids);
+    const changed = reordered && ids.some((id, index) => id !== previous[index].id);
+    if (!changed || !reordered) {
+      if (rollback) {
+        const restored = applyEntryOrder(previous, rollback);
+        if (restored) replaceEntries(restored);
+        AppAlert.alert("Could not reorder scores", "Please try again.");
+      }
+      return;
     }
-  };
+
+    orderRevision.current++;
+    replaceEntries(reordered);
+    void orderWriter.enqueue(ids, rollback ?? previous.map(entry => entry.id));
+  }, [orderWriter, replaceEntries]);
 
   // ----------------------------------
   // Remove an individual entry.
@@ -503,7 +520,10 @@ export default function SetlistDetailScreen({
   const handleRemoveEntry = async (
     entryId: number
   ) => {
+    if (entryMutation.current || dragActive.current) return;
+    entryMutation.current = true;
     try {
+      await orderWriter.wait();
       await removeSetlistEntry(
         entryId
       );
@@ -531,6 +551,8 @@ export default function SetlistDetailScreen({
         "Could not remove entry",
         "Please check the setlist and try again."
       );
+    } finally {
+      entryMutation.current = false;
     }
   };
 
@@ -660,6 +682,7 @@ export default function SetlistDetailScreen({
     closeDialog();
 
     try {
+      await orderWriter.wait();
       await deleteSetlist(setlistId);
 
       navigation.goBack();
@@ -698,7 +721,7 @@ export default function SetlistDetailScreen({
         isActive={isActive}
 
         onDrag={() => {
-          if (!orderSavingRef.current) {
+          if (!entryMutation.current && !dragActive.current && entriesRef.current.length > 1) {
             drag();
           }
         }}
@@ -967,13 +990,21 @@ export default function SetlistDetailScreen({
           style={styles.listViewport}
           data={entries}
 
-          keyExtractor={item =>
-            item.id.toString()
-          }
+          keyExtractor={entryKeyExtractor}
 
           renderItem={renderEntry}
 
+          onDragBegin={() => {
+            dragActive.current = true;
+            orderRevision.current++;
+          }}
           onDragEnd={handleDragEnd}
+          activationDistance={8}
+          autoscrollThreshold={36}
+          autoscrollSpeed={70}
+          animationConfig={ENTRY_DRAG_ANIMATION}
+          dragItemOverflow={false}
+          removeClippedSubviews={false}
 
           alwaysBounceVertical
 
