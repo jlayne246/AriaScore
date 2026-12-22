@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -235,8 +235,21 @@ function ModeCard({icon,label,description,onPress,disabled,primary=false}:{icon:
     <Ionicons name={icon} size={26} color={primary?colors.onAccent:colors.accent}/><Text style={{fontSize:14,fontWeight:'700',color:primary?colors.onAccent:colors.text,textAlign:'center'}}>{label}</Text><Text style={{fontSize:12,color:primary?colors.onAccent:colors.secondaryText,textAlign:'center'}}>{description}</Text>
   </TouchableOpacity>;
 }
+function PracticeHeader({onBack}:{onBack:()=>void}){
+  const {colors}=useAppTheme();
+  const insets=useSafeAreaInsets();
+  return <View style={{width:'100%',paddingTop:insets.top,backgroundColor:colors.background}}>
+    <View style={{minHeight:56,flexDirection:'row',alignItems:'center',paddingHorizontal:8}}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={onBack} style={{width:42,height:42,borderRadius:10,alignItems:'center',justifyContent:'center'}}>
+        <Ionicons name="chevron-back" size={26} color={colors.accent}/>
+      </TouchableOpacity>
+      <Text accessibilityRole="header" numberOfLines={1} style={{flex:1,fontSize:24,fontWeight:'600',marginLeft:4,color:colors.text}}>Practice</Text>
+    </View>
+  </View>;
+}
 export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList,'Practice'>){
   const navigation=useNavigation<Nav>(); const {colors}=useAppTheme();const {width,height}=useWindowDimensions();
+  useLayoutEffect(()=>{navigation.setOptions({header:()=> <PracticeHeader onBack={()=>navigation.goBack()}/>});},[navigation]);
   const [tab,setTab]=useState<'Overview'|'Calendar'|'Repertoire'|'History'>('Overview');
   const [targets,setTargets]=useState<Target[]>([]),[scores,setScores]=useState<MusicItemWithAllData[]>([]),[logs,setLogs]=useState<Session[]>([]);
   const [collections,setCollections]=useState<RepertoireData[]>([]),[selectedRep,setSelectedRep]=useState<string|null>(null);
