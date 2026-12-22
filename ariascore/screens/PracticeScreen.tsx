@@ -235,7 +235,7 @@ function ModeCard({icon,label,description,onPress,disabled,primary=false}:{icon:
     <Ionicons name={icon} size={26} color={primary?colors.onAccent:colors.accent}/><Text style={{fontSize:14,fontWeight:'700',color:primary?colors.onAccent:colors.text,textAlign:'center'}}>{label}</Text><Text style={{fontSize:12,color:primary?colors.onAccent:colors.secondaryText,textAlign:'center'}}>{description}</Text>
   </TouchableOpacity>;
 }
-function PracticeHeader({onBack}:{onBack:()=>void}){
+function PracticeHeader({onBack,onSettings}:{onBack:()=>void;onSettings:()=>void}){
   const {colors}=useAppTheme();
   const insets=useSafeAreaInsets();
   return <View style={{width:'100%',paddingTop:insets.top,backgroundColor:colors.background}}>
@@ -244,12 +244,14 @@ function PracticeHeader({onBack}:{onBack:()=>void}){
         <Ionicons name="chevron-back" size={26} color={colors.accent}/>
       </TouchableOpacity>
       <Text accessibilityRole="header" numberOfLines={1} style={{flex:1,fontSize:24,fontWeight:'600',marginLeft:4,color:colors.text}}>Practice</Text>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Practice settings" onPress={onSettings} style={{width:42,height:42,borderRadius:10,alignItems:'center',justifyContent:'center'}}>
+        <Ionicons name="settings-outline" size={23} color={colors.text}/>
+      </TouchableOpacity>
     </View>
   </View>;
 }
 export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList,'Practice'>){
   const navigation=useNavigation<Nav>(); const {colors}=useAppTheme();const {width,height}=useWindowDimensions();
-  useLayoutEffect(()=>{navigation.setOptions({header:()=> <PracticeHeader onBack={()=>navigation.goBack()}/>});},[navigation]);
   const [tab,setTab]=useState<'Overview'|'Calendar'|'Repertoire'|'History'>('Overview');
   const [targets,setTargets]=useState<Target[]>([]),[scores,setScores]=useState<MusicItemWithAllData[]>([]),[logs,setLogs]=useState<Session[]>([]);
   const [collections,setCollections]=useState<RepertoireData[]>([]),[selectedRep,setSelectedRep]=useState<string|null>(null);
@@ -263,6 +265,8 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const [planOpen,setPlanOpen]=useState(false),[plan,setPlan]=useState<{day:string;repertoireId?:string;mode?:string;items:{targetId:string;entryLabel?:string;minutes:string;sessionId?:string;skipped?:boolean}[]}|null>(null);
   const [calendarDay,setCalendarDay]=useState(practice.localToday),[calendarMonth,setCalendarMonth]=useState(()=>monthOf(practice.localToday())),[upcomingCount,setUpcomingCount]=useState(7);
   const [settings,setSettings]=useState(false),[goal,setGoal]=useState('30'),[goalDraft,setGoalDraft]=useState('30');
+  const openSettings=useCallback(()=>{setGoalDraft(goal);setSettings(true);},[goal]);
+  useLayoutEffect(()=>{navigation.setOptions({header:()=> <PracticeHeader onBack={()=>navigation.goBack()} onSettings={openSettings}/>});},[navigation,openSettings]);
   const action=useAction();const returnToPlan=useRef(false);
   const refresh=useCallback(async()=>{
     await initDB();
@@ -357,7 +361,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       <View style={styles.row}><Button label={pending.status==='review'?'Complete review':'Resume'} selected disabled={action.busy} onPress={()=>void action.run(()=>resume(navigation,pending))}/>
       <Button label="Discard" disabled={action.busy} onPress={()=>AppAlert.alert('Discard practice?','This session will not change your review schedule.',[{text:'Cancel',style:'cancel'},{text:'Discard',style:'destructive',onPress:()=>void action.run(async()=>{await practice.discardSession(pending.id);await refresh();})}])}/></View></Card>}
     {tab==='Overview'&&<>
-      <View style={styles.line}><View style={{flex:1}}><Heading>Today</Heading><Body muted>{dayLabel(today)}</Body></View><IconAction icon="settings-outline" label="Practice settings" onPress={()=>{setGoalDraft(goal);setSettings(true);}}/></View>
+      <View style={{flex:1}}><Heading>Today</Heading><Body muted>{dayLabel(today)}</Body></View>
       <View style={{flexDirection:'row',gap:8}}>{stat(String(due.length),due.length===1?'Due target':'Due targets')}{stat(String(activePieceCount),activePieceCount===1?'Active piece':'Active pieces')}{stat(practiceTime(weekTotal),'Weekly practice')}</View>
       <View style={{flexDirection:width>=760?'row':'column',gap:12,alignItems:'stretch'}}><View style={{flex:width>=760?1.5:undefined,gap:12}}><View style={styles.line}><View style={{flex:1}}><Heading>Today's practice</Heading></View></View>
       {due.length===0?<Card><Body muted>{active.length?'You’re up to date. Practise any score from Repertoire.':'Add a score to your practice repertoire to get started.'}</Body><Button label="Open repertoire" onPress={()=>{setTab('Repertoire');backToRepertoires();}}/></Card>:renderScoreCards(due.slice(0,dueCount),true)}
