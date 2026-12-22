@@ -59,8 +59,9 @@ import {
 } from "../utils/database";
 
 import MusicItemCard from "../components/MusicItemCard";
+import { createCoalescedRefresh, retryCatalogueRead, observeCatalogueChanges } from "../utils/catalogueRefresh";
 import BulkCloudUploadModal from "../components/settings/BulkCloudUploadModal";
-import { subscribeCloudChanges, readCachedCloudView, refreshCloud, downloadCloudScore, removeScoreDownload, deleteCloudScoreEverywhere, resolveScoreIdentityDetails, publishLocalScore, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
+import { getCloudOperation, subscribeCloudOperation, subscribeCloudChanges, readCachedCloudView, refreshCloud, downloadCloudScore, removeScoreDownload, deleteCloudScoreEverywhere, resolveScoreIdentityDetails, publishLocalScore, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
 import { mergeCloudCatalogue, filterCloudAvailability, type CloudAvailability } from "../utils/library/cloudCatalogue";
 import LibraryScoreExportModal from "../components/library/LibraryScoreExportModal";
 import DeleteModal from "../components/DeleteModal";
@@ -160,6 +161,10 @@ const LibraryScreen = () => {
     );
 
   const [cloudView,setCloudView]=useState<CloudView|null>(null);
+  const [loadError,setLoadError]=useState<string|null>(null);
+  const hasCatalogue=useRef(getCachedCatalogue()!==null);
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const [cloudBusy,setCloudBusy]=useState(false);
   const [bulkSelection,setBulkSelection]=useState(false);
   const [selectedCloudIds,setSelectedCloudIds]=useState<Set<string>>(new Set());
@@ -244,43 +249,38 @@ const LibraryScreen = () => {
   // Load music
   // -----------------------------
 
-  const loadMusic = useCallback(
-    async () => {
-      try {
-        const startedAt = performance.now();
-
-        const results =
-          await getMusicWithAllData();
-
-        console.log(
-          `[Library] Loaded ${results.length} scores in ${
-            Math.round(performance.now() - startedAt)
-          }ms`
-        );
-
-        setMusicList(results);
-        try { setCloudView(await readCachedCloudView()); } catch { setCloudView(null); }
-      } catch (error) {
-        console.error(
-          "Failed to load music:",
-          error
-        );
-
-        AppAlert.alert(
-          "Library",
-          "Unable to load your music library."
-        );
-      } finally {
-        setLoading(false);
+  const loadMusic = useMemo(()=>createCoalescedRefresh(async()=>{
+    let results:MusicItemWithAllData[]|undefined;
+    try{
+      results=await retryCatalogueRead(getMusicWithAllData);
+      if(!mounted.current)return results;
+      setMusicList(results);
+      hasCatalogue.current=true;
+      setLoadError(null);
+    }catch(error){
+      console.error("Failed to load music:",error);
+      if(mounted.current)setLoadError(hasCatalogue.current?"Couldn't refresh your library. Showing the last loaded catalogue.":"Couldn't load your music library.");
+    }finally{
+      if(mounted.current)setLoading(false);
+    }
+    if(results&&mounted.current){
+      try{
+        const snapshot=await retryCatalogueRead(readCachedCloudView);
+        if(mounted.current)setCloudView(snapshot);
+      }catch(error){
+        console.warn("Could not refresh the cached cloud catalogue",error);
+        if(mounted.current)setLoadError("Couldn't refresh cloud scores. Previously loaded items are retained.");
       }
-    },
-    []
-  );
+    }
+    return results;
+  }),[]);
 
   useFocusEffect(
     useCallback(() => {
       void loadMusic();
-      return subscribeCloudChanges(()=>{void loadMusic();});
+      return observeCatalogueChanges({
+        getOperation:getCloudOperation,onChanges:subscribeCloudChanges,onOperation:subscribeCloudOperation,
+      },()=>{void loadMusic();});
     }, [loadMusic])
   );
 
@@ -290,8 +290,8 @@ const LibraryScreen = () => {
     try{
       const result=await action();
       setCloudView(result);
-      const local=await getMusicWithAllData();setMusicList(local);
-      if(openId){const id=result.local.find(x=>x.cloudId===openId)?.id;const item=local.find(x=>x.id===id);if(item?.uri&&item.id!=null){Keyboard.dismiss();navigation.navigate("Reader",{uri:item.uri,musicId:item.id,origin:"library"});}}
+      const local=await loadMusic();
+      if(openId&&local){const id=result.local.find(x=>x.cloudId===openId)?.id;const item=local.find(x=>x.id===id);if(item?.uri&&item.id!=null){Keyboard.dismiss();navigation.navigate("Reader",{uri:item.uri,musicId:item.id,origin:"library"});}}
     }catch(e){const message=e instanceof Error?e.message:"Cloud operation failed";AppAlert.alert("Cloud & Sync",/https?:|Bearer |access_token|upload_id/i.test(message)?"Cloud operation failed. Check connectivity and authorization.":message);}
     finally{cloudLock.current=false;setCloudBusy(false);}
   };
@@ -1063,6 +1063,7 @@ const LibraryScreen = () => {
         <TouchableOpacity disabled={!selectedCloudIds.size||cloudBusy} accessibilityRole="button" onPress={()=>{setBulkSnapshot([...selectedCloudIds]);setBulkOpen(true);}} style={{backgroundColor:colors.accent,borderRadius:8,padding:9,opacity:!selectedCloudIds.size||cloudBusy?0.5:1}}><Text style={{color:"white",fontWeight:"600"}}>Sync selected</Text></TouchableOpacity>
       </View>}
       <BulkCloudUploadModal visible={bulkOpen} selected={bulkSnapshot} onClose={()=>{setBulkOpen(false);setBulkSelection(false);setSelectedCloudIds(new Set());}} onFinished={()=>{void loadMusic();}}/>
+      {loadError&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Retry library refresh" onPress={()=>{void loadMusic();}} style={{flexDirection:"row",alignItems:"center",gap:8,paddingHorizontal:16,paddingVertical:10,backgroundColor:colors.surfaceSecondary}}><Text accessibilityLiveRegion="polite" style={{flex:1,color:colors.secondaryText}}>{loadError}</Text><Text style={{color:colors.accent,fontWeight:"600"}}>Retry</Text></TouchableOpacity>}
       <LibrarySearchBar
         visible={searchOpen}
 
@@ -1235,7 +1236,7 @@ const LibraryScreen = () => {
               ]}
 
               ListEmptyComponent={
-                loading ? undefined : (
+                loading || (loadError&&!hasCatalogue.current) ? undefined : (
                   <LibraryEmptyState
                     collection={
                       libraryQuery

@@ -314,7 +314,8 @@ export async function readCachedCloudView():Promise<CloudView|null>{
   await initDB();
   const db=await getDatabase();
   const scope:CloudScope={provider:"google-drive",accountId:binding.accountId,libraryId:binding.rootId};
-  if(!running)await exclusive(()=>reconcileExistingScores(db,scope));
+  // Identity reconciliation is done by explicit/automatic sync, not readers.
+  // Starting an exclusive operation here can cause refresh/idle feedback loops.
   return view({binding,db,scope});
 }
 let discoveryAuthorization:{token:string;accountId:string;expires:number}|undefined;

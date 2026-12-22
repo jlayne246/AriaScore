@@ -1,4 +1,5 @@
 import { AppAlert } from "../utils/appAlert";
+import { createCoalescedRefresh, retryCatalogueRead, observeCatalogueChanges } from "../utils/catalogueRefresh";
 import ScreenGuide, {GuideTarget} from "../components/ScreenGuide";
 
 import React, {
@@ -86,7 +87,7 @@ import SetlistFolderCard from "../components/setlists/SetlistFolderCard";
 import SetlistCard from "../components/setlists/SetlistCard";
 import CloudSetlistCard from "../components/setlists/CloudSetlistCard";
 import {Ionicons} from "@expo/vector-icons";
-import {subscribeCloudChanges,readCachedCloudView,refreshCloud,publishSetlist,downloadSetlist,type CloudView,type CloudSetlist} from "../src/services/cloud/drive/liveLibrary";
+import {getCloudOperation,subscribeCloudOperation,subscribeCloudChanges,readCachedCloudView,refreshCloud,publishSetlist,downloadSetlist,type CloudView,type CloudSetlist} from "../src/services/cloud/drive/liveLibrary";
 import {buildCloudBrowser,visibleCloudSetlists,sortUnifiedSetlists,type CloudSetlistRow,type CloudFolder} from "../utils/setlists/cloudBrowser";
 import AllSetlistsCard from "../components/setlists/AllSetlistsCard";
 import SetlistsEmptyState from "../components/setlists/SetlistsEmptyState";
@@ -236,7 +237,9 @@ export default function SetlistsScreen() {
   const [bulkAction, setBulkAction] =
     useState<SetlistBulkAction | null>(null);
 
-  const loadingRef = useRef<Promise<void> | null>(null);
+  const hasCatalogue=useRef(false);
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const deletingRef = useRef(false);
   const duplicateLoadingRef = useRef(false);
 
@@ -250,118 +253,54 @@ export default function SetlistsScreen() {
   // Load the catalogue in bulk.
   // ----------------------------------
 
-  const loadCollections = useCallback(
-    async (): Promise<void> => {
-      if (loadingRef.current) {
-        return loadingRef.current;
+  const loadCollections=useMemo(()=>createCoalescedRefresh(async()=>{
+    if(!mounted.current)return;
+    setLoading(true);
+    try{
+      const {summaries,folderResults,memberships}=await retryCatalogueRead(async()=>{
+        const summaries=await getSetlistSummaries();
+        const folderResults=await getSetlistFolders();
+        const memberships=await getAllSetlistFolderMemberships();
+        return {summaries,folderResults,memberships};
+      });
+      if(!mounted.current)return;
+      const membershipMap=new Map<number,number[]>();
+      for(const membership of memberships){
+        const ids=membershipMap.get(membership.setlist_id)??[];
+        ids.push(membership.folder_id);
+        membershipMap.set(membership.setlist_id,ids);
       }
-
-      const request = (async () => {
-        setLoading(true);
-        setLoadError(null);
-
-        try {
-          // Sequential database reads.
-          const summaries =
-            await getSetlistSummaries();
-
-          const folderResults =
-            await getSetlistFolders();
-
-          const memberships =
-            await getAllSetlistFolderMemberships();
-
-          const membershipMap =
-            new Map<number, number[]>();
-
-          for (const membership of memberships) {
-            const ids =
-              membershipMap.get(
-                membership.setlist_id
-              ) ?? [];
-
-            ids.push(membership.folder_id);
-
-            membershipMap.set(
-              membership.setlist_id,
-              ids
-            );
-          }
-
-          const organisedSetlists:
-            SetlistWithFolders[] =
-              summaries.map(setlist => ({
-                ...setlist,
-
-                folder_ids:
-                  membershipMap.get(
-                    setlist.id
-                  ) ?? [],
-              }));
-
-          setSetlists(organisedSetlists);
-          setFolders(folderResults);
-          try{setCloudView(await readCachedCloudView());}catch{setCloudView(null);}
-
-          // Recover if the current folder
-          // no longer exists.
-          setLocation(previous => {
-            if (
-              previous.type === "folder" && previous.folderId>0 &&
-              !folderResults.some(
-                folder =>
-                  folder.id === previous.folderId
-              )
-            ) {
-              return { type: "root" };
-            }
-
-            return previous;
-          });
-        } catch (error) {
-          console.error(
-            "Failed to load setlists:",
-            error
-          );
-
-          setLoadError(
-            "Could not load your setlists."
-          );
-        } finally {
-          setLoading(false);
-          setInitialised(true);
-        }
-      })();
-
-      loadingRef.current = request;
-
-      try {
-        await request;
-      } finally {
-        loadingRef.current = null;
+      setSetlists(summaries.map(setlist=>({...setlist,folder_ids:membershipMap.get(setlist.id)??[]})));
+      setFolders(folderResults);
+      hasCatalogue.current=true;
+      setLoadError(null);
+      setLocation(previous=>{
+        if(previous.type==="folder"&&previous.folderId>0&&!folderResults.some(folder=>folder.id===previous.folderId))return {type:"root"};
+        return previous;
+      });
+      try{
+        const snapshot=await retryCatalogueRead(readCachedCloudView);
+        if(mounted.current)setCloudView(snapshot);
+      }catch(error){
+        console.warn("Could not refresh cloud setlists",error);
+        if(mounted.current)setLoadError("Couldn't refresh cloud setlists. Previously loaded items are retained.");
       }
-    },
-    []
-  );
+    }catch(error){
+      console.error("Failed to load setlists:",error);
+      if(mounted.current)setLoadError(hasCatalogue.current?"Couldn't refresh your setlists. Showing previously loaded items.":"Could not load your setlists.");
+    }finally{
+      if(mounted.current){setLoading(false);setInitialised(true);}
+    }
+  }),[]);
 
-  // Used after a successful mutation.
-  // Wait for any previous load, then
-  // retrieve the latest database state.
-  const refreshCollections = useCallback(
-    async () => {
-      if (loadingRef.current) {
-        await loadingRef.current;
-      }
-
-      await loadCollections();
-    },
-    [loadCollections]
-  );
-
+  // A mutation arriving during a read queues a fresh trailing pass.
+  const refreshCollections=loadCollections;
   useFocusEffect(
     useCallback(() => {
       void loadCollections();
-      return subscribeCloudChanges(()=>{void loadCollections();});
+      return observeCatalogueChanges({
+        getOperation:getCloudOperation,onChanges:subscribeCloudChanges,onOperation:subscribeCloudOperation,
+      },()=>{void loadCollections();});
     }, [loadCollections])
   );
 
