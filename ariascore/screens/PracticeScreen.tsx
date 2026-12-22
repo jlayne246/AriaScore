@@ -163,7 +163,7 @@ function TargetRow({target:t,onOpen,onStart,busy,showTitle=false,current=false,p
       </View>
     </TouchableOpacity>
     {!t.archived&&!headerPlay&&<IconAction icon="play-circle" label={`Practise ${t.label}`} onPress={onStart} disabled={busy}/>}
-    {profileAction&&<LabeledAction icon="chevron-forward" label="Profile" accessibilityLabel={`Open profile for ${t.label}`} onPress={onOpen}/>}
+    {profileAction&&<ScoreCardAction icon="chevron-forward" accessibilityLabel={`Open profile for ${t.label}`} onPress={onOpen}/>}
   </View>;
 }
 function ScoreTargetRows({targets,renderTarget,showEmpty=false}:{targets:Target[];renderTarget:(t:Target)=>React.ReactNode;showEmpty?:boolean}){
@@ -177,17 +177,17 @@ function ScoreTargetRows({targets,renderTarget,showEmpty=false}:{targets:Target[
     </View>}
   </View>;
 }
-function LabeledAction({icon,label,accessibilityLabel,onPress,disabled=false}:{icon:React.ComponentProps<typeof Ionicons>['name'];label:string;accessibilityLabel:string;onPress:()=>void;disabled?:boolean}){
+function ScoreCardAction({icon,accessibilityLabel,onPress,disabled=false}:{icon:React.ComponentProps<typeof Ionicons>['name'];accessibilityLabel:string;onPress:()=>void;disabled?:boolean}){
   const {colors}=useAppTheme();
-  return <TouchableOpacity accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{disabled}} onPress={onPress} disabled={disabled} style={{minWidth:48,minHeight:46,justifyContent:'center',alignItems:'center',gap:3,opacity:disabled ? .45 : 1}}>
-    <Ionicons name={icon} size={26} color={colors.accent}/><Text style={{color:colors.accent,fontSize:11,fontWeight:'600'}}>{label}</Text>
+  return <TouchableOpacity accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{disabled}} onPress={onPress} disabled={disabled} style={{minWidth:48,minHeight:46,justifyContent:'center',alignItems:'center',opacity:disabled ? .45 : 1}}>
+    <Ionicons name={icon} size={icon==='play-circle'?30:22} color={colors.accent}/>
   </TouchableOpacity>;
 }
 function ScoreHeader({item,target,onStart,busy=false}:{item?:MusicItemWithAllData;target:Target;onStart:()=>void;busy?:boolean}){
   const {colors}=useAppTheme();
   return <View style={{flexDirection:'row',alignItems:'center',gap:8,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:colors.separator,paddingBottom:6}}>
     <View style={{flex:1,minWidth:0}}>{item?<MusicItemCard item={item} practiceHeader/>:<><Heading>{target.title}</Heading>{!!target.composer&&<Body muted>{target.composer}</Body>}</>}</View>
-    {!target.archived&&<LabeledAction icon="play-circle" label="Practise" accessibilityLabel={`Practise ${target.title}, ${target.label}`} onPress={onStart} disabled={busy}/>}
+    {!target.archived&&<ScoreCardAction icon="play-circle" accessibilityLabel={`Practise ${target.title}, ${target.label}`} onPress={onStart} disabled={busy}/>}
   </View>;
 }
 function PracticeScoreCard({item,targets,onOpen,onStart,busy,plannedMinutes,children}:{item?:MusicItemWithAllData;targets:Target[];onOpen:(t:Target)=>void;onStart:(t:Target)=>void;busy:boolean;plannedMinutes?:(t:Target)=>string|undefined;children?:React.ReactNode}){
@@ -199,23 +199,27 @@ function PracticeScoreCard({item,targets,onOpen,onStart,busy,plannedMinutes,chil
 }
 function PracticeCalendar({today,selected,month,onSelect,onMonth,scheduled,completed}:{today:string;selected:string;month:string;onSelect:(day:string)=>void;onMonth:(month:string)=>void;scheduled:Map<string,Target[]>;completed:Map<string,Session[]>}){
   const {colors,isDark}=useAppTheme();
+  const {width}=useWindowDimensions();
+  const wide=width>=760,cellGap=wide?6:4;
   const days=calendarDays(month);
   const scheduledColour=practiceColours('blue',isDark),completedColour=practiceColours('green',isDark);
   const monthLabel=new Date(month+'T12:00:00').toLocaleDateString(undefined,{month:'long',year:'numeric'});
   const marker=(count:number,kind:'scheduled'|'completed')=>{
     const tone=kind==='scheduled'?scheduledColour:completedColour;
-    return count>0?<View style={{flexDirection:'row',alignItems:'center',gap:2,backgroundColor:tone.wash,paddingHorizontal:4,paddingVertical:1,borderRadius:5}}><Ionicons name={kind==='scheduled'?'calendar-outline':'checkmark'} size={10} color={tone.ink}/><Text style={{color:tone.ink,fontSize:11,fontWeight:'600'}}>{count}</Text></View>:null;
+    return count>0?<View style={{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:2,flexShrink:1,maxWidth:'100%',backgroundColor:tone.wash,paddingHorizontal:wide?5:3,paddingVertical:1,borderRadius:5}}><Ionicons name={kind==='scheduled'?'calendar-outline':'checkmark'} size={11} color={tone.ink}/><Text numberOfLines={1} adjustsFontSizeToFit style={{flexShrink:1,color:tone.ink,fontSize:wide?12:10,lineHeight:14,fontWeight:'600',fontVariant:['tabular-nums']}}>{count>99?'99+':count}</Text></View>:null;
   };
   return <Card>
     <View style={styles.line}><IconAction icon="chevron-back" label="Previous month" onPress={()=>onMonth(shiftMonth(month,-1))}/><View style={{flex:1,alignItems:'center'}}><Heading>{monthLabel}</Heading></View><IconAction icon="chevron-forward" label="Next month" onPress={()=>onMonth(shiftMonth(month,1))}/></View>
-    <View style={{flexDirection:'row',gap:3}}>{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=><Text key={d} style={{flex:1,textAlign:'center',color:colors.secondaryText,fontSize:12,fontWeight:'600'}}>{d}</Text>)}</View>
-    {Array.from({length:days.length/7},(_,week)=><View key={week} style={{flexDirection:'row',gap:3}}>{days.slice(week*7,week*7+7).map(d=>{
+    <View style={{gap:cellGap}}>
+    <View style={{flexDirection:'row',gap:cellGap}}>{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=><View key={d} style={{flex:1,minWidth:0,alignItems:'center',justifyContent:'center',paddingVertical:4}}><Text numberOfLines={1} adjustsFontSizeToFit style={{textAlign:'center',color:colors.secondaryText,fontSize:12,fontWeight:'600'}}>{d}</Text></View>)}</View>
+    {Array.from({length:days.length/7},(_,week)=><View key={week} style={{flexDirection:'row',gap:cellGap}}>{days.slice(week*7,week*7+7).map(d=>{
       const inMonth=monthOf(d)===month,active=d===selected,isToday=d===today,due=scheduled.get(d)?.length??0,done=completed.get(d)?.length??0;
-      return <TouchableOpacity key={d} accessibilityRole="button" accessibilityState={{selected:active}} accessibilityLabel={`${dayLabel(d)}${isToday?', today':''}, ${due} scheduled, ${done} completed`} onPress={()=>onSelect(d)} style={{flex:1,minWidth:0,minHeight:62,alignItems:'center',justifyContent:'flex-start',paddingVertical:5,gap:3,borderRadius:8,borderWidth:1,borderColor:active||isToday?colors.accent:colors.separator,backgroundColor:active?colors.selectedBackground:colors.surfaceSecondary}}>
-        <Text style={{color:isToday?colors.accent:inMonth?colors.text:colors.secondaryText,fontSize:14,fontWeight:active||isToday?'800':'500'}}>{Number(d.slice(8))}</Text>
-        <View style={{alignItems:'center',gap:2}}>{marker(due,'scheduled')}{marker(done,'completed')}</View>
+      return <TouchableOpacity key={d} accessibilityRole="button" accessibilityState={{selected:active}} accessibilityLabel={`${dayLabel(d)}${isToday?', today':''}, ${due} scheduled, ${done} completed`} onPress={()=>onSelect(d)} style={{flex:1,minWidth:0,minHeight:wide?64:72,alignItems:'center',justifyContent:'center',paddingHorizontal:1,paddingVertical:5,gap:2,borderRadius:8,borderWidth:1,borderColor:active||isToday?colors.accent:colors.separator,backgroundColor:active?colors.selectedBackground:colors.surfaceSecondary}}>
+        <Text style={{color:isToday?colors.accent:inMonth?colors.text:colors.secondaryText,fontSize:15,lineHeight:20,fontVariant:['tabular-nums'],fontWeight:active||isToday?'800':'500',textAlign:'center'}}>{Number(d.slice(8))}</Text>
+        <View style={{width:'100%',minHeight:wide?18:34,flexDirection:wide?'row':'column',alignItems:'center',justifyContent:'center',gap:2}}>{marker(due,'scheduled')}{marker(done,'completed')}</View>
       </TouchableOpacity>;
     })}</View>)}
+    </View>
     <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <View style={{flexDirection:'row',alignItems:'center',gap:5}}><Ionicons name="calendar-outline" color={scheduledColour.ink} size={14}/><Body muted>Scheduled targets</Body></View>
       <View style={{flexDirection:'row',alignItems:'center',gap:5}}><Ionicons name="checkmark" color={completedColour.ink} size={14}/><Body muted>Completed sessions</Body></View>
@@ -366,13 +370,13 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
         <Options values={['Active','Archived'] as ('Active'|'Archived')[]} value={filter} onChange={v=>{setFilter(v);setVisibleCount(24);}}/>
       </>}
       {!collection&&!allView&&<>
-        <Card><TouchableOpacity accessibilityRole="button" onPress={openAll} style={styles.line}>
-          <Ionicons name="library-outline" size={29} color={colors.accent}/><View style={{flex:1,gap:5}}><Heading>All practice targets</Heading><Body muted>{plural(new Set(filteredTargets.filter(matchesTarget).map(t=>t.music_id)).size,'piece')} · {plural(filteredTargets.filter(matchesTarget).length,'target')}{filter==='Active'?' · '+filteredTargets.filter(matchesTarget).filter(t=>practice.planning(t).isDue).length+' due':''}</Body></View><Ionicons name="chevron-forward" size={20} color={colors.secondaryText}/>
+        <Card><TouchableOpacity accessibilityRole="button" onPress={openAll} style={styles.repertoireLine}>
+          <Ionicons name="library-outline" size={29} color={colors.accent} style={{width:32,textAlign:'center'}}/><View style={{flex:1,gap:5}}><Heading>All practice targets</Heading><Body muted>{plural(new Set(filteredTargets.filter(matchesTarget).map(t=>t.music_id)).size,'piece')} · {plural(filteredTargets.filter(matchesTarget).length,'target')}{filter==='Active'?' · '+filteredTargets.filter(matchesTarget).filter(t=>practice.planning(t).isDue).length+' due':''}</Body></View><Ionicons name="chevron-forward" size={20} color={colors.secondaryText}/>
         </TouchableOpacity></Card>
         {collections.filter(r=>!!r.archived===(filter==='Archived')&&(r.name.toLowerCase().includes(query.trim().toLowerCase())||collectionTargets(r).some(matchesTarget))).map(r=>{
           const ts=uniqueTargets(collectionTargets(r)).filter(t=>!t.archived),rated=ts.filter(t=>t.proficiency!==null);
-          return <Card key={r.id}><TouchableOpacity accessibilityRole="button" onPress={()=>{setSelectedRep(r.id);setQuery('');setVisibleCount(24);}} style={styles.line}>
-            <Ionicons name={r.kind==='custom'?'folder-outline':'list-outline'} size={29} color={colors.accent}/>
+          return <Card key={r.id}><TouchableOpacity accessibilityRole="button" onPress={()=>{setSelectedRep(r.id);setQuery('');setVisibleCount(24);}} style={styles.repertoireLine}>
+            <Ionicons name={r.kind==='custom'?'folder-outline':'list-outline'} size={29} color={colors.accent} style={{width:32,textAlign:'center'}}/>
             <View style={{flex:1,gap:4}}><Heading>{r.name}</Heading><Body muted>{plural(new Set(ts.map(t=>t.music_id)).size,'piece')} · {ts.filter(t=>practice.planning(t).isDue).length} due · {r.kind==='linked'?'Linked':r.kind==='imported'?'Imported':'Custom'}</Body>{r.deadline_on&&<Body muted>Performance · {dayLabel(r.deadline_on)}</Body>}{r.syncError&&<Text style={{color:colors.warning}}>Setlist could not be refreshed</Text>}</View><Ionicons name="chevron-forward" size={20} color={colors.secondaryText}/>
           </TouchableOpacity>{rated.length>0&&<><Bar fraction={rated.reduce((n,t)=>n+t.proficiency!,0)/(5*rated.length)}/><Body muted>Mean self-rated proficiency · {rated.length}/{ts.length} rated</Body></>}</Card>;
         })}
@@ -550,4 +554,4 @@ export function PracticeReviewScreen({route,navigation}:ReviewProps){
       <Button label="Discard session" disabled={action.busy} onPress={()=>AppAlert.alert('Discard practice?','No review will be recorded.',[{text:'Cancel',style:'cancel'},{text:'Discard',style:'destructive',onPress:()=>void action.run(async()=>{await practice.discardSession(session.id);await next();})}])}/>
   </Page>;
 }
-const styles=StyleSheet.create({card:{borderWidth:1,borderRadius:14,padding:16,gap:10},row:{flexDirection:'row',flexWrap:'wrap',gap:8,alignItems:'center'},line:{flexDirection:'row',gap:8,alignItems:'center'}});
+const styles=StyleSheet.create({card:{borderWidth:1,borderRadius:14,padding:16,gap:10},row:{flexDirection:'row',flexWrap:'wrap',gap:8,alignItems:'center'},line:{flexDirection:'row',gap:8,alignItems:'center'},repertoireLine:{flexDirection:'row',gap:16,alignItems:'center'}});
