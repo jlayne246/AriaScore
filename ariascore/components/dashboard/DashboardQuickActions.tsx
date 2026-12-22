@@ -20,6 +20,7 @@ type IconName =
 interface DashboardQuickActionsProps {
   totalScores: number;
   totalSetlists: number;
+  totalPracticeTargets: number;
 
   onOpenLibrary: () => void;
   onOpenSetlists: () => void;
@@ -114,6 +115,7 @@ const QuickActionTile = ({
 const DashboardQuickActions = ({
   totalScores,
   totalSetlists,
+  totalPracticeTargets,
   onOpenLibrary,
   onOpenSetlists,
   onOpenPractice,
@@ -151,7 +153,7 @@ const DashboardQuickActions = ({
         title="Practice"
         subtitle={
           onOpenPractice
-            ? "Your practice"
+            ? `${totalPracticeTargets} ${totalPracticeTargets === 1 ? "target" : "targets"}`
             : "Coming soon"
         }
         onPress={onOpenPractice}

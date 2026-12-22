@@ -701,6 +701,7 @@ const DashboardScreen = () => {
 
           <DashboardQuickActions
             onOpenPractice={() => navigation.navigate("Practice")}
+            totalPracticeTargets={dashboardData.totalPracticeTargets}
             totalScores={
               dashboardData.totalScores
             }

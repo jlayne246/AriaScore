@@ -45,6 +45,13 @@ export async function listScores() {
   return (await db()).getAllAsync<Score>(`SELECT m.id,m.title,m.uri,mm.composer,mm.page_count
     FROM music m LEFT JOIN music_metadata mm ON mm.id=m.id ORDER BY m.title COLLATE NOCASE`);
 }
+/** Count target identities, not repertoire memberships, excluding archived targets. */
+export async function countActiveTargets(): Promise<number> {
+  const row=await (await db()).getFirstAsync<{count:number}>(
+    'SELECT COUNT(*) AS count FROM practice_targets t JOIN music m ON m.id=t.music_id WHERE t.archived=0'
+  );
+  return row?.count??0;
+}
 export async function listTargets() {
   return (await db()).getAllAsync<Target>(selectTargets+' ORDER BY m.title COLLATE NOCASE,t.label');
 }

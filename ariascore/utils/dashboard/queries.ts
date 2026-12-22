@@ -7,6 +7,8 @@ import {
   getSetlistSummaries,
 } from "../database";
 
+import { countActiveTargets } from "../../src/services/practice/repository";
+
 import type {
   MusicItemWithAllData,
 } from "../../types";
@@ -44,6 +46,7 @@ export interface DashboardData {
   totalScores: number;
   totalFavourites: number;
   totalSetlists: number;
+  totalPracticeTargets: number;
 
   continueReading:
     DashboardReadingPosition | null;
@@ -74,6 +77,7 @@ export const createEmptyDashboardData =
     totalScores: 0,
     totalFavourites: 0,
     totalSetlists: 0,
+    totalPracticeTargets: 0,
 
     continueReading: null,
 
@@ -250,8 +254,11 @@ export const getDashboardData = async (
   const music =
     await getMusicWithAllData();
 
-    const setlists =
+  const setlists =
     await getSetlistSummaries();
+
+  const totalPracticeTargets =
+    await countActiveTargets();
 
   // Exclude incomplete records that
   // cannot be opened in the Reader.
@@ -298,6 +305,7 @@ export const getDashboardData = async (
     totalScores: availableMusic.length,
     totalFavourites: favouriteMusic.length,
     totalSetlists: setlists.length,
+    totalPracticeTargets,
 
     continueReading,
 
