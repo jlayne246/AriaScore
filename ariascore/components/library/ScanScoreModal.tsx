@@ -14,7 +14,7 @@ import { Image as ExpoImage } from "expo-image";
 import { scanFilters, scanFilterMatrix, defaultScanFilterStrength, type ScanFilter } from "../../src/services/images/colorFilters";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator, Alert, AppState, FlatList, Image, Modal, Platform, ScrollView,
+  ActivityIndicator, Alert, Animated, AppState, FlatList, Image, Modal, Platform, ScrollView,
   StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -77,7 +77,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   const blocked = busy || busyExternal || zooming;
   const [viewport,setViewport]=useState({width:0,height:0});
   const viewportRatio=viewport.height?viewport.width/viewport.height:0;
-  const [outline,setOutline]=useState<CropQuad>();
+  const [outline,setOutline]=useState<{quad:CropQuad;stable:boolean}>();
   const [snapshotUnavailable,setSnapshotUnavailable]=useState(false);
   const inFlight=useRef(false);
   useEffect(()=>{
@@ -96,18 +96,50 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
           if(!found){previous=undefined;stable=undefined;setOutline(undefined);}
           else if(previous&&similarQuads(previous,found)){
             stable=stable&&similarQuads(stable,found)?smoothQuad(stable,found):found;
-            setOutline(stable);previous=found;
-          }else{previous=found;stable=undefined;setOutline(undefined);}
+            setOutline({quad:stable,stable:true});previous=found;
+          }else{previous=found;stable=undefined;setOutline({quad:found,stable:false});}
         }catch{
           if(!stopped){previous=undefined;stable=undefined;setOutline(undefined);if(++failures>=3)setSnapshotUnavailable(true);}
         }finally{inFlight.current=false;}
       }
-      if(!stopped)timer=setTimeout(()=>void tick(),400);
+      // Wait after each completed analysis to avoid overlapping snapshots.
+      if(!stopped)timer=setTimeout(()=>void tick(),180);
     };
-    timer=setTimeout(()=>void tick(),200);
+    timer=setTimeout(()=>void tick(),80);
     return ()=>{stopped=true;if(timer)clearTimeout(timer);};
   },[autoDetect,ready,active,blocked,viewportRatio,snapshotUnavailable,zoom]);
   const liveDetection=autoDetect&&Platform.OS==="android"&&!snapshotUnavailable;
+  const shutterFlash=useRef(new Animated.Value(0)).current;
+  const reviewPulse=useRef(new Animated.Value(1)).current;
+  const [captureNotice,setCaptureNotice]=useState(false);
+  const noticeTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  const captureMounted=useRef(true);
+  useEffect(()=>{
+    captureMounted.current=true;
+    return ()=>{
+      captureMounted.current=false;
+      if(noticeTimer.current)clearTimeout(noticeTimer.current);
+      shutterFlash.stopAnimation();
+      reviewPulse.stopAnimation();
+    };
+  },[shutterFlash,reviewPulse]);
+  const flashCapturedPhoto=()=>{
+    shutterFlash.stopAnimation();
+    shutterFlash.setValue(.28);
+    Animated.timing(shutterFlash,{toValue:0,duration:200,useNativeDriver:true}).start();
+  };
+  const confirmCapturedPage=()=>{
+    if(!captureMounted.current)return;
+    setCaptureNotice(true);
+    if(noticeTimer.current)clearTimeout(noticeTimer.current);
+    noticeTimer.current=setTimeout(()=>setCaptureNotice(false),1100);
+    reviewPulse.stopAnimation();
+    reviewPulse.setValue(1);
+    Animated.sequence([
+      Animated.timing(reviewPulse,{toValue:1.14,duration:120,useNativeDriver:true}),
+      Animated.timing(reviewPulse,{toValue:1,duration:180,useNativeDriver:true}),
+    ]).start();
+  };
 
   const markStopped = () => { readyRef.current=false; setReady(false); };
   const markPreviewStarted = () => {
@@ -140,17 +172,24 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   async function capture() {
     if (lock.current || zoomLock.current || !enabled || !active || !readyRef.current || busyExternal) return;
     lock.current = true; setBusy(true); onBusy(true); setCameraError("");
+    if(noticeTimer.current)clearTimeout(noticeTimer.current);
+    setCaptureNotice(false);
     try {
       let uri: string;
       try {
         const photo = await photoOutput.capturePhotoToFile({ flashMode: flash && device?.hasFlash ? "on" : "off", enableShutterSound: false }, {});
         uri = photo.filePath.startsWith("file://") ? photo.filePath : "file://" + photo.filePath;
+        if(captureMounted.current)flashCapturedPhoto();
       } catch(e) {
         if(isCameraTransitionError(e)) setCameraError("Camera is not ready. Wait for the preview and try again.");
         else handleCameraError(e);
         return;
       }
-      try { await onPhoto(uri,autoDetect); } catch (e) { await removeTemp(uri); report(e); }
+      try {
+        await onPhoto(uri,autoDetect);
+        // Only show the saved-page confirmation once validation and insertion succeed.
+        if(mode==="batch"&&!retaking)confirmCapturedPage();
+      } catch (e) { await removeTemp(uri); report(e); }
     } finally { lock.current = false; setBusy(false); onBusy(false); }
   }
   const tool = (icon: IconName, label: string, action: () => void, disabled = false, selected = false, soon = false, shortLabel?: string) =>
@@ -200,12 +239,17 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
           implementationMode="compatible" resizeMode="contain" onPreviewStarted={markPreviewStarted} onPreviewStopped={markStopped}
           onStopped={markStopped} onInterruptionStarted={markStopped} onError={handleCameraError} />
         {ready&&liveDetection&&outline&&!blocked&&<Svg pointerEvents="none" width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
-          <Polygon points={outline.map(p=>`${p.x*1000},${p.y*1000}`).join(" ")} fill="rgba(43,194,120,0.12)" stroke="#38da8d" strokeWidth={3}/>
+          <Polygon points={outline.quad.map(p=>`${p.x*1000},${p.y*1000}`).join(" ")} fill={outline.stable?"rgba(43,194,120,0.12)":"rgba(255,209,102,0.07)"} stroke={outline.stable?"#38da8d":"#ffd166"} strokeWidth={3} strokeDasharray={outline.stable?undefined:"9 5"}/>
         </Svg>}
         {ready&&(!liveDetection||!outline||blocked)&&<View pointerEvents="none" style={styles.frame}>
           {(["tl","tr","bl","br"] as const).map(corner=><View key={corner} style={[styles.frameCorner,
             corner[0]==="t"?{top:0,borderTopWidth:2}:{bottom:0,borderBottomWidth:2},
             corner[1]==="l"?{left:0,borderLeftWidth:2}:{right:0,borderRightWidth:2}]}/>)}
+        </View>}
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:"#fff",opacity:shutterFlash}]}/>
+        {captureNotice&&<View pointerEvents="none" style={styles.captureNotice} accessibilityLiveRegion="polite">
+          <Ionicons name="checkmark-circle" size={20} color="#8deab4"/>
+          <Text style={{color:"#fff",fontSize:13,fontWeight:"600"}}>Page captured</Text>
         </View>}
         {!ready&&active&&!busyExternal&&!cameraError&&<View pointerEvents="none" style={styles.cameraLoading}>
           <ActivityIndicator color="white"/><Text style={{color:"white",fontSize:12}}>Starting camera…</Text>
@@ -223,7 +267,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         landscape?{width:Math.min(300,Math.max(240,width*.31)),borderLeftWidth:StyleSheet.hairlineWidth,justifyContent:"center"}:{borderTopWidth:StyleSheet.hairlineWidth}]}>
         <View style={[styles.capturePanelInner,{gap:compact?6:10,paddingVertical:compact?8:12}]}>
           {!!(error||cameraError) && <Text accessibilityRole="alert" style={{color:colors.warning,textAlign:"center",fontSize:12}}>{error||cameraError}</Text>}
-          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":liveDetection?(outline?"Page detected · tap shutter":"Keep all four page edges visible."):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
+          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":liveDetection?(outline?(outline.stable?"Page detected · tap shutter":"Hold steady · checking edges…"):"Keep all four page edges visible."):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
           {!retaking && <View style={[styles.captureModes,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border}]}>
             {(["single","batch"] as const).map(value=><TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked:mode===value,disabled:blocked}} disabled={blocked} onPress={()=>onMode(value)}
               style={[styles.captureMode,{backgroundColor:mode===value?colors.selectedBackground:"transparent"}]}>
@@ -240,11 +284,11 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel={retaking?"Cancel retake":`Review ${count} pages`} accessibilityState={{disabled:reviewDisabled}} disabled={reviewDisabled} onPress={onDone}
               style={[styles.captureSide,{gap:4,opacity:reviewDisabled?0.45:1}]}>
-              <View style={[styles.reviewThumb,{backgroundColor:retaking?colors.surfaceSecondary:colors.selectedBackground,borderColor:colors.border}]}>
+              <Animated.View style={[styles.reviewThumb,{backgroundColor:retaking?colors.surfaceSecondary:colors.selectedBackground,borderColor:colors.border,transform:[{scale:reviewPulse}]}]}>
                 {latest&&!retaking?<Image source={{uri:latest.uri}} resizeMode="contain" resizeMethod="resize" style={{width:36,height:43,borderRadius:4}}/>:
                   <Ionicons name={retaking?"close-outline":"documents-outline"} size={23} color={colors.accent}/>}
                 {!retaking&&<View style={[styles.captureCount,{backgroundColor:colors.accent,borderColor:colors.background}]}><Text style={{color:colors.onAccent,fontSize:10,fontWeight:"700",fontVariant:["tabular-nums"]}}>{count}</Text></View>}
-              </View>
+              </Animated.View>
               <Text style={{color:retaking?colors.secondaryText:colors.accent,fontSize:12,fontWeight:"600"}}>{retaking?"Cancel":"Review"}</Text>
             </TouchableOpacity>
           </View>
@@ -693,6 +737,7 @@ const styles = StyleSheet.create({
   frame: { position:"absolute", top:"10%", bottom:"10%", left:"10%", right:"10%" },
   frameCorner: { position:"absolute", width:23, height:23, borderColor:"rgba(255,255,255,0.85)" },
   cameraLoading: { position:"absolute", top:12, alignSelf:"center", backgroundColor:"rgba(0,0,0,0.60)", flexDirection:"row", alignItems:"center", gap:8, paddingHorizontal:12, paddingVertical:8, borderRadius:12 },
+  captureNotice: { position:"absolute", top:12, alignSelf:"center", backgroundColor:"rgba(0,0,0,0.76)", flexDirection:"row", alignItems:"center", gap:6, paddingHorizontal:14, paddingVertical:9, borderRadius:18 },
   cameraMessage: { flex:1, justifyContent:"center", alignItems:"center", padding:20, gap:10 },
   cameraText: { textAlign:"center", fontSize:15, fontWeight:"500" },
   capturePanel: { flexShrink:0, alignItems:"center" },
