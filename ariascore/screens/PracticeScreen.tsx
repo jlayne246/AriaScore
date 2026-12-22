@@ -9,9 +9,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { PracticeKeyboardViewport, PracticeFormScroll, usePracticeFieldFocus } from '../components/practice/PracticeKeyboard';
 import { useAppTheme } from '../utils/theme/useAppTheme';
 import { AppAlert } from '../utils/appAlert';
-import type { MusicItemWithAllData, RootStackParamList } from '../types';
+import type { MusicItem, MusicItemWithAllData, RootStackParamList } from '../types';
 import MusicItemCard from '../components/MusicItemCard';
-import { getMusicWithAllData, initDB } from '../utils/database';
+import { getMusicWithAllData, getMusicWithMetadata, initDB, openDatabase } from '../utils/database';
 import { getScoreTitle, getScoreContributors } from '../utils/library/attribution';
 import { targetKey } from '../src/services/practice/target';
 import * as reps from '../src/services/practice/repertoires';
@@ -21,6 +21,7 @@ import * as practice from '../src/services/practice/repository';
 import type { ProfileFields, Score, Session, Target } from '../src/services/practice/repository';
 import type { Phase, Priority, Rating, ReviewOutcome } from '../src/services/practice/types';
 import { PRIORITIES, PRIORITY_RANK, priorityLabel, weightedMinutes } from '../src/services/practice/priority';
+import { PHASE_DESCRIPTIONS, practiceTime, practiceTimeRemaining, profileScheduleLabel } from '../src/services/practice/presentation';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 const PHASES: Phase[] = ['exploration','acquisition','consolidation','refinement','performance-ready','maintenance'];
@@ -42,9 +43,9 @@ function Page({children}:{children:React.ReactNode}) {
   return <PracticeKeyboardViewport style={{backgroundColor:colors.pageBackground}}><PracticeFormScroll style={{flex:1}}
     contentContainerStyle={{padding:16,paddingBottom:insets.bottom+28,gap:12,width:'100%',maxWidth:880,alignSelf:'center'}}>{children}</PracticeFormScroll></PracticeKeyboardViewport>;
 }
-function Card({children}:{children:React.ReactNode}) {
+function Card({children,compact=false}:{children:React.ReactNode;compact?:boolean}) {
   const {colors}=useAppTheme();
-  return <View style={[styles.card,{backgroundColor:colors.surface,borderColor:colors.separator}]}>{children}</View>;
+  return <View style={[styles.card,{backgroundColor:colors.surface,borderColor:colors.separator},compact&&{gap:4,padding:12}]}>{children}</View>;
 }
 function Heading({children}:{children:React.ReactNode}) {
   const {colors}=useAppTheme();return <Text style={{fontSize:20,fontWeight:'700',color:colors.text}}>{children}</Text>;
@@ -92,7 +93,6 @@ async function resume(nav:Nav,s:Session) {
 const OUTCOME_LABELS: Record<ReviewOutcome,string> = {again:'Again — significant difficulties',hard:'Hard — inconsistent execution',good:'Good — satisfactory progress',easy:'Easy — confident execution'};
 const PROFICIENCY = ['Unrated','Unfamiliar','Learning','Developing','Confident','Mastered'];
 const DIFFICULTY = ['Unrated','Very easy','Easy','Moderate','Difficult','Very difficult'];
-const minutes=(n:number)=>n>=3600?`${Math.floor(n/3600)}h ${Math.floor(n%3600/60)}m`:`${Math.floor(n/60)} min`;
 const plural=(n:number,singular:string,pluralForm=singular+'s')=>n+' '+(n===1?singular:pluralForm);
 const dayLabel=(d:string)=>new Date(d+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
 const groupBy=<T,>(items:T[],key:(item:T)=>string|number)=>Array.from(items.reduce((m,item)=>{const k=key(item);m.set(k,[...(m.get(k)??[]),item]);return m;},new Map<string|number,T[]>()).entries());
@@ -115,7 +115,7 @@ function DateField({label,value,onChange}:{label:string;value:string;onChange:(s
 }
 function TargetRow({target:t,onOpen,onStart,busy,showTitle=false,current=false,plannedMinutes}:{target:Target;onOpen:()=>void;onStart:()=>void;busy:boolean;showTitle?:boolean;current?:boolean;plannedMinutes?:string}){
   const {colors}=useAppTheme();const p=practice.planning(t);const parts=JSON.parse(t.parts_json) as string[]|null;
-  return <View style={{gap:8,paddingVertical:8}}><View style={styles.line}><TouchableOpacity accessibilityRole="button" disabled={current} onPress={onOpen} style={{flex:1,gap:4}}>
+  return <View style={{gap:4,paddingVertical:4}}><View style={styles.line}><TouchableOpacity accessibilityRole="button" disabled={current} onPress={onOpen} style={{flex:1,gap:2}}>
     <Text style={{fontSize:showTitle?18:16,fontWeight:'700',color:colors.text}}>{showTitle?t.title:t.label}{current?' · Editing':''}</Text>
     {showTitle&&!!t.composer&&<Body muted>{t.composer}</Body>}
     {(showTitle||t.start_page!==null||parts)&&<Body muted>{[showTitle?t.label:null,t.start_page!==null?`pp. ${t.start_page}–${t.end_page}`:null,parts?parts.join(' + ').replace(/-/g,' '):null].filter(Boolean).join(' · ')}</Body>}
@@ -227,7 +227,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const collectionLogs=collection?logs.filter(l=>l.target_id&&collectionPieces.has(targetById.get(l.target_id)?.music_id??-1)):[];
   const seconds=daySeconds(today),weekTotal=week.reduce((n,d)=>n+d.seconds,0),max=Math.max(1800,...week.map(d=>d.seconds));
   const stat=(value:string,label:string)=><View style={{flex:1,minWidth:0,backgroundColor:colors.surfaceSecondary,borderRadius:14,padding:12,minHeight:94,justifyContent:'space-between',alignItems:'center',gap:6}}><Text adjustsFontSizeToFit numberOfLines={1} style={{fontSize:25,fontWeight:'800',color:colors.accent}}>{value}</Text><Text style={{color:colors.secondaryText,textAlign:'center',fontSize:12}}>{label}</Text></View>;
-  const activity=<Card><Heading>Practice activity</Heading><Body muted>This week · {minutes(weekTotal)}</Body><View style={{flexDirection:'row',alignItems:'flex-end',gap:8,height:114}}>{week.map((d,i)=><View key={d.day} accessible accessibilityLabel={`${dayLabel(d.day)}, ${minutes(d.seconds)}`} style={{flex:1,alignItems:'center',justifyContent:'flex-end',gap:4}}><Text style={{color:colors.secondaryText,fontSize:10}}>{Math.floor(d.seconds/60)}m</Text><View style={{height:Math.max(2,76*d.seconds/max),width:'70%',borderRadius:4,backgroundColor:d.seconds?colors.accent:colors.trackInactive}}/><Body muted>{['M','T','W','T','F','S','S'][i]}</Body></View>)}</View></Card>;
+  const activity=<Card><Heading>Practice activity</Heading><Body muted>This week · {practiceTime(weekTotal)}</Body><View style={{flexDirection:'row',alignItems:'flex-end',gap:8,height:114}}>{week.map((d,i)=><View key={d.day} accessible accessibilityLabel={`${dayLabel(d.day)}, ${practiceTime(d.seconds)}`} style={{flex:1,alignItems:'center',justifyContent:'flex-end',gap:4}}><Text style={{color:colors.secondaryText,fontSize:10}}>{practiceTime(d.seconds,true)}</Text><View style={{height:Math.max(2,76*d.seconds/max),width:'70%',borderRadius:4,backgroundColor:d.seconds?colors.accent:colors.trackInactive}}/><Body muted>{['M','T','W','T','F','S','S'][i]}</Body></View>)}</View></Card>;
   return <Page>
     <View style={{flexDirection:'row',backgroundColor:colors.surfaceSecondary,borderRadius:12,padding:4,gap:3}}>{(['Today','Repertoire','History'] as const).map(v=><TouchableOpacity key={v} accessibilityRole="tab" accessibilityState={{selected:tab===v}} onPress={()=>setTab(v)} style={{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:tab===v?colors.accent:'transparent'}}><Text style={{fontWeight:'700',color:tab===v?colors.onAccent:colors.secondaryText}}>{v}</Text></TouchableOpacity>)}</View>
     {loading?<ActivityIndicator color={colors.accent}/>:error?<Card><Body>{error}</Body><Button label="Retry" onPress={()=>void action.run(refresh)}/></Card>:<>
@@ -236,11 +236,11 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       <Button label="Discard" disabled={action.busy} onPress={()=>AppAlert.alert('Discard practice?','This session will not change your review schedule.',[{text:'Cancel',style:'cancel'},{text:'Discard',style:'destructive',onPress:()=>void action.run(async()=>{await practice.discardSession(pending.id);await refresh();})}])}/></View></Card>}
     {tab==='Today'&&<>
       <View style={styles.line}><View style={{flex:1}}><Heading>Today</Heading><Body muted>{dayLabel(today)}</Body></View><IconAction icon="calendar-outline" label="Practice schedule" onPress={()=>setSchedule(true)}/><IconAction icon="settings-outline" label="Practice settings" onPress={()=>{setGoalDraft(goal);setSettings(true);}}/></View>
-      <View style={{flexDirection:'row',gap:8}}>{stat(String(due.length),'Due targets')}{stat(String(new Set(active.map(t=>t.music_id)).size),'Active pieces')}{stat(minutes(weekTotal),'This week')}</View>
+      <View style={{flexDirection:'row',gap:8}}>{stat(String(due.length),'Due targets')}{stat(String(new Set(active.map(t=>t.music_id)).size),'Active pieces')}{stat(practiceTime(weekTotal),'This week')}</View>
       <View style={{flexDirection:width>=760?'row':'column',gap:12,alignItems:'stretch'}}><View style={{flex:width>=760?1.5:undefined,gap:12}}><View style={styles.line}><View style={{flex:1}}><Heading>Today's practice</Heading></View><TouchableOpacity onPress={()=>setSchedule(true)}><Text style={{color:colors.accent}}>View schedule</Text></TouchableOpacity></View>
-      {due.length===0?<Card><Body muted>{active.length?'You’re up to date. Practise any score from Repertoire.':'Add a score to your practice repertoire to get started.'}</Body><Button label="Open repertoire" onPress={()=>{setTab('Repertoire');backToRepertoires();}}/></Card>:due.slice(0,dueCount).map(t=><Card key={t.id}><ScoreHeader item={scoreById.get(t.music_id)} target={t} onOpen={()=>profile(t)}/><TargetRow target={t} plannedMinutes={plan?.items.find(i=>i.targetId===t.id&&!i.skipped)?.minutes} onOpen={()=>profile(t)} onStart={()=>start(t)} busy={action.busy||!!pending}/></Card>)}
+      {due.length===0?<Card><Body muted>{active.length?'You’re up to date. Practise any score from Repertoire.':'Add a score to your practice repertoire to get started.'}</Body><Button label="Open repertoire" onPress={()=>{setTab('Repertoire');backToRepertoires();}}/></Card>:due.slice(0,dueCount).map(t=><Card compact key={t.id}><ScoreHeader item={scoreById.get(t.music_id)} target={t} onOpen={()=>profile(t)}/><TargetRow target={t} plannedMinutes={plan?.items.find(i=>i.targetId===t.id&&!i.skipped)?.minutes} onOpen={()=>profile(t)} onStart={()=>start(t)} busy={action.busy||!!pending}/></Card>)}
       {due.length>dueCount&&<Button label="Show more due targets" onPress={()=>setDueCount(n=>n+12)}/>}
-      {(!!active.length||!!plan)&&<Button label={plan?'Open today’s practice session':'▶  Start practice session'} selected disabled={action.busy} onPress={openPlan}/>}</View><View style={{flex:width>=760?1:undefined,gap:12}}><Card><Heading>Daily goal</Heading><Body>{minutes(seconds)} / {goal} min</Body><Bar fraction={seconds/(Math.max(1,Number(goal)||30)*60)}/><Body muted>{seconds>=Number(goal)*60?'Goal reached':`${Math.max(0,Math.ceil(Number(goal)-seconds/60))} min remaining`}</Body></Card>{activity}</View></View>
+      {(!!active.length||!!plan)&&<Button label={plan?'Open today’s practice session':'▶  Start practice session'} selected disabled={action.busy} onPress={openPlan}/>}</View><View style={{flex:width>=760?1:undefined,gap:12}}><Card><Heading>Daily goal</Heading><Body>{practiceTime(seconds)} / {goal} min</Body><Bar fraction={seconds/(Math.max(1,Number(goal)||30)*60)}/><Body muted>{seconds>=Number(goal)*60?'Goal reached':`${practiceTimeRemaining(Number(goal),seconds)} remaining`}</Body></Card>{activity}</View></View>
     </>}
     {tab==='Repertoire'&&<>
       <View style={styles.line}>
@@ -267,7 +267,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
         {!collections.some(r=>!!r.archived===(filter==='Archived'))&&<Body muted>{filter==='Archived'?'No archived repertoires.':'Add a score, link a setlist or create a repertoire using the Add button.'}</Body>}
       </>}
       {allView&&<>
-        {groupedTargets.slice(0,visibleCount).map(([id,items])=><Card key={id}><ScoreHeader item={scoreById.get(Number(id))} target={items[0]} onOpen={()=>profile(items[0])}/>{items.map(t=><TargetRow key={t.id} target={t} onOpen={()=>profile(t)} onStart={()=>start(t)} busy={action.busy||!!pending}/>)}</Card>)}
+        {groupedTargets.slice(0,visibleCount).map(([id,items])=><Card compact key={id}><ScoreHeader item={scoreById.get(Number(id))} target={items[0]} onOpen={()=>profile(items[0])}/>{items.map(t=><TargetRow key={t.id} target={t} onOpen={()=>profile(t)} onStart={()=>start(t)} busy={action.busy||!!pending}/>)}</Card>)}
         {!groupedTargets.length&&<Body muted>{query.trim()?'No matching targets.':`No ${filter.toLowerCase()} practice targets.`}</Body>}
         {groupedTargets.length>visibleCount&&<Button label="Show more scores" onPress={()=>setVisibleCount(n=>n+24)}/>}
       </>}
@@ -287,7 +287,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
           </View>
         </>}
         <Heading>Practice targets</Heading>
-        {collection.members.slice(0,visibleCount).map(m=>{const t=targetById.get(m.target_id);return t?<Card key={m.position}><ScoreHeader item={scoreById.get(t.music_id)} target={t} onOpen={()=>profile(t)}/><View style={styles.line}><View style={{flex:1}}>{!!m.label&&m.label!==t.title&&<Body muted>{m.label}</Body>}<TargetRow target={t} onOpen={()=>profile(t)} onStart={()=>start(t)} busy={!!pending||action.busy||!!collection.archived}/></View>{collection.kind!=='linked'&&!collection.archived&&<IconAction icon="remove-circle-outline" label="Remove from repertoire" disabled={action.busy} onPress={()=>void action.run(async()=>{await reps.removeMember(collection.id,m.position);await refresh();})}/>}</View></Card>:null;})}
+        {collection.members.slice(0,visibleCount).map(m=>{const t=targetById.get(m.target_id);return t?<Card compact key={m.position}><ScoreHeader item={scoreById.get(t.music_id)} target={t} onOpen={()=>profile(t)}/><View style={styles.line}><View style={{flex:1}}>{!!m.label&&m.label!==t.title&&<Body muted>{m.label}</Body>}<TargetRow target={t} onOpen={()=>profile(t)} onStart={()=>start(t)} busy={!!pending||action.busy||!!collection.archived}/></View>{collection.kind!=='linked'&&!collection.archived&&<IconAction icon="remove-circle-outline" label="Remove from repertoire" disabled={action.busy} onPress={()=>void action.run(async()=>{await reps.removeMember(collection.id,m.position);await refresh();})}/>}</View></Card>:null;})}
         {!collection.members.length&&<Body muted>No scores in this repertoire yet.</Body>}
         {collection.members.length>visibleCount&&<Button label="Show more scores" onPress={()=>setVisibleCount(n=>n+24)}/>}
         <Card><Heading>Recent practice history</Heading>{collectionLogs.slice(0,10).map(l=><View key={l.id}><Body>{l.score_title} · {duration(l.active_seconds)}</Body><Body muted>{l.completed_at?dayLabel(practice.localToday(new Date(l.completed_at))):''} · {l.outcome?OUTCOME_LABELS[l.outcome]:''}</Body></View>)}{!collectionLogs.length&&<Body muted>No completed sessions for these targets yet.</Body>}</Card>
@@ -325,7 +325,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       <Button label={collection.archived?'Restore repertoire':'Archive repertoire'} disabled={action.busy} onPress={()=>void action.run(async()=>{await reps.saveRepertoire(collection.id,{name:collection.name,priority:collection.priority,deadline_on:collection.deadline_on,planned_minutes:collection.planned_minutes,archived:collection.archived?0:1});await refresh();setEditRep(false);})}/>
       <Body muted>Archiving removes the repertoire's scheduling priority without deleting shared targets or their history.</Body>
     </PracticeFormScroll></Sheet>}
-    {tab==='History'&&<><Heading>Practice history</Heading>{logs.length?groupBy(logs,s=>s.completed_at?practice.localToday(new Date(s.completed_at)):'').map(([day,items])=><Card key={day}><View style={styles.line}><View style={{flex:1}}><Heading>{day?dayLabel(String(day)):'Unknown date'}</Heading></View><Body muted>{minutes(items.reduce((n,s)=>n+s.active_seconds,0))}</Body></View>{items.map(s=><View key={s.id} style={{gap:4,paddingVertical:10,borderTopWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}}><Text style={{fontSize:16,color:colors.text,fontWeight:'700'}}>{s.score_title}</Text><Body>{s.target_label} · {duration(s.active_seconds)} · {s.outcome?OUTCOME_LABELS[s.outcome]:''}</Body><Body muted>{s.completed_at?new Date(s.completed_at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):''}{s.achieved_tempo?` · ${s.achieved_tempo} BPM`:''}</Body>{!!s.notes&&<Body>{s.notes}</Body>}</View>)}</Card>):<Card><Body muted>No completed sessions yet.</Body></Card>}</>}
+    {tab==='History'&&<><Heading>Practice history</Heading>{logs.length?groupBy(logs,s=>s.completed_at?practice.localToday(new Date(s.completed_at)):'').map(([day,items])=><Card key={day}><View style={styles.line}><View style={{flex:1}}><Heading>{day?dayLabel(String(day)):'Unknown date'}</Heading></View><Body muted>{practiceTime(items.reduce((n,s)=>n+s.active_seconds,0))}</Body></View>{items.map(s=><View key={s.id} style={{gap:4,paddingVertical:10,borderTopWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}}><Text style={{fontSize:16,color:colors.text,fontWeight:'700'}}>{s.score_title}</Text><Body>{s.target_label} · {duration(s.active_seconds)} · {s.outcome?OUTCOME_LABELS[s.outcome]:''}</Body><Body muted>{s.completed_at?new Date(s.completed_at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):''}{s.achieved_tempo?` · ${s.achieved_tempo} BPM`:''}</Body>{!!s.notes&&<Body>{s.notes}</Body>}</View>)}</Card>):<Card><Body muted>No completed sessions yet.</Body></Card>}</>}
     </>}
     {adding&&<Sheet title="Add from library" onClose={()=>setAdding(false)}>
       <Field label="Search scores" value={search} onChange={setSearch} placeholder="Title, composer or arranger"/>
@@ -350,7 +350,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
     </Sheet>}
     {schedule&&<Sheet title="Practice schedule" onClose={()=>setSchedule(false)}><ScrollView style={{maxHeight:490,flexShrink:1}}>{groupBy([...active].sort((a,b)=>practice.planning(a).dueOn.localeCompare(practice.planning(b).dueOn)),t=>practice.planning(t).dueOn).map(([day,items])=><View key={day} style={{gap:6,marginBottom:16}}><Heading>{dayLabel(String(day))}</Heading>{items.map(t=><TargetRow key={t.id} target={t} showTitle busy={!!pending||action.busy} onOpen={()=>{setSchedule(false);profile(t);}} onStart={()=>{setSchedule(false);start(t);}}/>)}</View>)}{!active.length&&<Body muted>No scheduled targets yet.</Body>}</ScrollView></Sheet>}
     {planOpen&&plan&&<Sheet title={plan.mode??"Today's practice session"} onClose={()=>setPlanOpen(false)}><PracticeFormScroll style={{maxHeight:480,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:16}}>
-      <Card>{planGroup&&<Heading>{planGroup.name}</Heading>}<Body muted>{planCompleted} of {plan.items.length} activities completed</Body><Heading>{minutes(planActual)} / {planMinutes} min</Heading><Bar fraction={planMinutes?planActual/(planMinutes*60):0}/></Card>
+      <Card>{planGroup&&<Heading>{planGroup.name}</Heading>}<Body muted>{planCompleted} of {plan.items.length} activities completed</Body><Heading>{practiceTime(planActual)} / {planMinutes} min</Heading><Bar fraction={planMinutes?planActual/(planMinutes*60):0}/></Card>
       {planRemaining>=0&&<Button label="Start next activity" selected disabled={action.busy||!!pending&&pending.id!==plan.items[planRemaining].sessionId} onPress={()=>startPlanned(planRemaining)}/>}
       {plan.items.map((item,i)=>{const t=targetById.get(item.targetId),completed=!!planLog(item),inProgress=!!pending&&pending.id===item.sessionId;return <View key={item.targetId+":"+i} style={{gap:6,paddingBottom:12,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}}><View style={styles.line}><Ionicons name={completed?'checkmark-circle':item.skipped?'remove-circle-outline':'ellipse-outline'} size={23} color={completed?colors.accent:colors.secondaryText}/><View style={{flex:1}}><Text style={{color:colors.text,fontSize:16,fontWeight:'700'}}>{item.entryLabel??t?.title??'Unavailable score'}</Text><Body muted>{item.entryLabel&&t?.title? t.title+' · ':''}{t?.label??'Removed target'}{completed?' · Completed':item.skipped?' · Skipped':inProgress?' · In progress':''}</Body></View>{!completed&&!item.skipped&&<IconAction icon="play-circle" label="Start planned target" disabled={!t||!!t.archived||action.busy||!!pending&&!inProgress} onPress={()=>startPlanned(i)}/>}</View>
       <View style={styles.line}><View style={{flex:1}}><Field label="Planned minutes" number value={item.minutes} onChange={minutes=>editPlan(i,{minutes})}/></View><IconAction icon="chevron-up" label="Move up" disabled={i===0} onPress={()=>movePlan(i,-1)}/><IconAction icon="chevron-down" label="Move down" disabled={i===plan.items.length-1} onPress={()=>movePlan(i,1)}/>{!completed&&!inProgress&&<IconAction icon="trash-outline" label="Remove activity" onPress={()=>setPlan(old=>old?{...old,items:old.items.filter((_,j)=>j!==i)}:old)}/>}</View>
@@ -364,22 +364,29 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
 type ProfileProps=NativeStackScreenProps<RootStackParamList,'PracticeProfile'>;
 export function PracticeProfileScreen({route,navigation}:ProfileProps){
   const [siblings,setSiblings]=useState<Target[]>([]),[showAdd,setShowAdd]=useState(false);
+  const [scoreItem,setScoreItem]=useState<MusicItemWithAllData|null>(null);
   const [contexts,setContexts]=useState<RepertoireData[]>([]);
   const [t,setT]=useState<Target|null>(null),[fields,setFields]=useState<ProfileFields>(practice.defaultProfile);
   const [tempo,setTempo]=useState(''),[deadline,setDeadline]=useState(''),[override,setOverride]=useState('');
   const [label,setLabel]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState(''),[part,setPart]=useState(0);
   const [loading,setLoading]=useState(true),[error,setError]=useState<string|null>(null);const action=useAction();
   const load=useCallback(async()=>{const next=await practice.getTarget(route.params.targetId);if(!next)throw new Error('Target no longer exists.');
-    setContexts(await reps.listRepertoires());setSiblings((await practice.listTargets()).filter(v=>v.music_id===next.music_id));setT(next);setFields(next);setTempo(next.target_tempo?.toString()??'');setDeadline(next.deadline_on??'');setOverride(next.override_on??'');setError(null);},[route.params.targetId]);
+    const db=await openDatabase();
+    const [base,metadata,groups,allTargets]=await Promise.all([
+      db.getFirstAsync<MusicItem>('SELECT * FROM music WHERE id = ?', [next.music_id]),
+      getMusicWithMetadata(next.music_id),reps.listRepertoires(),practice.listTargets(),
+    ]);
+    setScoreItem(base?{...base,metadata,setlists:[]}:null);
+    setContexts(groups);setSiblings(allTargets.filter(v=>v.music_id===next.music_id));setT(next);setFields(next);setTempo(next.target_tempo?.toString()??'');setDeadline(next.deadline_on??'');setOverride(next.override_on??'');setError(null);},[route.params.targetId]);
   useFocusEffect(useCallback(()=>{setLoading(true);void load().catch(e=>setError(errorMessage(e))).finally(()=>setLoading(false));},[load]));
   function update<K extends keyof ProfileFields>(key:K,value:ProfileFields[K]){setFields(f=>({...f,[key]:value}));}
   const save=async()=>{if(!t)return;await practice.saveProfile(t.id,{...fields,target_tempo:tempo.trim()?Number(tempo):null,deadline_on:deadline.trim()||null,override_on:override.trim()||null});await load();};
   if(loading||!t)return <Page>{loading?<ActivityIndicator/>:<Body>{error??'Target unavailable.'}</Body>}</Page>;
   const p=practice.planning(reps.contextualTarget(t,contexts,practice.localToday()));
-  return <Page><Heading>{t.title}</Heading>{!!t.composer&&<Body muted>{t.composer}</Body>}<Body>Learning stage · {phaseName(t.phase)}</Body>
+  return <Page>{scoreItem?<MusicItemCard item={scoreItem} practiceHeader displayPageCount={scoreItem.metadata?.page_count||null}/>:<><Heading>{t.title}</Heading>{!!t.composer&&<Body muted>{t.composer}</Body>}</>}
     <Card><Heading>Practice targets</Heading>{siblings.map(v=><TargetRow key={v.id} target={reps.contextualTarget(v,contexts,practice.localToday())} current={v.id===t.id} onOpen={()=>{if(v.id!==t.id)navigation.push('PracticeProfile',{targetId:v.id});}} onStart={()=>void action.run(async()=>{if(v.id===t.id)await save();openReader(navigation,v,await practice.startSession(v));})} busy={action.busy}/>)}<Button label="+ Add practice target" onPress={()=>{setLabel('');setFrom('');setTo('');setPart(0);setShowAdd(true);}}/></Card>
-    <Heading>{t.label} · profile</Heading><Body muted>{p.isDue?'Due now':`Next review: ${dayLabel(p.dueOn)}`} · {t.retention_interval_days??'—'} day interval</Body>
-    <Card><Heading>Learning</Heading><Body>Learning phase</Body><Options values={PHASES} value={fields.phase} onChange={v=>update('phase',v)} label={phaseName}/>
+    <Heading>{t.label} · profile</Heading><Body muted>{profileScheduleLabel(t.last_reviewed_on,t.retention_interval_days,dayLabel(p.dueOn),p.isDue)}</Body>
+    <Card><Heading>Learning</Heading><Body>Learning phase</Body><Options values={PHASES} value={fields.phase} onChange={v=>update('phase',v)} label={phaseName}/><Body muted>{PHASE_DESCRIPTIONS[fields.phase]}</Body>
       <Body>Difficulty</Body><Options<Rating|null> values={[null,1,2,3,4,5]} value={fields.difficulty} onChange={v=>update('difficulty',v)} label={v=>DIFFICULTY[v??0]}/>
       <Body>Proficiency (self-assessed)</Body><Options<Rating|null> values={[null,1,2,3,4,5]} value={fields.proficiency} onChange={v=>update('proficiency',v)} label={v=>PROFICIENCY[v??0]}/>
     </Card><Card><Heading>Scheduling</Heading><Body>Priority</Body><Options<Priority> values={PRIORITIES} value={fields.priority} onChange={v=>update('priority',v)} label={priorityLabel}/>

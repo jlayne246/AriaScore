@@ -28,7 +28,7 @@ import {
 
 import {
   getScoreTitle,
-  getScoreCreatorDisplay,
+  getScoreAttribution,
 } from "../utils/library/attribution";
 
 import AriaScorePdfRenderer
@@ -64,8 +64,8 @@ type Props = {
   selected?:boolean;
   onToggleSelection?:()=>void;
 } & (
-  | { onDelete: (id: number | undefined) => void; pickerAction?: never }
-  | { onDelete?: never; pickerAction: {
+  | { onDelete: (id: number | undefined) => void; pickerAction?: never; practiceHeader?: never }
+  | { onDelete?: never; practiceHeader?: never; pickerAction: {
       label: string;
       accessibilityLabel?: string;
       icon: keyof typeof Ionicons.glyphMap;
@@ -73,6 +73,7 @@ type Props = {
       disabled?: boolean;
       embedded?: boolean;
     } }
+  | { onDelete?: never; pickerAction?: never; practiceHeader: true }
 );
 
 
@@ -132,6 +133,7 @@ const MusicItemCard: React.FC<Props> = ({
   item,
   onDelete,
   pickerAction,
+  practiceHeader,
   onShare,
   onOpen,
   deleteTitle,
@@ -202,7 +204,7 @@ const MusicItemCard: React.FC<Props> = ({
 
   const documentType = item.metadata?.document_type ?? "Score";
 
-  const creator = getScoreCreatorDisplay(item);
+  const creator = getScoreAttribution(item);
 
   const sourceTitle = getScoreTitle(item);
 
@@ -211,7 +213,7 @@ const MusicItemCard: React.FC<Props> = ({
     sourceTitle;
 
   const defaultSubtitle =
-    creator.trim();
+    creator.isUnknown ? "" : creator.displayName.trim();
 
   const resolvedSubtitle =
     displaySubtitle !== undefined
@@ -226,13 +228,14 @@ const MusicItemCard: React.FC<Props> = ({
   const detailParts = [
     metadata?.document_type,
     resolvedPageCount != null
-      ? `${resolvedPageCount} pages`
+      ? `${resolvedPageCount} ${resolvedPageCount === 1 ? "page" : "pages"}`
       : null,
   ].filter(Boolean);
 
   const isFavourite =
     item.is_favourite === 1;
-  const libraryLayout = libraryHeight !== undefined || !!pickerAction;
+  const compact = !!practiceHeader || !!pickerAction?.embedded;
+  const libraryLayout = libraryHeight !== undefined || !!pickerAction || !!practiceHeader;
   const cardStyle: ViewStyle = {
     flexDirection: "row",
     backgroundColor: colors.background,
@@ -257,20 +260,20 @@ const MusicItemCard: React.FC<Props> = ({
         <Image
           source={{ uri: thumbnailUri }}
           style={{
-            width: 82,
-            height: 108,
+            width: compact ? 60 : 82,
+            height: compact ? 80 : 108,
             resizeMode: "contain",
             backgroundColor: colors.surfaceSecondary,
-            marginRight: 14,
+            marginRight: compact ? 10 : 14,
           }}
         />
       ) : (
         <View
           style={{
-            width: 82,
-            height: 108,
+            width: compact ? 60 : 82,
+            height: compact ? 80 : 108,
             backgroundColor: colors.surfaceSecondary,
-            marginRight: 14,
+            marginRight: compact ? 10 : 14,
             borderWidth: 1,
             borderColor: colors.border,
             alignItems: "center",
@@ -292,12 +295,12 @@ const MusicItemCard: React.FC<Props> = ({
           </Text>
         )}
 
-        <View style={{flexDirection:"row",alignItems:"center",gap:6,marginTop:4}}>
+        {(!!cloudStatus || detailParts.length > 0) && <View style={{flexDirection:"row",alignItems:"center",gap:6,marginTop:4}}>
           {cloudStatus&&<Ionicons name={cloudStatus.icon} size={16} color={colors.accent} accessibilityLabel={cloudStatus.label}/>}
           <Text numberOfLines={libraryLayout?1:undefined} style={{flex:1,fontSize:13,color:colors.secondaryText}}>
             {[cloudStatus?.label,...detailParts].filter(Boolean).join(" • ")}
           </Text>
-        </View>
+        </View>}
 
         {!!onCompleteMetadata&&<TouchableOpacity accessibilityRole="button" onPress={onCompleteMetadata} style={{flexDirection:"row",alignItems:"center",gap:5,marginTop:4}}><Ionicons name="alert-circle-outline" color={colors.warning} size={15}/><Text numberOfLines={1} style={{color:colors.warning,fontSize:12}}>Complete metadata</Text></TouchableOpacity>}
         <View style={{
@@ -368,6 +371,14 @@ const MusicItemCard: React.FC<Props> = ({
     </>
   );
 
+  if (practiceHeader) {
+    return (
+      <View style={[cardStyle, { backgroundColor: "transparent", borderBottomWidth: 0, paddingVertical: 0, minHeight: 80 }]}>
+        {scoreContent}
+      </View>
+    );
+  }
+
   // A picker selects a score; it never opens the library management menu.
   if (pickerAction) {
     return (
@@ -383,7 +394,7 @@ const MusicItemCard: React.FC<Props> = ({
         activeOpacity={0.75}
         style={[cardStyle, {
           height: undefined,
-          minHeight: pickerAction.embedded ? 108 : 132,
+          minHeight: pickerAction.embedded ? 80 : 132,
           backgroundColor: pickerAction.embedded ? "transparent" : colors.background,
           borderWidth: pickerAction.embedded ? 0 : 1,
           borderBottomWidth: pickerAction.embedded ? 0 : 1,
