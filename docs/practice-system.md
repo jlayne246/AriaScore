@@ -549,3 +549,35 @@ A hypothetical 45-minute organ session could distribute 12 minutes to a weak ped
 - Settles, B., & Meeder, B. (2016). A trainable spaced repetition model for language learning. *Proceedings of ACL 2016*, 1848–1858. [Paper](https://research.duolingo.com/papers/settles.acl16.pdf).
 - Anki FAQs. [What spaced repetition algorithm does Anki use?](https://faqs.ankiweb.net/what-spaced-repetition-algorithm). Technical reference for FSRS's difficulty/stability/retrievability framework, not evidence of efficacy for music.
 
+## 17. Practice settings and scheduling presets (2026-12-22)
+
+**Status:** Main Practice header matches the Library/Setlists toolbar and exposes the existing daily-goal settings across tabs. The settings expansion, notification delivery and scheduling presets below are proposed, not yet implemented. The current heuristic remains the preview baseline.
+
+### Settings structure
+
+Use the app's existing grouped settings components and theme; prefer an accessible dedicated Practice settings screen when the single-sheet settings become too extensive. Retain the header gear as the entry point.
+
+| Group | Proposed options |
+| --- | --- |
+| General | Daily practice goal (existing), optional preferred practice days, default session duration, first day of the practice calendar if needed |
+| Scheduling | Recommended (current heuristic), Custom scheme, and an experimental FSRS-inspired adaptive mode only when available; reset defaults; explain review interval versus priority and deadline |
+| Reminders | Optional daily practice reminders at the chosen local time and days; optional approaching-performance reminders; avoid notifications for every due target by default |
+| Practice session | Default review prompt behaviour, optional entry assessment, timer/metronome defaults appropriate to practice without changing ordinary Reader settings |
+| History and data | Practice data export/backup, reset learned scheduling parameters without deleting history, privacy and model/version information |
+
+Do not display non-functional toggles. Existing preferences should remain valid during migration; new options must be wired to actual behaviour and covered by tests before being exposed.
+
+### Custom review schemes
+
+Allow advanced users to create their own phase-based scheme while retaining a sensible recommended preset. Expose initial intervals and maximum intervals in days for each learning phase (defaults: initial 1/2/4/7/14/30, maximum 3/7/14/28/60/90). Optionally expose review outcome adjustment factors under advanced settings after validating bounds. Show a small example of a resulting schedule before saving; validate positive integer intervals, maximum >= initial, and conservative recovery/growth constraints. Restore recommended defaults without deleting any practice history. Retain per-target date overrides.
+
+A custom heuristic scheme is distinct from an experimentally fitted FSRS-inspired model. For the latter, expose a desired readiness/retention target or workload preference rather than asking musicians to edit internal trained weights. Keep manually assigned priority and performance deadlines separate from retention. Version/snapshot the selected scheme and model inputs at review time; apply changed schemes to subsequent reviews by default rather than silently rewriting every existing due date. Offer explicit, explained rescheduling later if useful. Keep preview and committed scheduling calculations consistent.
+
+### Notifications
+
+The current app manifest/dependencies do not expose a notification module. Evaluate an appropriate local-notification integration and SDK compatibility, permissions, platform-specific scheduling, calendar/timezone changes, notification cancellation/replacement, and restore behaviour. Start with user-enabled general practice reminders; avoid requesting permission automatically. No push service or server is necessary for basic local reminders if the selected platform integration supports them. Actual device delivery must be tested on Android and iOS. A native dependency/configuration change generally requires a new compatible binary; do not assume that notifications can be shipped through an OTA alone. Do not offer an enabled reminder switch until the corresponding scheduling functionality is implemented.
+
+### Incremental delivery
+
+First improve navigation and settings organisation; next implement persisted validated custom schemes with scheduler tests and preview/commit parity; then implement actual opt-in local notifications when a compatible native build is planned. Keep the FSRS-inspired engine in the research track from section 16 until shadow validation justifies enabling it as a scheduling mode.
+
