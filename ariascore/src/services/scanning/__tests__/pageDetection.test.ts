@@ -57,3 +57,36 @@ test.each(["left","right"] as const)("separates the centred %s leaf from its adj
 test("does not invent a spine when adjoining paper has no visible crease",()=>{
  expect(detectPage(boundFixture("left",false))).toBeUndefined();
 });
+
+// A stapled score may have no dark valley at the fold: one leaf is smoothly
+// shaded, the other is gently lit, and their top/bottom contours meet at a step.
+function softFoldFixture(side:"left"|"right",withFold=true,withContour=true):GrayImage {
+ const pixels=new Uint8Array(w*h).fill(42);
+ const mirror=side==="left";
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const px=mirror?w-1-x:x;
+   const seam=52;
+   const adjacent=px<seam;
+   const top=adjacent&&withContour?31:40;
+   const bottom=adjacent&&withContour?h-27:h-38;
+   if(y<top||y>bottom||px>184)continue;
+   const light=164-Math.round(20*y/h);
+   pixels[y*w+x]=light+(adjacent&&withFold?16:0);
+   // Horizontal notation plus interrupted barlines.
+   if(!adjacent&&px>seam+13&&px<172&&((y%22===0&&y>65&&y<190)||(px%24===0&&y%29<7&&y>65&&y<190)))pixels[y*w+x]=64;
+ }
+ return {width:w,height:h,pixels};
+}
+test.each(["left","right"] as const)("recognizes a shallow fold with contour junctions on the %s leaf",side=>{
+ const result=detectPage(softFoldFixture(side));
+ expect(result).toBeDefined();
+ const crop=result!.quad;
+ if(side==="right"){expect(crop[0].x).toBeGreaterThan(.22);expect(crop[0].x).toBeLessThan(.30);expect(crop[1].x).toBeGreaterThan(.88);}
+ else{expect(crop[1].x).toBeGreaterThan(.70);expect(crop[1].x).toBeLessThan(.79);expect(crop[0].x).toBeLessThan(.12);}
+});
+test("does not use a faint stripe as a spine without corroborating contour junctions",()=>{
+ expect(detectPage(softFoldFixture("right",true,false))).toBeUndefined();
+});
+test("does not invent a shallow fold from contour changes alone",()=>{
+ expect(detectPage(softFoldFixture("right",false,true))).toBeUndefined();
+});

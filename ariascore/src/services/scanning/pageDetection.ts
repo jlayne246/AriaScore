@@ -169,6 +169,64 @@ function findSpine(image:GrayImage):Spine|undefined {
   return best;
 }
 
+// Faint folds may be a shallow directional step rather than a dark valley.
+// Require a sustained, same-direction transition AND a plausible junction
+// with the outer page contour at both ends; do not treat printed lines as folds.
+function findSoftSpine(image:GrayImage):Spine|undefined {
+  const {width:w,height:h,pixels}=image;
+  const samples=48,offset=Math.max(2,Math.round(w*.012));
+  const sample=(x:number,y:number)=>pixels[y*w+Math.round(x)];
+  let best:Spine|undefined;
+  for(let center=Math.round(w*.17);center<w*.83;center+=Math.max(1,Math.round(w/180))){
+    if(Math.abs(center-w/2)<w*.045)continue;
+    for(let tilt=-.16;tilt<=.161;tilt+=.02){
+      const slope=tilt*w/h;
+      let positive=0,negative=0,posDepth=0,negDepth=0,first=0,last=0;
+      for(let j=1;j<=samples;j++){
+        const y=Math.round(j*h/(samples+1)),x=Math.round(center+slope*(y-h/2));
+        if(x-offset-1<0||x+offset+1>=w)continue;
+        const a=(sample(x-offset-1,y)+sample(x-offset,y)+sample(x-offset+1,y))/3;
+        const b=(sample(x+offset-1,y)+sample(x+offset,y)+sample(x+offset+1,y))/3;
+        if(Math.min(a,b)<75||Math.abs(a-b)<7)continue;
+        if(a>b){positive++;posDepth+=Math.min(a-b,30);}else{negative++;negDepth+=Math.min(b-a,30);}
+        if(!first)first=y;last=y;
+      }
+      const count=Math.max(positive,negative);
+      if(count<samples*.49||count<.83*(positive+negative)||last-first<h*.48)continue;
+      const mean=(positive>negative?posDepth:negDepth)/count;
+      if(mean<9)continue;
+      // Score a change in top/bottom paper contour heights across the fold.
+      // Look in small columns straddling the line, independently of text.
+      const junction=(top:boolean)=>{
+        const near=top?first:last;
+        const x=Math.round(center+slope*(near-h/2));
+        const dx=Math.max(5,Math.round(w*.035));
+        const band=Math.round(h*.16);
+        const edgeY=(cx:number)=>{
+          const from=Math.max(2,near-band),to=Math.min(h-3,near+band);
+          let strongest=0,at=-1;
+          for(let y=from;y<=to;y++){
+            let diff=0;
+            for(let k=-2;k<=2;k++){
+              const a=sample(cx+k,y-2),b=sample(cx+k,y+2);
+              diff+=top?b-a:a-b;
+            }
+            if(diff>strongest){strongest=diff;at=y;}
+          }
+          return strongest>=125?at:-1;
+        };
+        if(x-dx-2<0||x+dx+2>=w)return false;
+        const a=edgeY(x-dx),b=edgeY(x+dx);
+        return a>=0&&b>=0&&Math.abs(a-b)>=Math.max(2,h*.009)&&Math.abs(a-b)<h*.15;
+      };
+      if(!junction(true)||!junction(false))continue;
+      const score=count*mean/samples;
+      if(!best||score>best.score)best={center,slope,score};
+    }
+  }
+  return best;
+}
+
 /** Detect a single sheet or separate visibly joined leaves at the spine.
  * If the view is centred on the spine itself, leave both pages alone rather
  * than guessing which leaf the musician intended. */
@@ -176,7 +234,7 @@ export function detectPage(image:GrayImage):PageDetection|undefined {
   const {width:w,height:h,pixels}=image;
   if(w<32||h<32||w*h>300_000||pixels.length!==w*h)return;
   const whole=detectSinglePage(image);
-  const spine=findSpine(image);
+  const spine=findSpine(image)??findSoftSpine(image);
   if(!spine||Math.abs(spine.center-w/2)<w*.045)return whole;
   const left=w/2<spine.center;
   // The real crease has already been verified; mask the adjoining leaf to
