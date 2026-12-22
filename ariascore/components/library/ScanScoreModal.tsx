@@ -1,7 +1,8 @@
 import { selectedReviewIndex, selectionAfterRemoval, replaceReviewPage } from "../../src/services/scanning/reviewSelection";
 import { isDocumentScannerAvailable, scanDocuments, cancelDocumentScannerOpening } from "../../native/AriaScoreDocumentScanner";
 import Slider from "@react-native-community/slider";
-import FilteredPageImage from "../FilteredPageImage";
+import PagerView from "react-native-pager-view";
+import {preserveScanCapture} from "../../src/services/scanning/scanCaptureStorage";
 import Svg,{Polygon} from "react-native-svg";
 import {renderCropPreview} from "../../src/services/scanning/scanCropRenderer";
 import {detectPreviewPage,detectCapturedPage} from "../../src/services/scanning/scanPageDetection";
@@ -13,7 +14,7 @@ import { Image as ExpoImage } from "expo-image";
 import { scanFilters, scanFilterMatrix, defaultScanFilterStrength, type ScanFilter } from "../../src/services/images/colorFilters";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator, Alert, AppState, FlatList, Image, Modal, PanResponder, Platform, ScrollView,
+  ActivityIndicator, Alert, AppState, FlatList, Image, Modal, Platform, ScrollView,
   StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -263,7 +264,7 @@ function OriginalScanPreview({ uri }: { uri:string }) {
   const {colors}=useAppTheme();
   const [status,setStatus]=useState<"loading"|"ready"|"error">("loading");
   return <View style={StyleSheet.absoluteFill}>
-    <ExpoImage source={{uri}} recyclingKey={uri} cachePolicy="none" contentFit="contain" transition={0}
+    <ExpoImage key={uri} source={{uri,cacheKey:uri}} recyclingKey={uri} cachePolicy="none" contentFit="contain" transition={0}
       style={StyleSheet.absoluteFill} onLoadStart={()=>setStatus("loading")} onLoad={()=>setStatus("ready")} onError={()=>setStatus("error")}
       accessibilityLabel="Original scanned page"/>
     {status!=="ready"&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,{alignItems:"center",justifyContent:"center",backgroundColor:colors.surfaceSecondary,padding:16}]}>
@@ -272,8 +273,8 @@ function OriginalScanPreview({ uri }: { uri:string }) {
   </View>;
 }
 
-function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove, onRetake, onFilter, onApplyAll, onCrop, disabled }: {
-  page: ReviewPage; index: number; count: number; disabled: boolean; onReorder: (delta:number)=>void; onRemove:()=>void; onRetake:()=>void; onRotate: () => void; onMove: (delta: number) => void; onFilter: (filter: ScanFilter, intensity: number) => void; onApplyAll: () => void; onCrop:()=>void;
+function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetake, onFilter, onApplyAll, onCrop, disabled }: {
+  page: ReviewPage; pages:ReviewPage[]; index: number; disabled: boolean; onRemove:()=>void; onRetake:()=>void; onRotate: () => void; onSelect: (id:string) => void; onFilter: (filter: ScanFilter, intensity: number) => void; onApplyAll: () => void; onCrop:()=>void;
 }) {
   const { colors } = useAppTheme();
   const {width:screenWidth,height:screenHeight}=useWindowDimensions();
@@ -284,34 +285,50 @@ function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove
   const filter = page.filter ?? "original";
   const intensity = page.intensity ?? defaultScanFilterStrength(filter);
   const [viewport, setViewport] = useState({ width: 1, height: 1 });
-  const landscape = page.rotation % 180 !== 0;
-  const w = viewport.width * zoom, h = viewport.height * zoom;
-  const showOriginal = filter === "original" || (filter === "enhanced" && intensity === 0) || before;
-  const swipe = useMemo(()=>PanResponder.create({
-    onMoveShouldSetPanResponder: (_,g)=>!disabled && zoom===1 && Math.abs(g.dx)>14 && Math.abs(g.dx)>Math.abs(g.dy)*1.4,
-    onPanResponderRelease: (_,g)=>{if(Math.abs(g.dx)>45)onMove(g.dx<0?1:-1);},
-  }),[disabled,zoom,onMove]);
-  const image = viewport.width>1 && viewport.height>1 ? <View style={{width:w,height:h,alignItems:"center",justifyContent:"center"}}>
-    <View style={{width:landscape?h:w,height:landscape?w:h,transform:[{rotate:page.rotation+"deg"}]}}>
-      {page.crop ? <ScanGridThumbnail page={{...page,rotation:0,filter:showOriginal?"original":filter,intensity}} width={landscape?h:w} height={landscape?w:h} cache={previewCache.current} maxEdge={1800}/> : showOriginal ? <OriginalScanPreview key={page.uri} uri={page.uri}/> :
-        <FilteredPageImage key={page.uri} uri={page.uri} width={landscape?h:w} height={landscape?w:h} matrix={scanFilterMatrix(filter,intensity)} scan paper={colors.surfaceSecondary}/>}
-    </View>
-  </View> : null;
+  const count=pages.length;
+  const pager=useRef<PagerView>(null);
+  const initialIndex=useRef(index);
+  useEffect(()=>{setZoom(1);setBefore(false);},[page.id,page.uri]);
+  const onMove=(delta:number)=>{
+    if(disabled)return;
+    const next=index+delta;
+    if(next>=0&&next<count)pager.current?.setPage(next);
+  };
+  const renderImage=(item:ReviewPage,selected:boolean)=>{
+    const itemZoom=selected?zoom:1;
+    const w=viewport.width*itemZoom,h=viewport.height*itemZoom;
+    const landscape=item.rotation%180!==0;
+    const itemFilter=item.filter??"original";
+    const original=itemFilter==="original"||(itemFilter==="enhanced"&&(item.intensity??1)===0)||(selected&&before);
+    const image=viewport.width>1&&viewport.height>1?<View style={{width:w,height:h,alignItems:"center",justifyContent:"center"}}>
+      <View style={{width:landscape?h:w,height:landscape?w:h,transform:[{rotate:item.rotation+"deg"}]}}>
+        {item.crop||!original?<ScanGridThumbnail key={item.id+":"+item.uri} page={{...item,rotation:0,filter:original?"original":itemFilter}}
+          width={landscape?h:w} height={landscape?w:h} cache={previewCache.current} maxEdge={1800}/>:
+          <OriginalScanPreview key={item.id+":"+item.uri} uri={item.uri}/>}
+      </View>
+    </View>:null;
+    return selected&&zoom>1?<ScrollView horizontal contentContainerStyle={{minWidth:viewport.width}} showsHorizontalScrollIndicator>
+      <ScrollView style={{width:w}} contentContainerStyle={{minHeight:viewport.height}} showsVerticalScrollIndicator>{image}</ScrollView>
+    </ScrollView>:image;
+  };
   return <View style={{flex:1,minHeight:0,backgroundColor:colors.background}}>
     <View style={[styles.pageBar,{borderColor:colors.separator}]}>
       <Text style={{flex:1,color:colors.text,fontSize:15,fontWeight:"600"}}>Page {index+1} of {count}</Text>
-      <IconAction icon="arrow-back-outline" label="Move page earlier" disabled={disabled||index===0} onPress={()=>onReorder(-1)}/>
-      <IconAction icon="arrow-forward-outline" label="Move page later" disabled={disabled||index===count-1} onPress={()=>onReorder(1)}/>
+      <IconAction icon="arrow-back-outline" label="Previous page" disabled={disabled||index===0} onPress={()=>onMove(-1)}/>
+      <IconAction icon="arrow-forward-outline" label="Next page" disabled={disabled||index===count-1} onPress={()=>onMove(1)}/>
       <IconAction icon="camera-outline" label="Retake page" disabled={disabled} onPress={onRetake}/>
       <IconAction icon="refresh-outline" label="Rotate clockwise" disabled={disabled} onPress={onRotate}/>
       <IconAction icon="trash-outline" label="Remove page" disabled={disabled} destructive onPress={onRemove}/>
     </View>
     <View style={{flex:1,minHeight:0,flexDirection:compactLandscape?"row":"column"}}>
     <View style={{flex:1,minHeight:0,backgroundColor:colors.surfaceSecondary,overflow:"hidden"}} onLayout={e=>setViewport(e.nativeEvent.layout)}>
-      {zoom===1 ? <View style={{flex:1}} {...swipe.panHandlers}>{image}</View> :
-        <ScrollView horizontal contentContainerStyle={{minWidth:viewport.width}} showsHorizontalScrollIndicator>
-          <ScrollView style={{width:w}} contentContainerStyle={{minHeight:viewport.height}} showsVerticalScrollIndicator>{image}</ScrollView>
-        </ScrollView>}
+      <PagerView ref={pager} style={{flex:1}} initialPage={initialIndex.current} offscreenPageLimit={1}
+        scrollEnabled={!disabled&&zoom===1} overScrollMode="never"
+        onPageSelected={e=>{const next=pages[e.nativeEvent.position];if(next&&next.id!==page.id){setZoom(1);setBefore(false);onSelect(next.id);}}}>
+        {pages.map((item,i)=><View key={item.id+":"+item.uri} collapsable={false} style={{width:"100%",height:"100%",overflow:"hidden",backgroundColor:colors.surfaceSecondary}}>
+          {Math.abs(i-index)<=1?renderImage(item,i===index):<ActivityIndicator color={colors.accent} style={{flex:1}}/>}
+        </View>)}
+      </PagerView>
     </View>
     <ScrollView style={{flexGrow:0,flexShrink:0,width:compactLandscape?260:undefined,maxHeight:compactLandscape?undefined:220,borderTopWidth:StyleSheet.hairlineWidth,borderLeftWidth:compactLandscape?StyleSheet.hairlineWidth:0,borderColor:colors.separator}}
       contentContainerStyle={{paddingHorizontal:12,paddingVertical:8,gap:8}} keyboardShouldPersistTaps="handled">
@@ -434,9 +451,11 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       }
     }
   };
-  const capture = async (uri: string,detect:boolean) => {
+  const capture = async (sourceUri: string,detect:boolean) => {
+    const uri=await preserveScanCapture(sourceUri);
     owned.current.add(uri);
     try {
+      await removeTemp(sourceUri);
       const page = await makePage(uri,"camera");
       if(detect){
         // A failed or uncertain detection must never prevent capture or lose the original.
@@ -463,7 +482,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
         setPreviewId(page.id); setCapturedIds(ids=>[...ids,page.id]);
         if(captureMode==="single") finishCamera();
       }
-    } catch (e) { owned.current.delete(uri); throw e; }
+    } catch (e) { owned.current.delete(uri); await removeTemp(uri); throw e; }
   };
   const choose = async (initial = false) => {
     if (lock.current) return;
@@ -582,10 +601,9 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
           <Text style={{color:colors.text,fontSize:16,fontWeight:"600"}}>No pages yet</Text>
           <Text style={{color:colors.secondaryText,textAlign:"center"}}>Scan a score or import photos to get started.</Text>
         </View> : viewMode==="page" && selectedPage ?
-          <PagePreview key={selectedPage.id+":"+selectedPage.uri} page={selectedPage} index={previewIndex} count={pages.length} disabled={!!busy}
+          <PagePreview key={JSON.stringify(pages.map(p=>[p.id,p.uri]))} page={selectedPage} pages={pages} index={previewIndex} disabled={!!busy}
             onRotate={()=>rotate(selectedPage.id)}
-            onMove={delta=>{const next=pages[previewIndex+delta];if(next)setPreviewId(next.id);}}
-            onReorder={delta=>move(previewIndex,delta)}
+            onSelect={setPreviewId}
             onCrop={()=>setCropId(selectedPage.id)} onRemove={()=>remove(selectedPage)} onRetake={()=>openCamera(selectedPage.id)}
             onFilter={(filter,intensity)=>update(pagesRef.current.map(p=>p.id===selectedPage.id?{...p,filter,intensity}:p))}
             onApplyAll={()=>{const current=pagesRef.current.find(p=>p.id===selectedPage.id);if(current)update(pagesRef.current.map(p=>({...p,filter:current.filter,intensity:current.intensity})));}}/>

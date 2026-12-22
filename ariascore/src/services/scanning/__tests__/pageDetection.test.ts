@@ -33,3 +33,27 @@ test("handles image row padding, channel ordering and upright orientation",()=>{
  expect([...rotateGray({width:2,height:3,pixels:Uint8Array.from([1,2,3,4,5,6])},270).pixels]).toEqual([2,4,6,1,3,5]);
  expect(similarQuads(smoothQuad(quad,quad),quad)).toBe(true);
 });
+
+function boundFixture(side:"left"|"right",crease=true):GrayImage {
+ const pixels=new Uint8Array(w*h).fill(55);
+ for(let y=24;y<h-24;y++){
+   const seam=(side==="left"?145:55)+Math.round((y-h/2)*.08);
+   const start=side==="left"?24:0,end=side==="left"?w:176;
+   for(let x=start;x<end;x++){
+     const groove=crease&&Math.abs(x-seam)<=2;
+     const staff=y%19<2&&Math.abs(x-seam)>12&&x>start+9&&x<end-9;
+     pixels[y*w+x]=groove?138:staff?48:224;
+   }
+ }
+ return {width:w,height:h,pixels};
+}
+test.each(["left","right"] as const)("separates the centred %s leaf from its adjacent clipped page",side=>{
+ const result=detectPage(boundFixture(side));
+ expect(result).toBeDefined();
+ const p=result!.quad;
+ if(side==="left"){expect(p[0].x).toBeCloseTo(.12,1);expect(p[1].x).toBeGreaterThan(.65);expect(p[1].x).toBeLessThan(.76);}
+ else{expect(p[0].x).toBeGreaterThan(.22);expect(p[0].x).toBeLessThan(.35);expect(p[1].x).toBeGreaterThan(.84);}
+});
+test("does not invent a spine when adjoining paper has no visible crease",()=>{
+ expect(detectPage(boundFixture("left",false))).toBeUndefined();
+});

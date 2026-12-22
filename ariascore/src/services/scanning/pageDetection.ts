@@ -100,7 +100,7 @@ function candidate(points:CropPoint[],count:number,image:GrayImage):PageDetectio
 }
 /** Bounded bright-paper segmentation: conservative by design. No crop is
  * preferable to an uncertain crop. Input should be a small grayscale image. */
-export function detectPage(image:GrayImage):PageDetection|undefined {
+function detectSinglePage(image:GrayImage):PageDetection|undefined {
   const {width:w,height:h,pixels}=image,n=w*h;
   if(w<32||h<32||n>300_000||pixels.length!==n)return;
   const threshold=otsu(pixels);
@@ -125,11 +125,77 @@ export function detectPage(image:GrayImage):PageDetection|undefined {
       const points:CropPoint[]=[];
       for(let y=0;y<h;y++)if(maxX[y]>=0)points.push({x:minX[y],y},{x:maxX[y],y});
       const found=candidate(points,tail,image);
-      if(found&&(!best||found.score>best.score))best=found;
+      if(found&&(!best||centerWeightedScore(found)>centerWeightedScore(best)))best=found;
     }
   }
   return best;
 }
+function includesCenter(quad:CropQuad) {
+  return quad.every((p,i)=>cross(p,quad[(i+1)%4],{x:.5,y:.5})>=0);
+}
+const centerWeightedScore=(d:PageDetection)=>d.score*(includesCenter(d.quad)?2:1);
+
+type Spine={center:number;slope:number;score:number};
+// A book crease is a long near-vertical luminance valley with pale paper on
+// BOTH sides. Staff lines and isolated barlines do not span enough of the page.
+function findSpine(image:GrayImage):Spine|undefined {
+  const {width:w,height:h,pixels}=image;
+  const offset=Math.max(4,Math.round(w*.035)),samples=40;
+  const rowStep=h/(samples+1);
+  let best:Spine|undefined;
+  for(let center=Math.round(w*.18);center<w*.82;center+=Math.max(1,Math.round(w/160))){
+    for(let tilt=-.20;tilt<=.201;tilt+=.025){
+      const slope=tilt*w/h;
+      let support=0,total=0,first=-1,last=-1,run=0,maxGap=0;
+      for(let j=1;j<=samples;j++){
+        const y=Math.round(j*rowStep),x=Math.round(center+slope*(y-h/2));
+        if(x-offset-1<0||x+offset+1>=w)continue;
+        const row=y*w;
+        const middle=Math.min(pixels[row+x-1],pixels[row+x],pixels[row+x+1]);
+        const left=(pixels[row+x-offset-1]+pixels[row+x-offset]+pixels[row+x-offset+1])/3;
+        const right=(pixels[row+x+offset-1]+pixels[row+x+offset]+pixels[row+x+offset+1])/3;
+        const depth=Math.min(left,right)-middle;
+        if(left>100&&right>100&&depth>=24){
+          if(first<0)first=j;
+          if(last>=0)maxGap=Math.max(maxGap,run);
+          last=j;run=0;support++;total+=Math.min(depth,100);
+        }else if(first>=0)run++;
+      }
+      if(support<samples*.55||last-first<samples*.60||support/(last-first+1)<.78||maxGap>5||total/support<35)continue;
+      const score=total/samples;
+      if(!best||score>best.score)best={center,slope,score};
+    }
+  }
+  return best;
+}
+
+/** Detect a single sheet or separate visibly joined leaves at the spine.
+ * If the view is centred on the spine itself, leave both pages alone rather
+ * than guessing which leaf the musician intended. */
+export function detectPage(image:GrayImage):PageDetection|undefined {
+  const {width:w,height:h,pixels}=image;
+  if(w<32||h<32||w*h>300_000||pixels.length!==w*h)return;
+  const whole=detectSinglePage(image);
+  const spine=findSpine(image);
+  if(!spine||Math.abs(spine.center-w/2)<w*.045)return whole;
+  const left=w/2<spine.center;
+  // The real crease has already been verified; mask the adjoining leaf to
+  // let the existing four-edge detector validate the remaining three edges.
+  const separated=pixels.slice();
+  for(let y=0;y<h;y++){
+    const x=Math.max(0,Math.min(w,Math.round(spine.center+spine.slope*(y-h/2))));
+    if(left)separated.fill(0,y*w+x,y*w+w);
+    else separated.fill(0,y*w,y*w+x);
+  }
+  const leaf=detectSinglePage({width:w,height:h,pixels:separated});
+  if(!leaf||!includesCenter(leaf.quad))return whole;
+  // Do not mistake a barline within a previously valid single sheet for
+  // a spine: look for a quadrilateral whose inner edge tracks the crease.
+  const edge=left?[leaf.quad[1],leaf.quad[2]]:[leaf.quad[0],leaf.quad[3]];
+  if(edge.some(p=>Math.abs(p.x*w-(spine.center+spine.slope*(p.y*h-h/2)))>w*.045))return whole;
+  return leaf;
+}
+
 export function similarQuads(a:CropQuad,b:CropQuad,tolerance=.04) {
   return a.every((p,i)=>Math.hypot(p.x-b[i].x,p.y-b[i].y)<=tolerance);
 }

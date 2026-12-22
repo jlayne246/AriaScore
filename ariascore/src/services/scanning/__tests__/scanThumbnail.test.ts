@@ -54,3 +54,8 @@ test("cropped thumbnails and detailed previews render the corrected geometry eve
   expect(await enqueueScanThumbnail("file:///score.jpg","original",1,()=>false,crop,1800)).toEqual({uri:"data:image/jpeg;base64,Y3JvcA==",rotation:0});
   expect(mockCropPreview).toHaveBeenCalledWith("file:///score.jpg",crop,"original",1,1800);
 });
+
+test("full-page filtered review uses its own higher-resolution output",async()=>{
+  await enqueueScanThumbnail("file:///score.jpg","blackWhite",.5,()=>false,undefined,1800);
+  expect(mockSurface).toHaveBeenLastCalledWith(1350,1800);
+});

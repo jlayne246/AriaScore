@@ -8,9 +8,9 @@ import {renderCropPreview} from "./scanCropRenderer";
 
 export type ScanThumbnailResult = { uri:string; rotation:number };
 export const MAX_THUMBNAIL_EDGE=480;
-export function thumbnailDimensions(width:number,height:number) {
+export function thumbnailDimensions(width:number,height:number,maxEdge=MAX_THUMBNAIL_EDGE) {
   if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)throw new Error("Invalid image dimensions");
-  const scale=Math.min(1,MAX_THUMBNAIL_EDGE/Math.max(width,height));
+  const scale=Math.min(1,maxEdge/Math.max(width,height));
   return {width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))};
 }
 export function thumbnailFilter(filter:ScanFilter="original",intensity?:number) {
@@ -20,7 +20,7 @@ export function thumbnailFilter(filter:ScanFilter="original",intensity?:number) 
 
 // The preview surface and encoded output are small. Decode only one source at
 // a time and release the full-size image immediately; do not rewrite originals.
-async function renderScanThumbnail(uri:string,filter:ScanFilter,strength:number):Promise<ScanThumbnailResult> {
+async function renderScanThumbnail(uri:string,filter:ScanFilter,strength:number,maxEdge:number):Promise<ScanThumbnailResult> {
   const bytes=await new File(uri.startsWith("/")?"file://"+uri:uri).bytes();
   const rotation=pageRotation(neutralizeJpegOrientation(bytes),0);
   const data=Skia.Data.fromBytes(bytes);
@@ -30,7 +30,7 @@ async function renderScanThumbnail(uri:string,filter:ScanFilter,strength:number)
     if(!image)throw new Error("Unable to decode thumbnail");
     const sourceWidth=image.width(),sourceHeight=image.height();
     if(sourceWidth*sourceHeight>20_000_000)throw new Error("Image too large to filter");
-    const {width,height}=thumbnailDimensions(sourceWidth,sourceHeight);
+    const {width,height}=thumbnailDimensions(sourceWidth,sourceHeight,maxEdge);
     const surface=Skia.Surface.Make(width,height);
     if(!surface)throw new Error("Unable to create thumbnail surface");
     try {
@@ -56,7 +56,7 @@ async function renderScanThumbnail(uri:string,filter:ScanFilter,strength:number)
 
 let queue:Promise<unknown>=Promise.resolve();
 export function enqueueScanThumbnail(uri:string,filter:ScanFilter,strength:number,cancelled:()=>boolean,crop?:CropQuad,maxEdge=MAX_THUMBNAIL_EDGE) {
-  const job=queue.then(()=>cancelled()?undefined:crop?renderCropPreview(uri,crop,filter,strength,maxEdge):renderScanThumbnail(uri,filter,strength));
+  const job=queue.then(()=>cancelled()?undefined:crop?renderCropPreview(uri,crop,filter,strength,maxEdge):renderScanThumbnail(uri,filter,strength,maxEdge));
   queue=job.catch(()=>undefined);
   return job;
 }
