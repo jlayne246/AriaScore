@@ -21,6 +21,11 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   MusicItemWithAllData,
 } from "../types";
+import {
+  getScoreAttribution,
+  getScoreContributors,
+  getScoreTitle,
+} from "../utils/library/attribution";
 
 export type ExcerptToAdd = {
   musicId: number;
@@ -45,12 +50,9 @@ interface AddScoreToSetlistModalProps {
   ) => Promise<void> | void;
 }
 
-const scoreTitle = (score: MusicItemWithAllData) =>
-  score.metadata?.title?.trim() || score.title?.trim() || "Untitled Score";
-
 const alphabet = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 const titleGroup = (score: MusicItemWithAllData) => {
-  const initial = scoreTitle(score).normalize("NFD").replace(/[\u0300-\u036f]/g, "").charAt(0).toUpperCase();
+  const initial = getScoreTitle(score).normalize("NFD").replace(/[\u0300-\u036f]/g, "").charAt(0).toUpperCase();
   return /^[A-Z]$/.test(initial) ? initial : "#";
 };
 
@@ -128,27 +130,16 @@ const AddScoreToSetlistModal = ({
             return true;
           }
 
-          const title = (
-            score.metadata?.title ??
-            score.title ??
-            ""
-          ).toLowerCase();
-
-          const creator = (
-            score.metadata?.composer ??
-            score.metadata?.editor ??
-            score.metadata?.publisher ??
-            ""
-          ).toLowerCase();
-
-          return (
-            title.includes(query) ||
-            creator.includes(query)
-          );
+          const attribution = getScoreAttribution(score);
+          return [
+            getScoreTitle(score),
+            attribution.isUnknown ? "" : attribution.displayName,
+            ...getScoreContributors(score),
+          ].some((value) => value.toLowerCase().includes(query));
         })
         .sort((a, b) =>
           alphabet.indexOf(titleGroup(a)) - alphabet.indexOf(titleGroup(b)) ||
-          scoreTitle(a).localeCompare(scoreTitle(b), undefined, { sensitivity: "base", numeric: true }) ||
+          getScoreTitle(a).localeCompare(getScoreTitle(b), undefined, { sensitivity: "base", numeric: true }) ||
           a.id - b.id
         );
     }, [
@@ -507,28 +498,18 @@ const AddScoreToSetlistModal = ({
                   id
                 );
 
-              const title =
-                item.metadata
-                  ?.title
-                  ?.trim() ||
-                item.title?.trim() ||
-                "Untitled Score";
+              const title = getScoreTitle(item);
+              const attribution = getScoreAttribution(item);
+              const pageCount = item.metadata?.page_count;
 
-              const creator =
-                item.metadata
-                  ?.composer
-                  ?.trim() ||
-                item.metadata
-                  ?.editor
-                  ?.trim() ||
-                item.metadata
-                  ?.publisher
-                  ?.trim() ||
-                "Unknown";
-
-              const pageCount =
-                item.metadata
-                  ?.page_count;
+              const details = [
+                attribution.isUnknown ? null : attribution.displayName,
+                typeof pageCount === "number"
+                  ? `${pageCount} ${pageCount === 1 ? "page" : "pages"}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
 
               return (
                 <View
@@ -605,11 +586,7 @@ const AddScoreToSetlistModal = ({
                           fontSize: 13,
                         }}
                       >
-                        {creator}
-                        {typeof pageCount ===
-                        "number"
-                          ? ` · ${pageCount} pages`
-                          : ""}
+                        {details}
                       </Text>
                     </View>
                   </TouchableOpacity>
