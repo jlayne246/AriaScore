@@ -2,6 +2,7 @@ import { selectedReviewIndex, selectionAfterRemoval, replaceReviewPage } from ".
 import { isDocumentScannerAvailable, scanDocuments, cancelDocumentScannerOpening } from "../../native/AriaScoreDocumentScanner";
 import Slider from "@react-native-community/slider";
 import FilteredPageImage from "../FilteredPageImage";
+import { Image as ExpoImage } from "expo-image";
 import { scanFilters, scanFilterMatrix, defaultScanFilterStrength, type ScanFilter } from "../../src/services/images/colorFilters";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -211,6 +212,21 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   </View>;
 }
 
+// Original photographs do not need a Skia surface. In particular, the
+// identity-matrix canvas can fail to paint until the first filter change.
+function OriginalScanPreview({ uri }: { uri:string }) {
+  const {colors}=useAppTheme();
+  const [status,setStatus]=useState<"loading"|"ready"|"error">("loading");
+  return <View style={StyleSheet.absoluteFill}>
+    <ExpoImage source={{uri}} recyclingKey={uri} cachePolicy="none" contentFit="contain" transition={0}
+      style={StyleSheet.absoluteFill} onLoadStart={()=>setStatus("loading")} onLoad={()=>setStatus("ready")} onError={()=>setStatus("error")}
+      accessibilityLabel="Original scanned page"/>
+    {status!=="ready"&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,{alignItems:"center",justifyContent:"center",backgroundColor:colors.surfaceSecondary,padding:16}]}>
+      {status==="loading"?<ActivityIndicator color={colors.accent}/>:<Text accessibilityRole="alert" style={{color:colors.secondaryText,textAlign:"center"}}>Unable to display this photograph. Try retaking the page.</Text>}
+    </View>}
+  </View>;
+}
+
 function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove, onRetake, onFilter, onApplyAll, disabled }: {
   page: ReviewPage; index: number; count: number; disabled: boolean; onReorder: (delta:number)=>void; onRemove:()=>void; onRetake:()=>void; onRotate: () => void; onMove: (delta: number) => void; onFilter: (filter: ScanFilter, intensity: number) => void; onApplyAll: () => void;
 }) {
@@ -231,7 +247,8 @@ function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove
   }),[disabled,zoom,onMove]);
   const image = viewport.width>1 && viewport.height>1 ? <View style={{width:w,height:h,alignItems:"center",justifyContent:"center"}}>
     <View style={{width:landscape?h:w,height:landscape?w:h,transform:[{rotate:page.rotation+"deg"}]}}>
-      <FilteredPageImage uri={page.uri} width={landscape?h:w} height={landscape?w:h} matrix={scanFilterMatrix(showOriginal?"original":filter,intensity)} scan scanOriginal={showOriginal} paper={colors.surfaceSecondary}/>
+      {showOriginal ? <OriginalScanPreview key={page.uri} uri={page.uri}/> :
+        <FilteredPageImage key={page.uri} uri={page.uri} width={landscape?h:w} height={landscape?w:h} matrix={scanFilterMatrix(filter,intensity)} scan paper={colors.surfaceSecondary}/>}
     </View>
   </View> : null;
   return <View style={{flex:1,minHeight:0,backgroundColor:colors.background}}>
@@ -297,6 +314,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const scanning = useRef(false);
   const mounted = useRef(true);
   const [cameraBusy, setCameraBusy] = useState(false);
+  const [discardPrompt,setDiscardPrompt]=useState(false);
   const [captureMode,setCaptureMode] = useState<"single"|"batch">("batch");
   const [retakeId,setRetakeId] = useState<string|null>(null);
   const [capturedIds,setCapturedIds] = useState<string[]>([]);
@@ -426,6 +444,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     if(!next.length && page.source!=="photos" && !camera) openCamera();
   };
   const close = () => {
+    if(discardPrompt) { setDiscardPrompt(false); return; }
     if (scanning.current) {
       void cancelDocumentScannerOpening().catch(report);
       return;
@@ -433,7 +452,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     if (cameraBusy || lock.current) return;
     if (camera && retakeId) { finishCamera(); return; }
     if (!pages.length) { onClose(); return; }
-    Alert.alert("Discard scan?", "Unsaved pages will be removed.", [{ text: "Keep editing", style: "cancel" }, { text: "Discard", style: "destructive", onPress: onClose }]);
+    setDiscardPrompt(true);
   };
   const save = async () => {
     if (lock.current || !pages.length) return;
@@ -475,6 +494,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   }} onRequestClose={close}>
     <SafeAreaProvider>
     <SafeAreaView edges={["top","bottom","left","right"]} style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={{flex:1,minHeight:0}} accessibilityElementsHidden={discardPrompt} importantForAccessibility={discardPrompt?"no-hide-descendants":"auto"}>
       <View style={[styles.header, { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.separator }]}>
         <IconAction icon="close" label="Close scanner" disabled={(!!busy && !scannerOpening) || cameraBusy} onPress={close} />
         <Text style={[styles.headerTitle, { color: colors.text }]}>{camera&&retakeId?"Retake page":"Scan music"}</Text>
@@ -490,14 +510,14 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       </View> : startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} onDone={finishCamera} enabled={!!retakeId||!limitReached} count={pages.length} onBusy={setCameraBusy}
         mode={captureMode} onMode={setCaptureMode} retaking={!!retakeId} latest={pages.find(p=>p.id===capturedIds[capturedIds.length-1])}
         onUndo={()=>{const page=pagesRef.current.find(p=>p.id===capturedIds[capturedIds.length-1]);if(page)remove(page);}}
-        onImport={()=>void choose()} onNative={isDocumentScannerAvailable?()=>void scan():undefined} busyExternal={!!busy} error={scannerError}/> : <>
+        onImport={()=>void choose()} onNative={isDocumentScannerAvailable?()=>void scan():undefined} busyExternal={!!busy||discardPrompt} error={scannerError}/> : <>
         {reviewHeader}
         {!pages.length ? <View style={{flex:1,alignItems:"center",justifyContent:"center",padding:24,gap:10}}>
           <Ionicons name="document-outline" size={38} color={colors.tertiaryText}/>
           <Text style={{color:colors.text,fontSize:16,fontWeight:"600"}}>No pages yet</Text>
           <Text style={{color:colors.secondaryText,textAlign:"center"}}>Scan a score or import photos to get started.</Text>
         </View> : viewMode==="page" && selectedPage ?
-          <PagePreview key={selectedPage.id} page={selectedPage} index={previewIndex} count={pages.length} disabled={!!busy}
+          <PagePreview key={selectedPage.id+":"+selectedPage.uri} page={selectedPage} index={previewIndex} count={pages.length} disabled={!!busy}
             onRotate={()=>rotate(selectedPage.id)}
             onMove={delta=>{const next=pages[previewIndex+delta];if(next)setPreviewId(next.id);}}
             onReorder={delta=>move(previewIndex,delta)}
@@ -541,11 +561,34 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
           </TouchableOpacity>
         </View>
       </>}
+      </View>
+      {discardPrompt&&<View style={[styles.discardOverlay,{backgroundColor:colors.overlay}]}>
+        <View accessibilityViewIsModal style={[styles.discardDialog,{backgroundColor:colors.elevated,borderColor:colors.border}]}>
+          <View style={{flexDirection:"row",alignItems:"center",gap:12}}>
+            <View style={{width:44,height:44,borderRadius:12,alignItems:"center",justifyContent:"center",backgroundColor:colors.dangerBackground}}>
+              <Ionicons name="trash-outline" size={25} color={colors.danger}/>
+            </View>
+            <Text accessibilityRole="header" style={{flex:1,color:colors.text,fontSize:20,fontWeight:"700"}}>Discard scan?</Text>
+          </View>
+          <Text style={{fontSize:15,lineHeight:22,color:colors.secondaryText}}>Unsaved pages will be removed.</Text>
+          <View style={{flexDirection:width<360?"column":"row",gap:10}}>
+            <TouchableOpacity accessibilityRole="button" onPress={()=>setDiscardPrompt(false)} style={[styles.discardAction,{backgroundColor:colors.surfaceSecondary,flex:width<360?undefined:1}]}>
+              <Text style={{color:colors.text,fontSize:15,fontWeight:"600"}}>Keep editing</Text>
+            </TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" onPress={()=>{setDiscardPrompt(false);onClose();}} style={[styles.discardAction,{backgroundColor:colors.danger,flex:width<360?undefined:1}]}>
+              <Text style={{color:colors.onDanger,fontSize:15,fontWeight:"600"}}>Discard</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>}
     </SafeAreaView>
     </SafeAreaProvider>
   </Modal>;
 }
 const styles = StyleSheet.create({
+  discardOverlay: { position:"absolute",top:0,right:0,bottom:0,left:0, alignItems:"center",justifyContent:"center",paddingHorizontal:20,zIndex:20 },
+  discardDialog: {width:"100%",maxWidth:480,borderRadius:18,borderWidth:1,padding:22,gap:16,elevation:8},
+  discardAction: {minHeight:46,paddingHorizontal:12,borderRadius:10,alignItems:"center",justifyContent:"center"},
   header: { minHeight: 56, flexShrink:0, flexDirection: "row", alignItems: "center", paddingHorizontal: 8 },
   headerTitle: { flex: 1, marginLeft: 4, fontSize: 22, fontWeight: "600" },
   pageBar: {flexDirection:"row",alignItems:"center",paddingHorizontal:12,borderBottomWidth:StyleSheet.hairlineWidth,minHeight:44},
