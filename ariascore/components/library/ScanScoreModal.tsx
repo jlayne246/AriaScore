@@ -1,3 +1,4 @@
+import { isDocumentScannerAvailable, scanDocuments, cancelDocumentScannerOpening } from "../../native/AriaScoreDocumentScanner";
 import Slider from "@react-native-community/slider";
 import FilteredPageImage from "../FilteredPageImage";
 import { scanFilters, scanFilterMatrix, type ScanFilter } from "../../src/services/images/colorFilters";
@@ -155,7 +156,11 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const { width } = useWindowDimensions();
   const columns = width < 352 ? 1 : Math.max(2, Math.min(5, Math.floor((width - 32 + 12) / 196)));
   const cardWidth = (width - 32 - (columns - 1) * 12) / columns;
-  const [camera, setCamera] = useState(initialMode === "camera");
+  const [camera, setCamera] = useState(initialMode === "camera" && !isDocumentScannerAvailable);
+  const [scannerOpening, setScannerOpening] = useState(initialMode === "camera" && isDocumentScannerAvailable);
+  const [scannerError, setScannerError] = useState("");
+  const scanning = useRef(false);
+  const mounted = useRef(true);
   const [cameraBusy, setCameraBusy] = useState(false);
   const [pages, setPages] = useState<ReviewPage[]>([]);
   const pagesRef = useRef<ReviewPage[]>([]);
@@ -172,7 +177,46 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const limitReached = pages.length >= MAX_SCAN_PAGES || totalBytes >= MAX_SCAN_BYTES;
   const update = (next: ReviewPage[]) => { pagesRef.current = next; setPages(next); };
   const makePage = async (uri: string): Promise<ReviewPage> => ({ ...await inspectScanPage(uri), id: String(++sequence.current) });
-  useEffect(() => () => { for (const uri of owned.current) void removeTemp(uri); }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; for (const uri of owned.current) void removeTemp(uri); };
+  }, []);
+  const scan = async (initial = false) => {
+    if (lock.current) return;
+    if (!isDocumentScannerAvailable) { setCamera(true); return; }
+    const current = pagesRef.current;
+    const remainingPages = MAX_SCAN_PAGES - current.length;
+    const remainingBytes = MAX_SCAN_BYTES - current.reduce((n,p)=>n+p.size,0);
+    if (remainingPages <= 0 || remainingBytes <= 0) return;
+    lock.current = true; scanning.current = true;
+    setScannerOpening(true); setScannerError(""); setBusy("Opening document scanner…");
+    let cancelSession = false;
+    const newOwned: string[] = [];
+    try {
+      const uris = await scanDocuments(remainingPages, remainingBytes);
+      if (!uris?.length) {
+        cancelSession = initial && pagesRef.current.length === 0;
+      } else if (!mounted.current) {
+        await Promise.all(uris.map(removeTemp));
+      } else {
+        for (const uri of uris) { owned.current.add(uri); newOwned.push(uri); }
+        setBusy("Preparing scanned pages…");
+        const candidates = await Promise.all(uris.map(makePage));
+        if (!mounted.current) return;
+        const next = [...pagesRef.current, ...candidates];
+        validateScanBatch(next); update(next);
+      }
+    } catch (e) {
+      for (const uri of newOwned) { owned.current.delete(uri); void removeTemp(uri); }
+      if (mounted.current) setScannerError(e instanceof Error ? e.message : "Unable to open or import from document scanner.");
+    } finally {
+      lock.current = false; scanning.current = false;
+      if (mounted.current) {
+        setBusy(""); setScannerOpening(false);
+        if (cancelSession) onClose();
+      }
+    }
+  };
   const capture = async (uri: string) => {
     owned.current.add(uri);
     try {
@@ -220,6 +264,10 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   };
   const close = () => {
     if (previewId) { setPreviewId(null); return; }
+    if (scanning.current) {
+      void cancelDocumentScannerOpening().catch(report);
+      return;
+    }
     if (cameraBusy || lock.current) return;
     if (!pages.length) { onClose(); return; }
     Alert.alert("Discard scan?", "Unsaved pages will be removed.", [{ text: "Keep editing", style: "cancel" }, { text: "Discard", style: "destructive", onPress: onClose }]);
@@ -245,9 +293,16 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
         style={[styles.input, { backgroundColor: colors.surface, color: colors.text, borderColor: colors.border }]} />
     </View>
     <View style={{ flexDirection: "row", gap: 10 }}>
-      {addAction("Take photos", "camera-outline", () => setCamera(true))}
+      {addAction(isDocumentScannerAvailable ? "Scan pages" : "Take photos", "scan-outline", () => void scan())}
       {addAction("Import photos", "images-outline", () => void choose())}
     </View>
+    {isDocumentScannerAvailable && <View style={{gap:6}}>
+      {!!scannerError && <Text accessibilityRole="alert" style={{color:colors.warning}}>{scannerError}</Text>}
+      <TouchableOpacity accessibilityRole="button" disabled={!!busy || limitReached} onPress={()=>{setScannerError("");setCamera(true);}} style={{alignSelf:"flex-start",paddingVertical:8,flexDirection:"row",gap:6,alignItems:"center"}}>
+        <Ionicons name="camera-outline" size={18} color={colors.accent}/>
+        <Text style={{color:colors.accent}}>Use basic camera instead</Text>
+      </TouchableOpacity>
+    </View>}
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
       <Text style={{ color: colors.text, fontSize: 18, fontWeight: "600" }}>Pages <Text style={{ color: colors.secondaryText, fontSize: 15, fontWeight: "400" }}>({pages.length})</Text></Text>
       {!!pages.length && <Text style={{ color: colors.secondaryText, fontSize: 13 }}>{formatSize(totalBytes)}</Text>}
@@ -261,15 +316,22 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     </View>}
   </View>;
   return <Modal visible animationType="slide" onShow={() => {
-    if (initialMode === "photos" && !pickerShown.current) { pickerShown.current = true; void choose(true); }
+    if (pickerShown.current) return;
+    pickerShown.current = true;
+    if (initialMode === "photos") void choose(true);
+    else if (isDocumentScannerAvailable) void scan(true);
   }} onRequestClose={close}>
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={[styles.header, { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.separator }]}>
-        <IconAction icon="close" label="Close scanner" disabled={!!busy || cameraBusy} onPress={close} />
+        <IconAction icon="close" label="Close scanner" disabled={(!!busy && !scannerOpening) || cameraBusy} onPress={close} />
         <Text style={[styles.headerTitle, { color: colors.text }]}>Scan music</Text>
         {!!pages.length && <Text style={{ color: colors.secondaryText, fontSize: 13, paddingRight: 14 }}>{pages.length} {pages.length === 1 ? "page" : "pages"}</Text>}
       </View>
-      {startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} onDone={() => setCamera(false)} enabled={!limitReached} count={pages.length} onBusy={setCameraBusy}/> : <>
+      {scannerOpening ? <View style={{ flex:1,justifyContent:"center",alignItems:"center",gap:12,padding:24 }}>
+        <ActivityIndicator color={colors.accent}/>
+        <Text style={{color:colors.text,fontWeight:"600"}}>{busy || "Opening document scanner…"}</Text>
+        <Text style={{color:colors.secondaryText,textAlign:"center"}}>The first scan may take a little longer while Google Play services prepares the scanner.</Text>
+      </View> : startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} onDone={() => setCamera(false)} enabled={!limitReached} count={pages.length} onBusy={setCameraBusy}/> : <>
         <FlatList key={columns} data={pages} numColumns={columns} keyExtractor={p => p.id}
           keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 24 }}
           columnWrapperStyle={columns > 1 ? { gap: 12 } : undefined}

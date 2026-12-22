@@ -1,6 +1,6 @@
 # AriaScore Photo Import and Music Scanning — Living Design Document
 
-**Status:** Experimental Android preview implementation; existing-image import verified by user on tablet; camera validation pending
+**Status:** Experimental Android native scanner integration; existing-image import verified by user on tablet; new build and physical music testing pending
 **Created / last reviewed:** 2026-12-22
 **Scope:** JPG/PNG import, multi-page PDF creation and camera-based music scanning
 **Scheduling:** Isolated preview feasibility experiment; Practice retains its separate branch and priority.
@@ -78,7 +78,7 @@ Never infer that a general document scanner has been validated for sheet music. 
 
 Google ML Kit Document Scanner is a candidate for P2. Its documented capabilities include capture, gallery import, cropping, rotation, page reordering, filters, JPEG/PDF output and on-device processing. Its capture/editor flow and resources are delivered through Google Play services.
 
-This may reduce custom camera and image-processing work. It is not a selected dependency.
+This was initially a candidate. ML Kit is now selected for the experimental native Android implementation described at the end of this document.
 
 Before adoption:
 
@@ -193,3 +193,8 @@ Initial photo-picker cancellation now dismisses the scanner, while cancelling a 
 Tap a page to review Original, Grayscale, Enhanced (contrast/brightness) or Black & white (high-contrast monochrome, not binary thresholding). Adjust strength, compare the original and edited image, or apply the settings to every page. Source images are never overwritten; only filtered pages are re-encoded for PDF creation. Review grid thumbnails represent the original source and show the selected filter label. Filtering is limited to 20 megapixels per page; Original retains existing import limits. Native-device performance and image quality should be evaluated in preview.
 
 Reader Display → Page Colour provides Original, Sepia and Inverted, a persistent global display preference. These modes do not alter the PDF/export. Annotation editing temporarily shows original paper and ink; read-only dark annotations are lightened for inverted paper.
+
+### Android native document scanning
+Scan music now launches Google's on-device ML Kit Document Scanner (full mode, JPEG results), with automatic page-boundary detection, crop/perspective correction, manual capture and native review. The application receives the processed JPEGs in order, copies them to private cache, then uses the existing page review, filter and PDF workflow. Native edits are baked into those JPEGs; AriaScore's before/after control compares against the returned scan, not the pre-crop camera capture. Import photos remains separate. Cancelling the first scanner closes the session; cancelling an additional batch retains earlier pages. The basic camera remains available as a fallback (and on platforms without the module). Each batch respects the remaining 100-page/100-MB score limit. Google Play services may need to download the scanner components the first time; the actual scan runs on-device.
+
+This changes native Android dependencies and requires a new signed preview APK with runtime `2.0.0-scanner.1`. Existing installations on `2.0.0-cloud.4` cannot receive native scanning via OTA.
