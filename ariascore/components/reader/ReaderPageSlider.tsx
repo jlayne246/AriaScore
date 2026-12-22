@@ -432,7 +432,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   container: {
     width: '100%',
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
   },
 
   trackColumn: {
@@ -443,7 +443,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   arrow: {
     width: 44,
     height: 44,
-    marginTop: -4,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 22,
