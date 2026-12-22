@@ -20,8 +20,9 @@ import type { RepertoireData, RepertoireKind, PracticeSetlist } from '../src/ser
 import AriaScorePdfRenderer from '../native/AriaScorePdfRenderer';
 import * as practice from '../src/services/practice/repository';
 import type { ProfileFields, Score, Session, Target } from '../src/services/practice/repository';
-import type { Phase, Priority, Rating, ReviewOutcome } from '../src/services/practice/types';
+import type { Phase, Priority, Rating, ReviewOutcome, ReviewScheme } from '../src/services/practice/types';
 import { PRIORITIES, PRIORITY_RANK, priorityLabel, weightedMinutes } from '../src/services/practice/priority';
+import { defaultPracticePreferences, loadPracticePreferences } from '../src/services/practice/preferences';
 import { PHASE_DESCRIPTIONS, practiceTime, practiceTimeRemaining, profileScheduleLabel } from '../src/services/practice/presentation';
 import { difficultyTone, phaseTone, practiceColours, priorityTone, proficiencyTone } from '../src/services/practice/colours';
 import type { PracticeTone } from '../src/services/practice/colours';
@@ -264,15 +265,16 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const [adding,setAdding]=useState(false),[search,setSearch]=useState(''),[query,setQuery]=useState(''),[filter,setFilter]=useState<'Active'|'Archived'>('Active');
   const [planOpen,setPlanOpen]=useState(false),[plan,setPlan]=useState<{day:string;repertoireId?:string;mode?:string;items:{targetId:string;entryLabel?:string;minutes:string;sessionId?:string;skipped?:boolean}[]}|null>(null);
   const [calendarDay,setCalendarDay]=useState(practice.localToday),[calendarMonth,setCalendarMonth]=useState(()=>monthOf(practice.localToday())),[upcomingCount,setUpcomingCount]=useState(7);
-  const [settings,setSettings]=useState(false),[goal,setGoal]=useState('30'),[goalDraft,setGoalDraft]=useState('30');
-  const openSettings=useCallback(()=>{setGoalDraft(goal);setSettings(true);},[goal]);
+  const [preferences,setPreferences]=useState(defaultPracticePreferences);
+  const goal=String(preferences.dailyGoal);
+  const openSettings=useCallback(()=>navigation.navigate('PracticeSettings'),[navigation]);
   useLayoutEffect(()=>{navigation.setOptions({header:()=> <PracticeHeader onBack={()=>navigation.goBack()} onSettings={openSettings}/>});},[navigation,openSettings]);
   const action=useAction();const returnToPlan=useRef(false);
   const refresh=useCallback(async()=>{
     await initDB();
     const groups=await reps.listRepertoires(true);
-    const [t,s,h,p,g,savedPlan,lists]=await Promise.all([practice.listTargets(),getMusicWithAllData(),practice.history(),practice.pendingSession(),AsyncStorage.getItem('practice.dailyGoalMinutes'),AsyncStorage.getItem('practice.dailyPlan'),reps.listPracticeSetlists()]);
-    setCollections(groups);setSetlists(lists);setTargets(t);setScores(s.filter(item=>item.id!=null&&!!item.uri).sort((a,b)=>getScoreTitle(a).localeCompare(getScoreTitle(b))));setLogs(h);setPending(p);setGoal(g??'30');if(savedPlan){try{const parsed=JSON.parse(savedPlan);setPlan(parsed.day===practice.localToday()&&Array.isArray(parsed.items)?parsed:null);}catch{setPlan(null);}}else setPlan(null);setError(null);
+    const [t,s,h,p,g,savedPlan,lists]=await Promise.all([practice.listTargets(),getMusicWithAllData(),practice.history(),practice.pendingSession(),loadPracticePreferences(),AsyncStorage.getItem('practice.dailyPlan'),reps.listPracticeSetlists()]);
+    setCollections(groups);setSetlists(lists);setTargets(t);setScores(s.filter(item=>item.id!=null&&!!item.uri).sort((a,b)=>getScoreTitle(a).localeCompare(getScoreTitle(b))));setLogs(h);setPending(p);setPreferences(g);if(savedPlan){try{const parsed=JSON.parse(savedPlan);setPlan(parsed.day===practice.localToday()&&Array.isArray(parsed.items)?parsed:null);}catch{setPlan(null);}}else setPlan(null);setError(null);
   },[]);
   useFocusEffect(useCallback(()=>{let alive=true;setLoading(true);void refresh().catch(e=>{if(alive)setError(errorMessage(e));}).finally(()=>{if(alive){setLoading(false);if(returnToPlan.current){returnToPlan.current=false;setPlanOpen(true);}}});return()=>{alive=false;};},[refresh]));
   useEffect(()=>{if(route.params?.addSetlistId!=null){
@@ -309,7 +311,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const completed=useMemo(()=>groupByDay(logs,s=>s.completed_at?practice.localToday(new Date(s.completed_at)):''),[logs]);
   const daySeconds=useCallback((day:string)=>(completed.get(day)??[]).reduce((n,s)=>n+s.active_seconds,0),[completed]);
   const week=useMemo(()=>Array.from({length:7},(_,i)=>{const day=addDays(monday,i);return {day,seconds:daySeconds(day)};}),[monday,daySeconds]);
-  const openPlan=()=>{if(!plan){const allocation=weightedMinutes(Number(goal)||30,due.map(t=>t.priority));setPlan({day:today,items:due.map((t,i)=>({targetId:t.id,minutes:allocation[i]}))});}setPlanOpen(true);};
+  const openPlan=()=>{if(!plan){const allocation=weightedMinutes(preferences.sessionMinutes??preferences.dailyGoal,due.map(t=>t.priority));setPlan({day:today,items:due.map((t,i)=>({targetId:t.id,minutes:allocation[i]}))});}setPlanOpen(true);};
   const openCollectionPlan=(r:RepertoireData,mode:'Scheduled practice'|'Full run-through'|'Targeted practice')=>{
     const launch=()=>void action.run(async()=>{
       const entries=collectionTargets(r).filter(t=>!t.archived);
@@ -497,7 +499,6 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       {planAvailable.filter(t=>!plan.items.some(i=>i.targetId===t.id)).length>0&&<><Heading>Add activity</Heading>{planAvailable.filter(t=>!plan.items.some(i=>i.targetId===t.id)).map(t=><TouchableOpacity key={t.id} style={[styles.line,{paddingVertical:8}]} onPress={()=>setPlan(old=>old?{...old,items:[...old.items,{targetId:t.id,minutes:String(planGroup?Math.max(1,Math.ceil(planGroup.planned_minutes/Math.max(1,planAvailable.length))):10)}]}:old)}><View style={{flex:1}}><Body>{t.title}</Body><Body muted>{t.label}</Body></View><Ionicons name="add-circle-outline" size={23} color={colors.accent}/></TouchableOpacity>)}</>}
       <Button label="Save session plan" selected disabled={action.busy} onPress={()=>void action.run(async()=>{await persistPlan(plan);setPlanOpen(false);})}/>
     </PracticeFormScroll></Sheet>}
-    {settings&&<Sheet title="Practice settings" onClose={()=>setSettings(false)}><PracticeFormScroll style={{flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:16}}><Field label="Daily practice goal (minutes)" value={goalDraft} onChange={setGoalDraft} number/><Button label="Save goal" selected onPress={()=>void action.run(async()=>{const n=Number(goalDraft);if(!Number.isInteger(n)||n<1||n>1440)throw new Error('Enter a goal between 1 and 1440 minutes.');await AsyncStorage.setItem('practice.dailyGoalMinutes',String(n));setGoal(String(n));setSettings(false);})}/></PracticeFormScroll></Sheet>}
   </Page>;
 }
 type ProfileProps=NativeStackScreenProps<RootStackParamList,'PracticeProfile'>;
@@ -563,18 +564,19 @@ export function PracticeReviewScreen({route,navigation}:ReviewProps){
   const {colors}=useAppTheme();
   const [session,setSession]=useState<Session|null>(null),[target,setTarget]=useState<Target|null>(null),[outcome,setOutcome]=useState<ReviewOutcome|null>(null),[notes,setNotes]=useState(''),[tempo,setTempo]=useState(''),[loading,setLoading]=useState(true),[override,setOverride]=useState('');
   const action=useAction();
-  useFocusEffect(useCallback(()=>{let alive=true;void (async()=>{const s=await practice.getSession(route.params.sessionId);const t=s?.target_id?await practice.getTarget(s.target_id):null;const contextual=t?reps.contextualTarget(t,await reps.listRepertoires(),practice.localToday()):null;if(alive){setSession(s);setTarget(contextual);}})().catch(failure).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[route.params.sessionId]));
+  const [scheme,setScheme]=useState<ReviewScheme|undefined>(undefined);
+  useFocusEffect(useCallback(()=>{let alive=true;void (async()=>{const pref=await loadPracticePreferences();const s=await practice.getSession(route.params.sessionId);const t=s?.target_id?await practice.getTarget(s.target_id):null;const contextual=t?reps.contextualTarget(t,await reps.listRepertoires(),practice.localToday()):null;if(alive){setSession(s);setTarget(contextual);setScheme(pref.method==='custom'?pref.scheme:undefined);}})().catch(failure).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[route.params.sessionId]));
   if(loading||!session||session.status!=='review')return <Page>{loading?<ActivityIndicator/>:<Body>No session awaiting review.</Body>}</Page>;
   const today=practice.localToday();
   let preview:ReturnType<typeof planReview>|null=null;
-  try{if(target&&outcome)preview=planReview({today,state:reviewTarget({today,outcome,state:practice.stateOf(target)}),priority:target.priority,deadlineOn:target.deadline_on,overrideOn:override||null});}catch{/* Save reports invalid imported dates instead of crashing this screen. */}
+  try{if(target&&outcome)preview=planReview({today,state:reviewTarget({today,outcome,state:practice.stateOf(target),scheme}),priority:target.priority,deadlineOn:target.deadline_on,overrideOn:override||null});}catch{/* Save reports invalid imported dates instead of crashing this screen. */}
   const next=async()=>{if(route.params.nextTargetId){try{const t=await practice.getTarget(route.params.nextTargetId);if(t&&!t.archived){const id=await practice.startSession(t);navigation.replace('Reader',{uri:t.uri,musicId:t.music_id,origin:'library',startPage:t.start_page??1,practiceSessionId:id});return;}}catch(e){failure(e);}}navigation.goBack();};
   return <Page><Heading>{session.score_title}</Heading><Body>{session.target_label}</Body><Body muted>Session duration · {duration(session.active_seconds)} active practice</Body>
     <Card><Heading>How did the practice go?</Heading>{OUTCOMES.map(v=><TouchableOpacity key={v} accessibilityRole="radio" accessibilityState={{checked:outcome===v}} onPress={()=>setOutcome(v)} style={[styles.line,{minHeight:48}]}><Ionicons name={outcome===v?'radio-button-on':'radio-button-off'} size={24} color={outcome===v?colors.accent:colors.secondaryText}/><Text style={{flex:1,color:colors.text,fontSize:16}}>{OUTCOME_LABELS[v]}</Text></TouchableOpacity>)}</Card>
     {preview&&<Card><Body muted>{override?'Selected next practice':'Suggested next practice'}</Body><Heading>{preview.isDue?(preview.dueOn===today?'Today':'Past due'):`In ${daysBetween(today,preview.dueOn)} days`}</Heading><Body>{dayLabel(preview.dueOn)}</Body><DateField label="Override next date" value={override} onChange={setOverride}/></Card>}
     <Card><Field label="Achieved tempo (BPM)" value={tempo} onChange={setTempo} number placeholder="Optional"/>
       <Field label="Practice notes" value={notes} onChange={setNotes} multiline placeholder="What improved? What needs attention?"/></Card>
-      <Button label={route.params.nextTargetId?'Save review and switch':'Save review'} selected disabled={!outcome||action.busy} onPress={()=>void action.run(async()=>{if(!outcome)return;await practice.completeSession(session.id,outcome,notes,tempo.trim()?Number(tempo):null,undefined,override||null);await next();})}/>
+      <Button label={route.params.nextTargetId?'Save review and switch':'Save review'} selected disabled={!outcome||action.busy} onPress={()=>void action.run(async()=>{if(!outcome)return;await practice.completeSession(session.id,outcome,notes,tempo.trim()?Number(tempo):null,undefined,override||null,scheme);await next();})}/>
       <Button label="Discard session" disabled={action.busy} onPress={()=>AppAlert.alert('Discard practice?','No review will be recorded.',[{text:'Cancel',style:'cancel'},{text:'Discard',style:'destructive',onPress:()=>void action.run(async()=>{await practice.discardSession(session.id);await next();})}])}/>
   </Page>;
 }

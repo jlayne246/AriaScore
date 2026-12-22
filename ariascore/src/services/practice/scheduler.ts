@@ -1,4 +1,4 @@
-import type { LocalDay, Phase, Priority, ReviewInput, ReviewResult, ReviewState } from './types';
+import type { LocalDay, Phase, Priority, ReviewInput, ReviewResult, ReviewState, ReviewScheme } from './types';
 
 const DAY_MS = 86_400_000;
 const BASE: Record<Phase, number> = {
@@ -9,6 +9,17 @@ const MAX: Record<Phase, number> = {
   exploration: 3, acquisition: 7, consolidation: 14,
   refinement: 28, 'performance-ready': 60, maintenance: 90,
 };
+export const PHASE_ORDER: readonly Phase[] = ['exploration','acquisition','consolidation','refinement','performance-ready','maintenance'];
+export function defaultReviewScheme(): ReviewScheme {
+  return {initial:{...BASE}, maximum:{...MAX}};
+}
+export function validateReviewScheme(scheme: ReviewScheme): void {
+  for (const phase of PHASE_ORDER) {
+    const initial=scheme?.initial?.[phase], maximum=scheme?.maximum?.[phase];
+    if (!Number.isInteger(initial)||!Number.isInteger(maximum)||initial<1||maximum>365||maximum<initial)
+      throw new Error('Each phase needs whole-day intervals from 1 to 365, with maximum at least initial.');
+  }
+}
 const GROWTH = { again: 0.4, hard: 0.8, good: 1.25, easy: 1.6 } as const;
 const INITIAL = { again: 0.35, hard: 0.65, good: 1, easy: 1.5 } as const;
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
@@ -50,7 +61,9 @@ function validateState(s: ReviewState): void {
  * Call only for an explicitly reviewed, completed target. Deadlines/priority
  * are deliberately absent: they affect planning, not retention.
  */
-export function reviewTarget({ today, outcome, state }: ReviewInput): ReviewResult {
+export function reviewTarget({ today, outcome, state, scheme }: ReviewInput): ReviewResult {
+  if(scheme) validateReviewScheme(scheme);
+  const base=scheme?.initial??BASE, maximum=scheme?.maximum??MAX;
   dayIndex(today);
   validateState(state);
   if (!Object.prototype.hasOwnProperty.call(GROWTH, outcome)) throw new Error('Invalid review outcome');
@@ -66,23 +79,23 @@ export function reviewTarget({ today, outcome, state }: ReviewInput): ReviewResu
   let interval: number;
   let due: LocalDay;
   if (early) {
-    interval = Math.min(previous, MAX[state.phase]);
+    interval = Math.min(previous, maximum[state.phase]);
     const cap = addDays(today, interval);
     due = dayIndex(state.retentionDueOn!) <= dayIndex(cap) ? state.retentionDueOn! : cap;
   } else if (elapsed === 0 && successful && previous !== null) {
     // Do not turn repeated same-day drills into exponential spacing growth.
-    interval = Math.min(previous, MAX[state.phase]);
+    interval = Math.min(previous, maximum[state.phase]);
     due = addDays(today, interval);
   } else {
     const raw = previous === null
-      ? BASE[state.phase] * INITIAL[outcome] * difficultyFactor * proficiencyFactor
+      ? base[state.phase] * INITIAL[outcome] * difficultyFactor * proficiencyFactor
       : previous * (successful
         ? 1 + (GROWTH[outcome] - 1) * difficultyFactor * proficiencyFactor
         : GROWTH[outcome]);
-    interval = clamp(Math.round(raw), 1, MAX[state.phase]);
+    interval = clamp(Math.round(raw), 1, maximum[state.phase]);
     if (previous !== null) {
       interval = successful
-        ? clamp(Math.max(interval, previous + 1), 1, Math.min(MAX[state.phase], Math.max(previous + 1, Math.floor(previous * 1.8))))
+        ? clamp(Math.max(interval, previous + 1), 1, Math.min(maximum[state.phase], Math.max(previous + 1, Math.floor(previous * 1.8))))
         : Math.min(interval, Math.max(1, previous - 1));
     }
     // A failed recall needs prompt recovery even for long-maintained repertoire.
@@ -90,7 +103,7 @@ export function reviewTarget({ today, outcome, state }: ReviewInput): ReviewResu
     due = addDays(today, interval);
   }
   return { ...state, retentionIntervalDays: interval, retentionDueOn: due,
-    lastReviewedOn: today, algorithmVersion: 'practice-heuristic-v1' };
+    lastReviewedOn: today, algorithmVersion: scheme ? 'practice-custom-v1' : 'practice-heuristic-v1', ...(scheme?{scheme}: {}) };
 }
 
 export interface PlanningInput {

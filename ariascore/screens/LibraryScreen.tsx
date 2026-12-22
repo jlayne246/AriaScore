@@ -562,6 +562,12 @@ const LibraryScreen = () => {
 
   const [scanMode, setScanMode] = useState<"camera" | "photos" | null>(null);
   const scanEnabled = Platform.OS === "android" && process.env.EXPO_PUBLIC_BUILD_MODE === "preview";
+  useEffect(()=>{
+    const mode=route.params?.initialScanMode;
+    if(!mode)return;
+    navigation.setParams({initialScanMode:undefined});
+    if(scanEnabled)setScanMode(mode);
+  },[route.params?.initialScanMode,scanEnabled,navigation]);
 
   const handleImport = async () => {
     try {

@@ -6,8 +6,10 @@ export type RootStackParamList = {
     };
 
     initialFilter?: LibraryFilter;
+    initialScanMode?: 'camera' | 'photos';
   };
   Practice: { addSetlistId?: number } | undefined;
+  PracticeSettings: undefined;
   PracticeProfile: { targetId: string };
   PracticeReview: { sessionId: string; nextTargetId?: string };
   Reader: {

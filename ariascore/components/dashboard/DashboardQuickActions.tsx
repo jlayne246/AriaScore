@@ -6,6 +6,7 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
+  useWindowDimensions,
 } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
@@ -25,6 +26,7 @@ interface DashboardQuickActionsProps {
   onOpenLibrary: () => void;
   onOpenSetlists: () => void;
   onOpenPractice?: () => void;
+  onScanMusic?: () => void;
 }
 
 interface QuickActionTileProps {
@@ -33,6 +35,7 @@ interface QuickActionTileProps {
   subtitle: string;
   onPress?: () => void;
   disabled?: boolean;
+  twoColumns?: boolean;
 }
 
 const QuickActionTile = ({
@@ -41,6 +44,7 @@ const QuickActionTile = ({
   subtitle,
   onPress,
   disabled = false,
+  twoColumns = false,
 }: QuickActionTileProps) => {
   const { colors } = useAppTheme();
 
@@ -63,6 +67,7 @@ const QuickActionTile = ({
 
       style={[
         styles.tile,
+        twoColumns && {flexBasis:'45%'},
         {
           backgroundColor: colors.surface,
           borderColor: colors.separator,
@@ -119,10 +124,14 @@ const DashboardQuickActions = ({
   onOpenLibrary,
   onOpenSetlists,
   onOpenPractice,
+  onScanMusic,
 }: DashboardQuickActionsProps) => {
+  const {width}=useWindowDimensions();
+  const twoColumns=!!onScanMusic && width<680;
   return (
-    <View style={styles.container}>
+    <View style={[styles.container,twoColumns&&{flexWrap:'wrap'}]}>
       <QuickActionTile
+        twoColumns={twoColumns}
         icon="library-outline"
         title="Library"
         subtitle={
@@ -136,6 +145,7 @@ const DashboardQuickActions = ({
       />
 
       <QuickActionTile
+        twoColumns={twoColumns}
         icon="list-outline"
         title="Setlists"
         subtitle={
@@ -149,6 +159,7 @@ const DashboardQuickActions = ({
       />
 
       <QuickActionTile
+        twoColumns={twoColumns}
         icon="timer-outline"
         title="Practice"
         subtitle={
@@ -158,6 +169,7 @@ const DashboardQuickActions = ({
         }
         onPress={onOpenPractice}
       />
+      {onScanMusic&&<QuickActionTile twoColumns={twoColumns} icon="scan-outline" title="Scan music" subtitle="Camera or photos" onPress={onScanMusic}/>}
     </View>
   );
 };

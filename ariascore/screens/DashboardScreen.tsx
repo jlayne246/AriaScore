@@ -709,6 +709,7 @@ const DashboardScreen = () => {
 
           <DashboardQuickActions
             onOpenPractice={() => navigation.navigate("Practice")}
+            onScanMusic={Platform.OS === 'android' && process.env.EXPO_PUBLIC_BUILD_MODE === 'preview' ? () => navigation.navigate('Library', {initialScanMode:'camera'}) : undefined}
             totalPracticeTargets={dashboardData.totalPracticeTargets}
             totalScores={
               dashboardData.totalScores

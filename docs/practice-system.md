@@ -551,7 +551,7 @@ A hypothetical 45-minute organ session could distribute 12 minutes to a weak ped
 
 ## 17. Practice settings and scheduling presets (2026-12-22)
 
-**Status:** Main Practice header matches the Library/Setlists toolbar and exposes the existing daily-goal settings across tabs. The settings expansion, notification delivery and scheduling presets below are proposed, not yet implemented. The current heuristic remains the preview baseline.
+**Status:** Dedicated Practice settings implemented: daily goal, optional default session duration, Recommended or Custom review scheme, editable initial/maximum phase intervals, restore defaults and example preview. Preferences are device-local; changes affect subsequent reviews only. Interval choices are captured in custom review history; the backup validator accepts both algorithm versions. Notification delivery and the FSRS-inspired mode remain future work. Device validation pending.
 
 ### Settings structure
 
@@ -579,5 +579,5 @@ The current app manifest/dependencies do not expose a notification module. Evalu
 
 ### Incremental delivery
 
-First improve navigation and settings organisation; next implement persisted validated custom schemes with scheduler tests and preview/commit parity; then implement actual opt-in local notifications when a compatible native build is planned. Keep the FSRS-inspired engine in the research track from section 16 until shadow validation justifies enabling it as a scheduling mode.
+Navigation, grouped settings and initial persisted custom schemes are implemented with scheduler tests and preview/commit parity; next implement actual opt-in local notifications when a compatible native build is planned. Keep the FSRS-inspired engine in the research track from section 16 until shadow validation justifies enabling it as a scheduling mode.
 
