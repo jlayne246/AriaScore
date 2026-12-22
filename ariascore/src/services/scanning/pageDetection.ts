@@ -260,3 +260,17 @@ export function similarQuads(a:CropQuad,b:CropQuad,tolerance=.04) {
 export function smoothQuad(a:CropQuad,b:CropQuad):CropQuad {
   return a.map((p,i)=>({x:p.x*.35+b[i].x*.65,y:p.y*.35+b[i].y*.65})) as CropQuad;
 }
+
+// Keep a confirmed outline through short losses of contrast, but never
+// carry it over a different page or use it as still-photo crop coordinates.
+export const LIVE_OUTLINE_HOLD_MS=750;
+export type LiveOutline={quad:CropQuad;stable:boolean;observed:CropQuad;lastSeen:number};
+export function updateLiveOutline(current:LiveOutline|undefined,found:CropQuad|undefined,now:number):LiveOutline|undefined {
+  const recent=current&&now-current.lastSeen<LIVE_OUTLINE_HOLD_MS?current:undefined;
+  if(!found)return recent?.stable?recent:undefined;
+  if(recent&&similarQuads(recent.observed,found)){
+    const quad=recent.stable&&similarQuads(recent.quad,found)?smoothQuad(recent.quad,found):found;
+    return {quad,stable:true,observed:found,lastSeen:now};
+  }
+  return {quad:found,stable:false,observed:found,lastSeen:now};
+}

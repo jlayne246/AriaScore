@@ -6,12 +6,12 @@ import {preserveScanCapture} from "../../src/services/scanning/scanCaptureStorag
 import Svg,{Polygon} from "react-native-svg";
 import {renderCropPreview} from "../../src/services/scanning/scanCropRenderer";
 import {detectPreviewPage,detectCapturedPage} from "../../src/services/scanning/scanPageDetection";
-import {similarQuads,smoothQuad} from "../../src/services/scanning/pageDetection";
+import {updateLiveOutline,LIVE_OUTLINE_HOLD_MS,type LiveOutline} from "../../src/services/scanning/pageDetection";
 import type {CropQuad} from "../../src/services/scanning/cropGeometry";
 import ScanCropEditor from "./ScanCropEditor";
 import ScanGridThumbnail, { type ThumbnailCache } from "./ScanGridThumbnail";
 import { Image as ExpoImage } from "expo-image";
-import { scanFilters, scanFilterMatrix, defaultScanFilterStrength, type ScanFilter } from "../../src/services/images/colorFilters";
+import { scanFilters, defaultScanFilterStrength, type ScanFilter } from "../../src/services/images/colorFilters";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, Animated, AppState, FlatList, Image, Modal, Platform, ScrollView,
@@ -83,7 +83,15 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   useEffect(()=>{
     setOutline(undefined);
     if(!autoDetect||Platform.OS!=="android"||!ready||!active||blocked||!viewportRatio||snapshotUnavailable)return;
-    let stopped=false,timer:ReturnType<typeof setTimeout>|undefined,previous:CropQuad|undefined,stable:CropQuad|undefined,failures=0;
+    let stopped=false,timer:ReturnType<typeof setTimeout>|undefined,expiry:ReturnType<typeof setTimeout>|undefined,tracked:LiveOutline|undefined,failures=0;
+    const publish=(found:CropQuad|undefined)=>{
+      tracked=updateLiveOutline(tracked,found,Date.now());
+      setOutline(tracked);
+      if(expiry)clearTimeout(expiry);
+      if(tracked)expiry=setTimeout(()=>{
+        if(!stopped){tracked=undefined;setOutline(undefined);}
+      },Math.max(0,LIVE_OUTLINE_HOLD_MS-(Date.now()-tracked.lastSeen)));
+    };
     const tick=async()=>{
       const camera=cameraRef.current;
       if(stopped)return;
@@ -93,20 +101,16 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
           const found=await detectPreviewPage(camera,viewportRatio);
           if(stopped)return;
           failures=0;
-          if(!found){previous=undefined;stable=undefined;setOutline(undefined);}
-          else if(previous&&similarQuads(previous,found)){
-            stable=stable&&similarQuads(stable,found)?smoothQuad(stable,found):found;
-            setOutline({quad:stable,stable:true});previous=found;
-          }else{previous=found;stable=undefined;setOutline({quad:found,stable:false});}
+          publish(found);
         }catch{
-          if(!stopped){previous=undefined;stable=undefined;setOutline(undefined);if(++failures>=3)setSnapshotUnavailable(true);}
+          if(!stopped){publish(undefined);if(++failures>=3)setSnapshotUnavailable(true);}
         }finally{inFlight.current=false;}
       }
       // Wait after each completed analysis to avoid overlapping snapshots.
       if(!stopped)timer=setTimeout(()=>void tick(),180);
     };
     timer=setTimeout(()=>void tick(),80);
-    return ()=>{stopped=true;if(timer)clearTimeout(timer);};
+    return ()=>{stopped=true;if(timer)clearTimeout(timer);if(expiry)clearTimeout(expiry);};
   },[autoDetect,ready,active,blocked,viewportRatio,snapshotUnavailable,zoom]);
   const liveDetection=autoDetect&&Platform.OS==="android"&&!snapshotUnavailable;
   const shutterFlash=useRef(new Animated.Value(0)).current;
@@ -317,8 +321,8 @@ function OriginalScanPreview({ uri }: { uri:string }) {
   </View>;
 }
 
-function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetake, onFilter, onApplyAll, onCrop, disabled }: {
-  page: ReviewPage; pages:ReviewPage[]; index: number; disabled: boolean; onRemove:()=>void; onRetake:()=>void; onRotate: () => void; onSelect: (id:string) => void; onFilter: (filter: ScanFilter, intensity: number) => void; onApplyAll: () => void; onCrop:()=>void;
+function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetake, onFilter, onApplyAll, onCrop, onAutoCrop, onManage, disabled }: {
+  page: ReviewPage; pages:ReviewPage[]; index: number; disabled: boolean; onRemove:()=>void; onRetake:()=>void; onRotate: () => void; onSelect: (id:string) => void; onFilter: (filter: ScanFilter, intensity: number) => void; onApplyAll: () => void; onCrop:()=>void; onAutoCrop:()=>void; onManage:()=>void;
 }) {
   const { colors } = useAppTheme();
   const {width:screenWidth,height:screenHeight}=useWindowDimensions();
@@ -326,6 +330,14 @@ function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetak
   const [zoom, setZoom] = useState(1);
   const [before, setBefore] = useState(false);
   const previewCache=useRef<ThumbnailCache>(new Map());
+  const filterCache=useRef<ThumbnailCache>(new Map());
+  // Give the full page preview first access to the serial image render queue.
+  const tileKey=JSON.stringify([page.uri,page.crop,page.rotation]);
+  const [readyTiles,setReadyTiles]=useState("");
+  useEffect(()=>{
+    const timer=setTimeout(()=>setReadyTiles(tileKey),280);
+    return ()=>clearTimeout(timer);
+  },[tileKey]);
   const filter = page.filter ?? "original";
   const intensity = page.intensity ?? defaultScanFilterStrength(filter);
   const [viewport, setViewport] = useState({ width: 1, height: 1 });
@@ -343,10 +355,11 @@ function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetak
     const w=viewport.width*itemZoom,h=viewport.height*itemZoom;
     const landscape=item.rotation%180!==0;
     const itemFilter=item.filter??"original";
-    const original=itemFilter==="original"||(itemFilter==="enhanced"&&(item.intensity??1)===0)||(selected&&before);
+    const comparing=selected&&before;
+    const original=itemFilter==="original"||(itemFilter==="enhanced"&&(item.intensity??1)===0)||comparing;
     const image=viewport.width>1&&viewport.height>1?<View style={{width:w,height:h,alignItems:"center",justifyContent:"center"}}>
       <View style={{width:landscape?h:w,height:landscape?w:h,transform:[{rotate:item.rotation+"deg"}]}}>
-        {item.crop||!original?<ScanGridThumbnail key={item.id+":"+item.uri} page={{...item,rotation:0,filter:original?"original":itemFilter}}
+        {!comparing&&(item.crop||!original)?<ScanGridThumbnail key={item.id+":"+item.uri} page={{...item,rotation:0,filter:original?"original":itemFilter}}
           width={landscape?h:w} height={landscape?w:h} cache={previewCache.current} maxEdge={1800}/>:
           <OriginalScanPreview key={item.id+":"+item.uri} uri={item.uri}/>}
       </View>
@@ -355,16 +368,13 @@ function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetak
       <ScrollView style={{width:w}} contentContainerStyle={{minHeight:viewport.height}} showsVerticalScrollIndicator>{image}</ScrollView>
     </ScrollView>:image;
   };
-  return <View style={{flex:1,minHeight:0,backgroundColor:colors.background}}>
-    <View style={[styles.pageBar,{borderColor:colors.separator}]}>
-      <Text style={{flex:1,color:colors.text,fontSize:15,fontWeight:"600"}}>Page {index+1} of {count}</Text>
-      <IconAction icon="arrow-back-outline" label="Previous page" disabled={disabled||index===0} onPress={()=>onMove(-1)}/>
-      <IconAction icon="arrow-forward-outline" label="Next page" disabled={disabled||index===count-1} onPress={()=>onMove(1)}/>
-      <IconAction icon="camera-outline" label="Retake page" disabled={disabled} onPress={onRetake}/>
-      <IconAction icon="refresh-outline" label="Rotate clockwise" disabled={disabled} onPress={onRotate}/>
-      <IconAction icon="trash-outline" label="Remove page" disabled={disabled} destructive onPress={onRemove}/>
-    </View>
-    <View style={{flex:1,minHeight:0,flexDirection:compactLandscape?"row":"column"}}>
+  const hasEdits=filter!=="original"||!!page.crop;
+  const editTool=(icon:IconName,label:string,action:()=>void,destructive=false)=>
+    <TouchableOpacity key={label} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={()=>{setBefore(false);action();}} style={[styles.reviewTool,{opacity:disabled?.45:1}]}>
+      <Ionicons name={icon} size={23} color={destructive?colors.danger:colors.accent}/>
+      <Text numberOfLines={1} style={{fontSize:11,color:destructive?colors.danger:colors.text,fontWeight:"500"}}>{label}</Text>
+    </TouchableOpacity>;
+  return <View style={{flex:1,minHeight:0,backgroundColor:colors.background,flexDirection:compactLandscape?"row":"column"}}>
     <View style={{flex:1,minHeight:0,backgroundColor:colors.surfaceSecondary,overflow:"hidden"}} onLayout={e=>setViewport(e.nativeEvent.layout)}>
       <PagerView ref={pager} style={{flex:1}} initialPage={initialIndex.current} offscreenPageLimit={1}
         scrollEnabled={!disabled&&zoom===1} overScrollMode="never"
@@ -374,39 +384,58 @@ function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetak
         </View>)}
       </PagerView>
     </View>
-    <ScrollView style={{flexGrow:0,flexShrink:0,width:compactLandscape?260:undefined,maxHeight:compactLandscape?undefined:220,borderTopWidth:StyleSheet.hairlineWidth,borderLeftWidth:compactLandscape?StyleSheet.hairlineWidth:0,borderColor:colors.separator}}
-      contentContainerStyle={{paddingHorizontal:12,paddingVertical:8,gap:8}} keyboardShouldPersistTaps="handled">
-      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
-        <Text style={{color:colors.text,fontWeight:"600"}}>Filters</Text>
-        <TouchableOpacity disabled={disabled||filter==="original"} onPress={()=>setBefore(v=>!v)}>
-          <Text style={{color:filter==="original"?colors.tertiaryText:colors.accent,padding:6}}>{before?"Show filtered":"Show original"}</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>
-        {scanFilters.map(option=><TouchableOpacity key={option.value} accessibilityRole="radio" accessibilityState={{checked:filter===option.value}} disabled={disabled} onPress={()=>{setBefore(false);if(option.value!==filter)onFilter(option.value,defaultScanFilterStrength(option.value));}}
-          style={{flexGrow:1,alignItems:"center",padding:10,borderWidth:1,borderRadius:10,borderColor:filter===option.value?colors.accent:colors.border,backgroundColor:filter===option.value?colors.selectedBackground:colors.surface}}>
-          <Text style={{color:filter===option.value?colors.accent:colors.text,fontSize:13,fontWeight:"600"}}>{option.label}</Text>
-        </TouchableOpacity>)}
-      </View>
-      <View style={{flexDirection:"row",alignItems:"center",gap:8,opacity:filter==="original"?0.4:1}}>
-        <Text style={{color:colors.secondaryText}}>Strength</Text>
-        <Slider style={{flex:1,height:38}} minimumValue={0} maximumValue={1} step={0.05} value={intensity} disabled={disabled||filter==="original"} minimumTrackTintColor={colors.accent} thumbTintColor={colors.accent} onValueChange={v=>{setBefore(false);onFilter(filter,v);}} accessibilityLabel="Filter strength"/>
-        <Text style={{color:colors.text,width:42,textAlign:"right"}}>{Math.round(intensity*100)}%</Text>
-      </View>
-      <TouchableOpacity accessibilityRole="button" onPress={onCrop} disabled={disabled} style={{flexDirection:"row",alignItems:"center",gap:7,minHeight:40,borderRadius:8,paddingHorizontal:10,backgroundColor:colors.surface,borderWidth:StyleSheet.hairlineWidth,borderColor:colors.border}}><Ionicons name="crop-outline" color={colors.accent} size={20}/><Text style={{color:colors.accent,fontWeight:"600",flex:1}}>{page.crop?"Edit crop & perspective":"Crop & perspective"}</Text><Ionicons name="chevron-forward" color={colors.secondaryText} size={17}/></TouchableOpacity>
-      {count>1 && <TouchableOpacity disabled={disabled} onPress={onApplyAll} style={{alignSelf:"flex-end",padding:6}}><Text style={{color:colors.accent,fontWeight:"600"}}>Apply to all pages</Text></TouchableOpacity>}
-    </ScrollView>
-    </View>
-    <View style={[styles.previewControls, { borderColor: colors.separator }]}>
-      <IconAction icon="chevron-back" label="Previous page" disabled={disabled||index === 0} onPress={() => onMove(-1)} />
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <IconAction icon="remove-circle-outline" label="Zoom out" disabled={zoom <= 1} onPress={() => setZoom(z => Math.max(1, z - 0.5))} />
-        <TouchableOpacity accessibilityLabel="Reset zoom" onPress={() => setZoom(1)}><Text style={{ color: colors.text, fontVariant: ["tabular-nums"], padding: 8 }}>{Math.round(zoom * 100)}%</Text></TouchableOpacity>
-        <IconAction icon="add-circle-outline" label="Zoom in" disabled={zoom >= 3} onPress={() => setZoom(z => Math.min(3, z + 0.5))} />
-      </View>
-      <IconAction icon="chevron-forward" label="Next page" disabled={disabled||index >= count - 1} onPress={() => onMove(1)} />
+    <View style={{flexShrink:0,width:compactLandscape?290:undefined,maxHeight:compactLandscape?undefined:Math.min(282,screenHeight*.48),borderTopWidth:StyleSheet.hairlineWidth,borderLeftWidth:compactLandscape?StyleSheet.hairlineWidth:0,borderColor:colors.separator}}>
+      <ScrollView style={{flexGrow:0}} contentContainerStyle={{paddingVertical:5,gap:4}} keyboardShouldPersistTaps="handled">
+        <View style={[styles.reviewNavigation,{borderColor:colors.separator}]}>
+          <View style={[styles.reviewStepper,{backgroundColor:colors.surfaceSecondary}]}>
+            <IconAction icon="chevron-back" label="Previous page" disabled={disabled||index===0} onPress={()=>onMove(-1)}/>
+            <Text accessibilityLabel={`Page ${index+1} of ${count}`} style={{color:colors.text,fontSize:13,fontWeight:"600",fontVariant:["tabular-nums"]}}>{index+1}/{count}</Text>
+            <IconAction icon="chevron-forward" label="Next page" disabled={disabled||index===count-1} onPress={()=>onMove(1)}/>
+          </View>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={before?"Show edited page":"Compare with original"} accessibilityState={{selected:before,disabled:disabled||!hasEdits}} disabled={disabled||!hasEdits} onPress={()=>setBefore(v=>!v)}
+            style={[styles.compareButton,{backgroundColor:before?colors.selectedBackground:colors.surfaceSecondary,opacity:hasEdits?1:.45}]}>
+            <Ionicons name="contrast-outline" size={19} color={colors.accent}/><Text style={{color:colors.text,fontSize:12,fontWeight:"600"}}>{before?"Edited":"Compare"}</Text>
+          </TouchableOpacity>
+          <View style={{flexDirection:"row",alignItems:"center"}}>
+            <IconAction icon="remove-circle-outline" label="Zoom out" disabled={zoom<=1} onPress={()=>setZoom(z=>Math.max(1,z-.5))}/>
+            <TouchableOpacity accessibilityLabel="Reset zoom" onPress={()=>setZoom(1)}><Text style={{color:colors.text,fontSize:12,fontVariant:["tabular-nums"]}}>{Math.round(zoom*100)}%</Text></TouchableOpacity>
+            <IconAction icon="add-circle-outline" label="Zoom in" disabled={zoom>=3} onPress={()=>setZoom(z=>Math.min(3,z+.5))}/>
+          </View>
+        </View>
+        <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingHorizontal:12}}>
+          <Text style={{color:colors.secondaryText,fontSize:12,fontWeight:"600"}}>Filters</Text>
+          {count>1&&<TouchableOpacity accessibilityRole="button" disabled={disabled} onPress={onApplyAll} style={{paddingVertical:6}}><Text style={{color:colors.accent,fontSize:12,fontWeight:"600"}}>Apply to all</Text></TouchableOpacity>}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{paddingHorizontal:12,gap:8,flexGrow:1,justifyContent:!compactLandscape&&screenWidth>=460?"center":"flex-start"}} keyboardShouldPersistTaps="handled">
+          {scanFilters.map(option=>{
+            const selected=filter===option.value;
+            return <TouchableOpacity key={option.value} accessibilityRole="radio" accessibilityLabel={option.label} accessibilityState={{checked:selected}} disabled={disabled}
+              onPress={()=>{setBefore(false);if(!selected)onFilter(option.value,defaultScanFilterStrength(option.value));}}
+              style={[styles.filterTile,{borderColor:selected?colors.accent:colors.border,backgroundColor:selected?colors.selectedBackground:colors.surface}]}>
+              <View pointerEvents="none" style={{width:64,height:66,backgroundColor:colors.surfaceSecondary,borderRadius:5,overflow:"hidden"}}>
+                {readyTiles===tileKey?<ScanGridThumbnail page={{...page,filter:option.value,intensity:defaultScanFilterStrength(option.value)}} width={64} height={66} maxEdge={144} cache={filterCache.current}/>:<ActivityIndicator size="small" color={colors.secondaryText} style={{flex:1}}/>}
+              </View>
+              <Text numberOfLines={1} style={{color:selected?colors.accent:colors.text,fontSize:11,fontWeight:selected?"700":"500",textAlign:"center"}}>{option.label==="Black & white"?"B&W":option.label}</Text>
+            </TouchableOpacity>;
+          })}
+        </ScrollView>
+        {filter!=="original"&&<View style={{flexDirection:"row",alignItems:"center",gap:6,paddingHorizontal:12}}>
+          <Text style={{color:colors.secondaryText,fontSize:12}}>Strength</Text>
+          <Slider style={{flex:1,height:34}} minimumValue={0} maximumValue={1} step={.05} value={intensity} disabled={disabled} minimumTrackTintColor={colors.accent} thumbTintColor={colors.accent} onValueChange={v=>{setBefore(false);onFilter(filter,v);}} accessibilityLabel="Filter strength"/>
+          <Text style={{color:colors.text,fontSize:12,width:34,textAlign:"right"}}>{Math.round(intensity*100)}%</Text>
+        </View>}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{paddingHorizontal:10,gap:6,flexGrow:1,justifyContent:"space-between"}} style={{borderTopWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}}>
+          {editTool("camera-outline","Retake",onRetake)}
+          {editTool("refresh-outline","Rotate",onRotate)}
+          {editTool("scan-outline","Auto crop",onAutoCrop)}
+          {editTool("crop-outline","Crop",onCrop)}
+          {editTool("grid-outline","Pages",onManage)}
+          {editTool("trash-outline","Delete",onRemove,true)}
+        </ScrollView>
+      </ScrollView>
     </View>
   </View>;
+
 }
 
 export default function ScanScoreModal({ initialMode, onClose, onComplete }: Props) {
@@ -434,6 +463,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const pickerShown = useRef(false);
   const [startingPicker, setStartingPicker] = useState(initialMode === "photos");
   const [title, setTitle] = useState("");
+  const [addMenu,setAddMenu]=useState(false);
   const [busy, setBusy] = useState("");
   const lock = useRef(false);
   const [viewMode,setViewMode] = useState<"page"|"grid">("page");
@@ -447,7 +477,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const limitReached = pages.length >= MAX_SCAN_PAGES || totalBytes >= MAX_SCAN_BYTES;
   const update = (next: ReviewPage[]) => { pagesRef.current = next; setPages(next); };
   const makePage = async (uri: string, source: ReviewPage["source"]): Promise<ReviewPage> => ({ ...await inspectScanPage(uri), id: String(++sequence.current), source });
-  const openCamera = (id: string|null = null) => { setScannerError(""); setRetakeId(id); setCapturedIds([]); setCamera(true); };
+  const openCamera = (id: string|null = null) => { setAddMenu(false); setScannerError(""); setRetakeId(id); setCapturedIds([]); setCamera(true); };
   const finishCamera = () => { setRetakeId(null); setCamera(false); setViewMode("page"); };
   const releasePage = (page:ReviewPage,next:ReviewPage[]) => {
     if(!next.some(p=>p.uri===page.uri)) {
@@ -466,7 +496,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     const remainingPages = MAX_SCAN_PAGES - current.length;
     const remainingBytes = MAX_SCAN_BYTES - current.reduce((n,p)=>n+p.size,0);
     if (remainingPages <= 0 || remainingBytes <= 0) return;
-    lock.current = true; scanning.current = true;
+    setAddMenu(false); lock.current = true; scanning.current = true;
     setScannerOpening(true); setScannerError(""); setBusy("Opening document scanner…");
     let cancelSession = false;
     const newOwned: string[] = [];
@@ -530,7 +560,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   };
   const choose = async (initial = false) => {
     if (lock.current) return;
-    lock.current = true; setBusy("Selecting photos…");
+    setAddMenu(false); lock.current = true; setBusy("Selecting photos…");
     const newOwned: string[] = [];
     let cancelSession = false;
     try {
@@ -560,6 +590,17 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     const next = [...pagesRef.current];
     if (i + delta < 0 || i + delta >= next.length) return;
     [next[i], next[i + delta]] = [next[i + delta], next[i]]; update(next);
+  };
+  const autoCropPage=async(page:ReviewPage)=>{
+    if(lock.current)return;
+    lock.current=true;setScannerError("");setBusy("Detecting page edges…");
+    try{
+      const crop=await detectCapturedPage(page.uri);
+      if(!crop){if(mounted.current)setScannerError("Could not detect all page edges. Use Crop to adjust them manually.");return;}
+      await renderCropPreview(page.uri,crop,"original",1,480);
+      if(mounted.current)update(pagesRef.current.map(p=>p.id===page.id&&p.uri===page.uri?{...p,crop}:p));
+    }catch{if(mounted.current)setScannerError("Unable to auto crop this page. You can still crop it manually.");}
+    finally{lock.current=false;if(mounted.current)setBusy("");}
   };
   const rotate = (id: string) => update(pagesRef.current.map(p => p.id === id ? { ...p, rotation: (p.rotation + 90) % 360 } : p));
   const remove = (page: ReviewPage) => {
@@ -593,24 +634,23 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     accessibilityRole="button" disabled={!!busy || limitReached} onPress={fn}
     style={[styles.addAction, { backgroundColor: colors.surface, borderColor: colors.border, opacity: busy || limitReached ? 0.45 : 1 }]}>
     <Ionicons name={icon} size={22} color={colors.accent} />
-    <Text style={{ color: colors.text, fontWeight: "600", fontSize: 15 }}>{label}</Text>
+    <Text style={{ color: colors.text, fontWeight: "600", fontSize: width<400?12:15 }}>{label}</Text>
   </TouchableOpacity>;
-  const reviewHeader = <View style={{paddingHorizontal:12,paddingTop:6,paddingBottom:8,gap:8}}>
-    <View style={{flexDirection:compactLandscape?"row":"column",gap:8,alignItems:compactLandscape?"center":"stretch"}}>
-    <TextInput accessibilityLabel="Score title" editable={!busy} value={title} onChangeText={setTitle}
+  const reviewing=!!pages.length&&!cropPage&&!camera&&!scannerOpening&&!startingPicker;
+  const reviewHeader = <View style={{paddingHorizontal:12,gap:8}}>
+    {!reviewing&&<TextInput accessibilityLabel="Score title" editable={!busy} value={title} onChangeText={setTitle}
       placeholder="Score title (optional)" placeholderTextColor={colors.tertiaryText}
-      style={[styles.input, {flex:compactLandscape?1:undefined,backgroundColor:colors.surface,color:colors.text,borderColor:colors.border}]}/>
-    <View style={{flexDirection:"row",gap:8,alignItems:"center",flex:compactLandscape?1:undefined}}>
+      style={[styles.input,{backgroundColor:colors.surface,color:colors.text,borderColor:colors.border}]}/>}
+    {(!reviewing||addMenu)&&<View style={{flexDirection:"row",gap:8,alignItems:"center",paddingVertical:6}}>
       {addAction("Scan pages","camera-outline",()=>openCamera())}
       {addAction("Import photos","images-outline",()=>void choose())}
-      {isDocumentScannerAvailable && <IconAction icon="scan-outline" label="Use native document scanner" disabled={!!busy||limitReached} onPress={()=>void scan()}/>}
-    </View>
-    </View>
-    {!!scannerError && <Text accessibilityRole="alert" style={{color:colors.warning}}>{scannerError}</Text>}
-    {limitReached && <Text style={{color:colors.warning}}>Import limit reached. Create the PDF or remove pages.</Text>}
+      {isDocumentScannerAvailable&&<IconAction icon="scan-outline" label="Use native document scanner" disabled={!!busy||limitReached} onPress={()=>void scan()}/>}
+    </View>}
+    {!!scannerError&&<View style={{flexDirection:"row",alignItems:"center",gap:6,paddingVertical:6}}><Text accessibilityRole="alert" style={{color:colors.warning,flex:1}}>{scannerError}</Text><IconAction icon="close" label="Dismiss message" onPress={()=>setScannerError("")}/></View>}
+    {limitReached&&<Text style={{color:colors.warning,paddingVertical:4}}>Import limit reached. Create the PDF or remove pages.</Text>}
   </View>;
-  const layoutButton = (mode:"page"|"grid",icon:IconName,label:string)=><TouchableOpacity accessibilityRole="radio" accessibilityLabel={label}
-    accessibilityState={{checked:viewMode===mode}} disabled={!!busy} onPress={()=>setViewMode(mode)}
+  const layoutButton = (mode:"page"|"grid",icon:IconName,label:string)=><TouchableOpacity accessibilityRole="button" accessibilityLabel={label}
+    accessibilityState={{disabled:!!busy}} disabled={!!busy} onPress={()=>setViewMode(mode)}
     style={{height:40,width:42,alignItems:"center",justifyContent:"center",borderRadius:8,backgroundColor:viewMode===mode?colors.selectedBackground:colors.surface}}>
     <Ionicons name={icon} size={20} color={viewMode===mode?colors.accent:colors.secondaryText}/>
   </TouchableOpacity>;
@@ -625,10 +665,15 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       <View style={{flex:1,minHeight:0}} accessibilityElementsHidden={discardPrompt} importantForAccessibility={discardPrompt?"no-hide-descendants":"auto"}>
       <View style={[styles.header, { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.separator }]}>
         <IconAction icon="close" label={cropPage?"Cancel crop":"Close scanner"} disabled={(!!busy && !scannerOpening) || cameraBusy} onPress={close} />
-        <Text style={[styles.headerTitle, { color: colors.text }]}>{cropPage?"Crop page":camera&&retakeId?"Retake page":"Scan music"}</Text>
-        {!!pages.length && !cropPage && !camera && !scannerOpening && !startingPicker && <View style={{flexDirection:"row",gap:4,backgroundColor:colors.surface,borderRadius:10,padding:3}}>
-          {layoutButton("page","document-outline","Single-page review")}
-          {layoutButton("grid","grid-outline","Grid review")}
+        {reviewing?<TextInput accessibilityLabel="Score title" editable={!busy} value={title} onChangeText={setTitle}
+          placeholder="Scanned score" placeholderTextColor={colors.secondaryText} selectTextOnFocus
+          style={{flex:1,minWidth:0,color:colors.text,fontSize:18,fontWeight:"600",paddingHorizontal:5,paddingVertical:8}}/>:
+          <Text style={[styles.headerTitle,{color:colors.text}]}>{cropPage?"Crop page":camera&&retakeId?"Retake page":"Scan music"}</Text>}
+        {reviewing&&<View style={{flexDirection:"row",alignItems:"center",gap:3}}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add pages" accessibilityState={{expanded:addMenu,disabled:!!busy||limitReached}} disabled={!!busy||limitReached} onPress={()=>setAddMenu(v=>!v)} style={[styles.headerAdd,{backgroundColor:colors.selectedBackground,opacity:busy||limitReached?.45:1}]}>
+            <Ionicons name="add" size={22} color={colors.accent}/><Text style={{color:colors.accent,fontWeight:"600",fontSize:13}}>Add</Text>
+          </TouchableOpacity>
+          {layoutButton(viewMode==="page"?"grid":"page",viewMode==="page"?"grid-outline":"document-outline",viewMode==="page"?"Grid review":"Single-page review")}
         </View>}
       </View>
       {cropPage ? <ScanCropEditor key={cropPage.id+":"+cropPage.uri} page={cropPage} onCancel={()=>setCropId(null)} onApply={crop=>{update(pagesRef.current.map(p=>p.id===cropPage.id?{...p,crop}:p));setCropId(null);}}/> : scannerOpening ? <View style={{ flex:1,justifyContent:"center",alignItems:"center",gap:12,padding:24 }}>
@@ -647,8 +692,8 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
         </View> : viewMode==="page" && selectedPage ?
           <PagePreview key={JSON.stringify(pages.map(p=>[p.id,p.uri]))} page={selectedPage} pages={pages} index={previewIndex} disabled={!!busy}
             onRotate={()=>rotate(selectedPage.id)}
-            onSelect={setPreviewId}
-            onCrop={()=>setCropId(selectedPage.id)} onRemove={()=>remove(selectedPage)} onRetake={()=>openCamera(selectedPage.id)}
+            onSelect={id=>{setScannerError("");setPreviewId(id);}}
+            onCrop={()=>{setScannerError("");setCropId(selectedPage.id);}} onAutoCrop={()=>void autoCropPage(selectedPage)} onManage={()=>setViewMode("grid")} onRemove={()=>remove(selectedPage)} onRetake={()=>openCamera(selectedPage.id)}
             onFilter={(filter,intensity)=>update(pagesRef.current.map(p=>p.id===selectedPage.id?{...p,filter,intensity}:p))}
             onApplyAll={()=>{const current=pagesRef.current.find(p=>p.id===selectedPage.id);if(current)update(pagesRef.current.map(p=>({...p,filter:current.filter,intensity:current.intensity})));}}/>
         : <FlatList key={columns} data={pages} numColumns={columns} keyExtractor={p => p.id}
@@ -676,11 +721,11 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
               </View>
             </View>;
           }} />}
-        <View style={[styles.footer, { borderColor: colors.separator, backgroundColor: colors.background,flexDirection:compactLandscape?"row":"column",alignItems:compactLandscape?"center":"stretch" }]}>
-          {!busy && !!pages.length && <Text style={{color:colors.secondaryText,fontSize:12,textAlign:"center"}}>{pages.length} {pages.length===1?"page":"pages"} · {formatSize(totalBytes)}</Text>}
+        <View style={[styles.footer, { borderColor: colors.separator, backgroundColor: colors.background,flexDirection:"row",alignItems:"center" }]}>
+          {!busy && !!pages.length && <Text style={{color:colors.secondaryText,fontSize:12,textAlign:"center",flexShrink:1}}>{pages.length} {pages.length===1?"page":"pages"} · {formatSize(totalBytes)}</Text>}
           {!!busy && <View style={styles.progress}><ActivityIndicator color={colors.accent}/><Text style={{ color: colors.text, flex: 1 }}>{busy}</Text></View>}
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Create PDF" disabled={!!busy || !pages.length} onPress={() => void save()}
-            style={[styles.primary, { flex:compactLandscape?1:undefined,backgroundColor: colors.accent, opacity: busy || !pages.length ? 0.45 : 1 }]}>
+            style={[styles.primary, { flex:1,backgroundColor: colors.accent, opacity: busy || !pages.length ? 0.45 : 1 }]}>
             <Ionicons name="document-text-outline" size={21} color={colors.onAccent} />
             <Text style={{ color: colors.onAccent, fontSize: 16, fontWeight: "600" }}>Create PDF</Text>
           </TouchableOpacity>
@@ -716,7 +761,12 @@ const styles = StyleSheet.create({
   discardAction: {minHeight:46,paddingHorizontal:12,borderRadius:10,alignItems:"center",justifyContent:"center"},
   header: { minHeight: 56, flexShrink:0, flexDirection: "row", alignItems: "center", paddingHorizontal: 8 },
   headerTitle: { flex: 1, marginLeft: 4, fontSize: 22, fontWeight: "600" },
-  pageBar: {flexDirection:"row",alignItems:"center",paddingHorizontal:12,borderBottomWidth:StyleSheet.hairlineWidth,minHeight:44},
+  headerAdd: {flexDirection:"row",gap:3,minHeight:40,paddingHorizontal:8,borderRadius:10,alignItems:"center"},
+  reviewNavigation:{flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",paddingHorizontal:10,gap:4},
+  reviewStepper:{flexDirection:"row",alignItems:"center",borderRadius:10},
+  compareButton:{flexDirection:"row",alignItems:"center",gap:5,paddingHorizontal:8,minHeight:38,borderRadius:10},
+  filterTile:{width:80,padding:5,gap:5,borderWidth:1.5,borderRadius:10,alignItems:"center"},
+  reviewTool:{minWidth:56,minHeight:54,alignItems:"center",justifyContent:"center",gap:4,paddingHorizontal:4},
   iconAction: { flexGrow: 1, minWidth: 32, maxWidth: 46, height: 44, justifyContent: "center", alignItems: "center" },
   input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 13, paddingVertical: 12, fontSize: 16 },
   addAction: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingHorizontal: 10, minHeight: 44, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12 },
@@ -725,9 +775,8 @@ const styles = StyleSheet.create({
   thumbnail: { backgroundColor: "#fff", alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 5 },
   cardActions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 3 },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, padding: 10, gap: 6 },
-  progress: { flexDirection: "row", gap: 10, alignItems: "center" },
+  progress: { flex:1,flexDirection: "row", gap: 10, alignItems: "center" },
   primary: { minHeight: 50, borderRadius: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  previewControls: { minHeight: 48, paddingHorizontal: 12, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   capture: { flex: 1, minHeight:0 },
   captureToolbar: { flexDirection:"row", alignItems:"center", justifyContent:"space-between", gap:6, paddingHorizontal:12, paddingVertical:7, flexShrink:0, borderBottomWidth:StyleSheet.hairlineWidth },
   flashButton: { flexDirection:"row", alignItems:"center", gap:5, minHeight:42, paddingHorizontal:10, borderRadius:10 },

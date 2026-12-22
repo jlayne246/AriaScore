@@ -1,4 +1,4 @@
-import {detectPage,rgbaToGray,rotateGray,similarQuads,smoothQuad,type GrayImage} from "../pageDetection";
+import {detectPage,rgbaToGray,rotateGray,similarQuads,smoothQuad,updateLiveOutline,type GrayImage} from "../pageDetection";
 import type {CropQuad} from "../cropGeometry";
 
 const w=200,h=240;
@@ -89,4 +89,23 @@ test("does not use a faint stripe as a spine without corroborating contour junct
 });
 test("does not invent a shallow fold from contour changes alone",()=>{
  expect(detectPage(softFoldFixture("right",false,true))).toBeUndefined();
+});
+
+test("holds confirmed live boundaries through brief misses and clears them after 750ms",()=>{
+ const tentative=updateLiveOutline(undefined,quad,0);
+ expect(tentative?.stable).toBe(false);
+ expect(updateLiveOutline(tentative,undefined,100)).toBeUndefined();
+ const stable=updateLiveOutline(tentative,quad,180);
+ expect(stable?.stable).toBe(true);
+ expect(updateLiveOutline(stable,undefined,800)).toBe(stable);
+ expect(updateLiveOutline(stable,undefined,930)).toBeUndefined();
+ expect(updateLiveOutline(stable,quad,940)?.stable).toBe(false);
+});
+test("replaces an old stable outline immediately when a different page is found",()=>{
+ const stable=updateLiveOutline(updateLiveOutline(undefined,quad,0),quad,180);
+ const different=quad.map(p=>({x:p.x+.08,y:p.y})) as CropQuad;
+ const next=updateLiveOutline(stable,different,300);
+ expect(next?.quad).toEqual(different);
+ expect(next?.stable).toBe(false);
+ expect(updateLiveOutline(next,different,480)?.stable).toBe(true);
 });
