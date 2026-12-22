@@ -1,6 +1,6 @@
 // JPEG EXIF orientation is not applied by pdf-lib. Handle ordinary rotations;
 // reject mirrored images rather than silently changing their appearance.
-export function jpegOrientation(bytes: Uint8Array): number {
+function readOrientation(bytes: Uint8Array, normalize = false): number {
   if (bytes[0] !== 255 || bytes[1] !== 216) return 1;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let p = 2;
@@ -25,7 +25,9 @@ export function jpegOrientation(bytes: Uint8Array): number {
         const e=first+2+i*12;
         if (e+12>end) break;
         if (view.getUint16(e,little) === 274 && view.getUint16(e+2,little) === 3 && view.getUint32(e+4,little) === 1) {
-          return view.getUint16(e+8,little);
+          const value = view.getUint16(e+8,little);
+          if (normalize) view.setUint16(e+8,1,little);
+          return value;
         }
       }
     }
@@ -38,3 +40,7 @@ export function pageRotation(orientation: number, extra: number): number {
   if (!(orientation in rotation)) throw new Error("Mirrored or unsupported image orientation. Retake this page.");
   return ((rotation[orientation]+extra)%360+360)%360;
 }
+
+export function jpegOrientation(bytes: Uint8Array) { return readOrientation(bytes); }
+// Only call on an in-memory copy; the source file is never rewritten.
+export function neutralizeJpegOrientation(bytes: Uint8Array) { return readOrientation(bytes, true); }

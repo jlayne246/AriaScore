@@ -230,6 +230,14 @@ const SettingsScreen = () => {
 
       <SettingsSection title="Display">
         <SettingsSegmentedRow
+          title="Page Colour"
+          subtitle="Change how scores appear without altering the original PDF."
+          value={settings.pageColorMode}
+          options={[{label:"Original",value:"normal"},{label:"Sepia",value:"sepia"},{label:"Inverted",value:"inverted"}]}
+          onValueChange={value=>updateGlobalSetting("pageColorMode",value)}
+          icon="contrast-outline"
+        />
+        <SettingsSegmentedRow
             title="Default View Mode"
             subtitle="Choose how scores open by default."
             value={settings.viewMode}

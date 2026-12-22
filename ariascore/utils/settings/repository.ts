@@ -22,6 +22,9 @@ const parseSettingValue = (
     case "coverOffset":
       return value === "true";
 
+    case "pageColorMode":
+      return value === "sepia" || value === "inverted" ? value : "normal";
+
     case "viewMode":
         return value === "double" || value === "twoPage"
             ? "double"

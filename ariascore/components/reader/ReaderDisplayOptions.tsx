@@ -1,3 +1,4 @@
+import { readerColorModes, type ReaderPageColorMode } from "../../src/services/images/colorFilters";
 
 import React, { useMemo } from "react";
 
@@ -25,6 +26,8 @@ export type OrientationMode =
 export interface ReaderDisplayOptionsProps {
 
   displayMode: DisplayMode;
+  pageColorMode: ReaderPageColorMode;
+  onPageColorModeChange: (mode: ReaderPageColorMode) => void | Promise<void>;
   coverOffset: boolean;
   orientationLock: OrientationMode;
 
@@ -115,6 +118,8 @@ const PageIllustration = ({
 
 const ReaderDisplayOptions = ({
   displayMode,
+  pageColorMode,
+  onPageColorModeChange,
   coverOffset,
   orientationLock,
 
@@ -267,6 +272,22 @@ const ReaderDisplayOptions = ({
         </View>
       )}
 
+      <View style={styles.divider} />
+
+      <Text style={styles.sectionTitle}>PAGE COLOUR</Text>
+      <View style={styles.layoutRow}>
+        {readerColorModes.map(({value,label,paper})=>{
+          const active=pageColorMode===value;
+          return <TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked:active}} onPress={()=>void onPageColorModeChange(value)}
+            style={[styles.layoutCard,active&&{borderColor:colors.accent,backgroundColor:colors.selectedBackground}]}>
+            <View style={{width:40,height:48,backgroundColor:paper,borderColor:colors.border,borderWidth:1,borderRadius:4,padding:7,justifyContent:"space-around"}}>
+              {[0,1,2,3,4].map(i=><View key={i} style={{height:1,backgroundColor:value==="inverted"?"#fff":"#222"}}/>)}
+            </View>
+            <Text style={[styles.layoutLabel,active&&{color:colors.accent}]}>{label}</Text>
+          </TouchableOpacity>;
+        })}
+      </View>
+      <Text style={styles.description}>Display only · editing annotations uses the original colours.</Text>
       <View style={styles.divider} />
 
       {/* ORIENTATION */}

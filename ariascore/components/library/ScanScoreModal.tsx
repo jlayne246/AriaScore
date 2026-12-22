@@ -1,6 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import Slider from "@react-native-community/slider";
+import FilteredPageImage from "../FilteredPageImage";
+import { scanFilters, scanFilterMatrix, type ScanFilter } from "../../src/services/images/colorFilters";
+import React, { useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator, AppState, FlatList, Image, Modal, ScrollView,
+  ActivityIndicator, Alert, AppState, FlatList, Image, Modal, ScrollView,
   StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -9,8 +12,6 @@ import * as FS from "expo-file-system/legacy";
 import { Camera, useCameraDevice, useCameraPermission, usePhotoOutput } from "react-native-vision-camera";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
-import { AlertQueue } from "../../utils/appAlert";
-import AppAlertHost from "../AppAlertHost";
 import { createScannedScore, inspectScanPage, validateScanBatch, MAX_SCAN_BYTES, MAX_SCAN_PAGES, type ScanPage } from "../../src/services/scanning/scanPdf";
 
 type Result = { uri: string; originalFilename: string };
@@ -18,6 +19,7 @@ type Props = { initialMode: "camera" | "photos"; onClose: () => void; onComplete
 type ReviewPage = ScanPage & { id: string };
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 const removeTemp = (uri: string) => FS.deleteAsync(uri, { idempotent: true }).catch(() => {});
+const report = (e: unknown) => Alert.alert("Scan music", e instanceof Error ? e.message : "Unable to complete this action.");
 const formatSize = (bytes: number) => bytes >= 1024 * 1024
   ? (bytes / (1024 * 1024)).toFixed(1) + " MB"
   : Math.max(1, Math.round(bytes / 1024)) + " KB";
@@ -33,8 +35,8 @@ function IconAction({ icon, label, onPress, disabled = false, destructive = fals
   </TouchableOpacity>;
 }
 
-function Capture({ onPhoto, onDone, enabled, count, onBusy, report }: {
-  onPhoto: (uri: string) => Promise<void>; onDone: () => void; enabled: boolean; count: number; onBusy: (busy: boolean) => void; report: (error: unknown) => void;
+function Capture({ onPhoto, onDone, enabled, count, onBusy }: {
+  onPhoto: (uri: string) => Promise<void>; onDone: () => void; enabled: boolean; count: number; onBusy: (busy: boolean) => void;
 }) {
   const device = useCameraDevice("back");
   const permission = useCameraPermission();
@@ -85,15 +87,18 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, report }: {
   </View>;
 }
 
-function PagePreview({ page, index, count, onClose, onRotate, onMove }: {
-  page: ReviewPage; index: number; count: number; onClose: () => void; onRotate: () => void; onMove: (delta: number) => void;
+function PagePreview({ page, index, count, onClose, onRotate, onMove, onFilter, onApplyAll }: {
+  page: ReviewPage; index: number; count: number; onClose: () => void; onRotate: () => void; onMove: (delta: number) => void; onFilter: (filter: ScanFilter, intensity: number) => void; onApplyAll: () => void;
 }) {
   const { colors } = useAppTheme();
   const [zoom, setZoom] = useState(1);
+  const [before, setBefore] = useState(false);
+  const filter = page.filter ?? "original";
+  const intensity = page.intensity ?? 1;
   const [viewport, setViewport] = useState({ width: 1, height: 1 });
   const landscape = page.rotation % 180 !== 0;
   const w = viewport.width * zoom, h = viewport.height * zoom;
-  useEffect(() => { setZoom(1); }, [page.id]);
+  useEffect(() => { setZoom(1); setBefore(false); }, [page.id]);
   return <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}>
     <View style={styles.header}>
       <IconAction icon="chevron-back" label="Close page preview" onPress={onClose} />
@@ -104,11 +109,34 @@ function PagePreview({ page, index, count, onClose, onRotate, onMove }: {
       <ScrollView horizontal contentContainerStyle={{ minWidth: viewport.width }} showsHorizontalScrollIndicator={zoom > 1}>
         <ScrollView style={{ width: w }} contentContainerStyle={{ minHeight: viewport.height }} showsVerticalScrollIndicator={zoom > 1}>
           <View style={{ width: w, height: h, alignItems: "center", justifyContent: "center" }}>
-            <Image source={{ uri: page.uri }} resizeMode="contain"
-              style={{ width: landscape ? h : w, height: landscape ? w : h, transform: [{ rotate: page.rotation + "deg" }] }} />
+            <View style={{ width: landscape ? h : w, height: landscape ? w : h, transform: [{ rotate: page.rotation + "deg" }] }}>
+              {filter !== "original" && intensity > 0 && !before
+                ? <FilteredPageImage uri={page.uri} width={landscape?h:w} height={landscape?w:h} matrix={scanFilterMatrix(filter,intensity)} scan />
+                : <Image source={{ uri: page.uri }} resizeMode="contain" style={{ width:"100%",height:"100%" }}/>}
+            </View>
           </View>
         </ScrollView>
       </ScrollView>
+    </View>
+    <View style={{paddingHorizontal:12,paddingVertical:8,gap:8,borderTopWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}}>
+      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
+        <Text style={{color:colors.text,fontWeight:"600"}}>Filters</Text>
+        <TouchableOpacity disabled={filter==="original"} onPress={()=>setBefore(v=>!v)}>
+          <Text style={{color:filter==="original"?colors.tertiaryText:colors.accent,padding:6}}>{before?"Show filtered":"Show original"}</Text>
+        </TouchableOpacity>
+      </View>
+      <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>
+        {scanFilters.map(option=><TouchableOpacity key={option.value} accessibilityRole="radio" accessibilityState={{checked:filter===option.value}} onPress={()=>{setBefore(false);onFilter(option.value,intensity);}}
+          style={{flexGrow:1,alignItems:"center",padding:10,borderWidth:1,borderRadius:10,borderColor:filter===option.value?colors.accent:colors.border,backgroundColor:filter===option.value?colors.selectedBackground:colors.surface}}>
+          <Text style={{color:filter===option.value?colors.accent:colors.text,fontSize:13,fontWeight:"600"}}>{option.label}</Text>
+        </TouchableOpacity>)}
+      </View>
+      {filter!=="original" && <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
+        <Text style={{color:colors.secondaryText}}>Strength</Text>
+        <Slider style={{flex:1,height:38}} minimumValue={0} maximumValue={1} step={0.05} value={intensity} minimumTrackTintColor={colors.accent} thumbTintColor={colors.accent} onValueChange={v=>{setBefore(false);onFilter(filter,v);}} accessibilityLabel="Filter strength"/>
+        <Text style={{color:colors.text,width:42,textAlign:"right"}}>{Math.round(intensity*100)}%</Text>
+      </View>}
+      {count>1 && <TouchableOpacity onPress={onApplyAll} style={{alignSelf:"flex-end",padding:6}}><Text style={{color:colors.accent,fontWeight:"600"}}>Apply to all pages</Text></TouchableOpacity>}
     </View>
     <View style={[styles.previewControls, { borderColor: colors.separator }]}>
       <IconAction icon="chevron-back" label="Previous page" disabled={index === 0} onPress={() => onMove(-1)} />
@@ -125,12 +153,6 @@ function PagePreview({ page, index, count, onClose, onRotate, onMove }: {
 export default function ScanScoreModal({ initialMode, onClose, onComplete }: Props) {
   const { colors } = useAppTheme();
   const { width } = useWindowDimensions();
-  const [alertQueue] = useState(() => new AlertQueue());
-  const alertVisible = !!useSyncExternalStore(alertQueue.subscribe, alertQueue.snapshot, alertQueue.snapshot);
-  const report = useCallback((error: unknown) => {
-    if (alertQueue.snapshot()) return;
-    alertQueue.enqueue("Scan music", error instanceof Error ? error.message : "Unable to complete this action.", undefined, {icon:"warning",cancelable:true});
-  }, [alertQueue]);
   const columns = width < 352 ? 1 : Math.max(2, Math.min(5, Math.floor((width - 32 + 12) / 196)));
   const cardWidth = (width - 32 - (columns - 1) * 12) / columns;
   const [camera, setCamera] = useState(initialMode === "camera");
@@ -197,12 +219,10 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     if (!next.some(p => p.uri === page.uri) && owned.current.delete(page.uri)) void removeTemp(page.uri);
   };
   const close = () => {
-    const alert = alertQueue.snapshot();
-    if (alert) { alertQueue.take(alert.id)?.(); return; }
     if (previewId) { setPreviewId(null); return; }
     if (cameraBusy || lock.current) return;
     if (!pages.length) { onClose(); return; }
-    alertQueue.enqueue("Discard scan?", "Unsaved pages will be removed.", [{ text: "Keep editing", style: "cancel" }, { text: "Discard", style: "destructive", onPress: onClose }], {icon:"delete",cancelable:true});
+    Alert.alert("Discard scan?", "Unsaved pages will be removed.", [{ text: "Keep editing", style: "cancel" }, { text: "Discard", style: "destructive", onPress: onClose }]);
   };
   const save = async () => {
     if (lock.current || !pages.length) return;
@@ -232,6 +252,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       <Text style={{ color: colors.text, fontSize: 18, fontWeight: "600" }}>Pages <Text style={{ color: colors.secondaryText, fontSize: 15, fontWeight: "400" }}>({pages.length})</Text></Text>
       {!!pages.length && <Text style={{ color: colors.secondaryText, fontSize: 13 }}>{formatSize(totalBytes)}</Text>}
     </View>
+    {!!pages.length && <Text style={{color:colors.secondaryText,fontSize:13}}>Tap a page to preview, rotate or apply filters.</Text>}
     {limitReached && <Text style={{ color: colors.warning }}>Import limit reached. Create the PDF or remove pages to add more.</Text>}
     {!pages.length && <View style={[styles.empty, { borderColor: colors.border, backgroundColor: colors.surface }]}>
       <Ionicons name="document-outline" size={38} color={colors.tertiaryText}/>
@@ -243,13 +264,12 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     if (initialMode === "photos" && !pickerShown.current) { pickerShown.current = true; void choose(true); }
   }} onRequestClose={close}>
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-      <View style={{flex:1}} importantForAccessibility={alertVisible?"no-hide-descendants":"auto"} accessibilityElementsHidden={alertVisible}>
       <View style={[styles.header, { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.separator }]}>
         <IconAction icon="close" label="Close scanner" disabled={!!busy || cameraBusy} onPress={close} />
         <Text style={[styles.headerTitle, { color: colors.text }]}>Scan music</Text>
         {!!pages.length && <Text style={{ color: colors.secondaryText, fontSize: 13, paddingRight: 14 }}>{pages.length} {pages.length === 1 ? "page" : "pages"}</Text>}
       </View>
-      {startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} onDone={() => setCamera(false)} enabled={!limitReached} count={pages.length} onBusy={setCameraBusy} report={report}/> : <>
+      {startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} onDone={() => setCamera(false)} enabled={!limitReached} count={pages.length} onBusy={setCameraBusy}/> : <>
         <FlatList key={columns} data={pages} numColumns={columns} keyExtractor={p => p.id}
           keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 24 }}
           columnWrapperStyle={columns > 1 ? { gap: 12 } : undefined}
@@ -265,6 +285,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
                   style={{ width: rotated ? photoHeight : photoWidth, height: rotated ? photoWidth : photoHeight, transform: [{ rotate: page.rotation + "deg" }] }} />
               </TouchableOpacity>
               <Text style={{ color: colors.text, fontWeight: "600", paddingTop: 9, textAlign: "center" }}>Page {index + 1}</Text>
+              {page.filter && page.filter!=="original" && <Text style={{color:colors.accent,textAlign:"center",fontSize:12}}>{scanFilters.find(f=>f.value===page.filter)?.label}</Text>}
               <View style={styles.cardActions}>
                 <IconAction icon="chevron-back-outline" label={"Move page " + (index + 1) + " earlier"} disabled={!!busy || index === 0} onPress={() => move(index, -1)} />
                 <IconAction icon="chevron-forward-outline" label={"Move page " + (index + 1) + " later"} disabled={!!busy || index === pages.length - 1} onPress={() => move(index, 1)} />
@@ -284,9 +305,9 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       </>}
       {previewIndex >= 0 && <PagePreview page={pages[previewIndex]} index={previewIndex} count={pages.length}
         onClose={() => setPreviewId(null)} onRotate={() => rotate(pages[previewIndex].id)}
-        onMove={delta => setPreviewId(pages[previewIndex + delta]?.id ?? previewId)}/>}
-      </View>
-      <AppAlertHost queue={alertQueue} inline />
+        onMove={delta => setPreviewId(pages[previewIndex + delta]?.id ?? previewId)}
+        onFilter={(filter,intensity)=>update(pagesRef.current.map(p=>p.id===previewId?{...p,filter,intensity}:p))}
+        onApplyAll={()=>{const current=pagesRef.current.find(p=>p.id===previewId);if(current)update(pagesRef.current.map(p=>({...p,filter:current.filter,intensity:current.intensity})));}}/>}
     </SafeAreaView>
   </Modal>;
 }

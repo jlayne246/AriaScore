@@ -28,6 +28,7 @@ import {
 interface ZoomablePageProps {
   children: React.ReactNode;
   viewportOverlay?: React.ReactNode;
+  backgroundColor?: string;
 
   viewportWidth: number;
   viewportHeight: number;
@@ -86,6 +87,7 @@ const clamp = (
 export function ZoomablePage({
   children,
   viewportOverlay,
+  backgroundColor = "#FFFFFF",
   viewportWidth,
   viewportHeight,
   pageWidth,
@@ -439,12 +441,13 @@ const pinch = Gesture.Pinch()
         <GestureDetector gesture={gesture}>
           <View
             collapsable={false}
-            style={styles.viewport}
+            style={[styles.viewport,{backgroundColor}]}
           >
             <Animated.View
               style={[
                 styles.page,
                 {
+                  backgroundColor,
                   width: pageWidth,
                   height: pageHeight,
                 },

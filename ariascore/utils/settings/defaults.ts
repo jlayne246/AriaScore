@@ -2,6 +2,8 @@ import { ReaderSettings } from "./types";
 
 export const DEFAULT_SETTINGS: ReaderSettings = {
 
+    pageColorMode: "normal",
+
     keepScreenAwake: true,
 
     autoHideControls: true,

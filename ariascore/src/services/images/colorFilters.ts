@@ -1,0 +1,47 @@
+export type ScanFilter = "original" | "grayscale" | "enhanced" | "blackWhite";
+export type ReaderPageColorMode = "normal" | "sepia" | "inverted";
+export const scanFilters: { value: ScanFilter; label: string }[] = [
+  { value: "original", label: "Original" },
+  { value: "grayscale", label: "Grayscale" },
+  { value: "enhanced", label: "Enhanced" },
+  { value: "blackWhite", label: "Black & white" },
+];
+export const readerColorModes: { value: ReaderPageColorMode; label: string; paper: string }[] = [
+  { value: "normal", label: "Original", paper: "#ffffff" },
+  { value: "sepia", label: "Sepia", paper: "#f5e6cc" },
+  { value: "inverted", label: "Inverted", paper: "#000000" },
+];
+const identity = [1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,1,0];
+const luminance = [0.2126,0.7152,0.0722];
+const mono = (contrast: number, offset: number) => [
+  ...luminance.map(v=>v*contrast),0,offset,
+  ...luminance.map(v=>v*contrast),0,offset,
+  ...luminance.map(v=>v*contrast),0,offset,
+  0,0,0,1,0,
+];
+export function scanFilterMatrix(filter: ScanFilter = "original", intensity = 1): number[] {
+  const t = Number.isFinite(intensity) ? Math.max(0,Math.min(1,intensity)) : 1;
+  const target = filter === "grayscale" ? mono(1,0)
+    : filter === "blackWhite" ? mono(5,-1.6)
+    : filter === "enhanced" ? [1.65,0,0,0,-0.24, 0,1.65,0,0,-0.24, 0,0,1.65,0,-0.24, 0,0,0,1,0]
+    : identity;
+  return identity.map((v,i)=>v+(target[i]-v)*t);
+}
+export function readerColorMatrix(mode: ReaderPageColorMode): number[] {
+  if(mode === "sepia") return [245/255,0,0,0,0, 0,230/255,0,0,0, 0,0,204/255,0,0, 0,0,0,1,0];
+  if(mode === "inverted") return [-1,0,0,0,1, 0,-1,0,0,1, 0,0,-1,0,1, 0,0,0,1,0];
+  return [...identity];
+}
+export function readerPaper(mode: ReaderPageColorMode) {
+  return readerColorModes.find(item=>item.value===mode)?.paper ?? "#ffffff";
+}
+
+// Keep dark pen marks readable against inverted paper without changing stored ink.
+export function invertedInk(color: string): string {
+  const match = /^#([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(color);
+  if (!match) return color === "black" ? "#ffffff" : color;
+  const hex = match[1].length===3 ? [...match[1]].map(c=>c+c).join("") : match[1];
+  const rgb = [0,2,4].map(i=>parseInt(hex.slice(i,i+2),16));
+  if (rgb[0]*0.2126+rgb[1]*0.7152+rgb[2]*0.0722>=100) return color;
+  return "#"+rgb.map(v=>Math.round(v+(255-v)*0.72).toString(16).padStart(2,"0")).join("");
+}

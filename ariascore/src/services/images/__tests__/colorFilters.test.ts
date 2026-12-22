@@ -1,0 +1,20 @@
+import { scanFilterMatrix, readerColorMatrix, readerPaper, invertedInk } from "../colorFilters";
+
+function apply(matrix:number[], rgb:number[]) {
+  return [0,1,2].map(i=>Math.max(0,Math.min(1,matrix.slice(i*5,i*5+4).reduce((sum,x,j)=>sum+x*(rgb[j]??1),matrix[i*5+4]))));
+}
+test("zero scan strength preserves original",()=>expect(scanFilterMatrix("enhanced",0)).toEqual(scanFilterMatrix("original")));
+test("grayscale uses luminance, black and white increases contrast",()=>{
+  const gray=apply(scanFilterMatrix("grayscale"),[1,0,0]);
+  expect(gray[0]).toBeCloseTo(0.2126);expect(gray[0]).toEqual(gray[1]);expect(gray[1]).toEqual(gray[2]);
+  expect(apply(scanFilterMatrix("blackWhite"),[0.1,0.1,0.1])).toEqual([0,0,0]);
+  expect(apply(scanFilterMatrix("blackWhite"),[0.9,0.9,0.9])).toEqual([1,1,1]);
+});
+test("reader colours preserve black in sepia and invert paper and ink",()=>{
+  expect(apply(readerColorMatrix("sepia"),[0,0,0])).toEqual([0,0,0]);
+  expect(apply(readerColorMatrix("inverted"),[0,0,0])).toEqual([1,1,1]);
+  expect(apply(readerColorMatrix("inverted"),[1,1,1])).toEqual([0,0,0]);
+  expect(readerPaper("inverted")).toBe("#000000");
+  expect(invertedInk("#000")).toBe("#b8b8b8");
+  expect(invertedInk("#ffff00")).toBe("#ffff00");
+});

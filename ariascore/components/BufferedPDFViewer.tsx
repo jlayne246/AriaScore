@@ -1,3 +1,5 @@
+import FilteredPageImage from "./FilteredPageImage";
+import { readerPaper, readerColorMatrix, invertedInk, type ReaderPageColorMode } from "../src/services/images/colorFilters";
 import MetronomePanel from "./reader/MetronomePanel";
 import PitchKeyboardPanel from "./reader/PitchKeyboardPanel";
 import ScoreAudioPanel from "./reader/ScoreAudioPanel";
@@ -83,7 +85,7 @@ import {
   type ReaderDisplayMode,
   type ReaderPaginationOptions,
 } from "../utils/reader/readerPagination";
-import { saveMusicReaderSetting } from '../utils/settings/repository';
+import { saveGlobalReaderSetting, saveMusicReaderSetting } from '../utils/settings/repository';
 
 import FaceGestureCamera from "./FaceGestureCamera";
 
@@ -221,6 +223,7 @@ type ScorePageLayout = {
 type RenderedPageProps = {
   image?: PageImage;
   pageNumber: number;
+  pageColorMode: ReaderPageColorMode;
 
   annotationMode: boolean;
   editableLayerId?: string;
@@ -251,6 +254,7 @@ const RenderedPage = React.memo(
   function RenderedPage({
     image,
     pageNumber,
+    pageColorMode,
 
     annotationMode,
     editableLayerId,
@@ -310,22 +314,23 @@ const RenderedPage = React.memo(
       ]
     );
 
+    const displayStrokes = useMemo(()=>pageColorMode === "inverted" ? strokes.map(item=>({...item,color:invertedInk(item.color)})) : strokes,[strokes,pageColorMode]);
     const ink = useMemo(
       () =>
-        strokes.filter(
+        displayStrokes.filter(
           (
             item
           ): item is StrokeAnnotation =>
             !isAnnotationObject(item)
         ),
 
-      [strokes]
+      [displayStrokes]
     );
 
     const objects = useMemo(
-      () => strokes.filter(isAnnotationObject),
+      () => displayStrokes.filter(isAnnotationObject),
 
-      [strokes]
+      [displayStrokes]
     );
 
     const pageRect = useMemo(() => {
@@ -366,8 +371,8 @@ const RenderedPage = React.memo(
 
           backgroundColor:
             image
-              ? "white"
-              : colors.readerBackground,
+              ? readerPaper(pageColorMode)
+              : pageColorMode === "normal" ? colors.readerBackground : readerPaper(pageColorMode),
 
           alignItems: "center",
           justifyContent: "center",
@@ -383,10 +388,10 @@ const RenderedPage = React.memo(
               width: pageRect.width,
               height: pageRect.height,
 
-              backgroundColor: "white",
+              backgroundColor: readerPaper(pageColorMode),
             }}
           >
-            <ExpoImage
+            {pageColorMode !== "normal" ? <FilteredPageImage uri={image.uri} width={pageRect.width} height={pageRect.height} matrix={readerColorMatrix(pageColorMode)} paper={readerPaper(pageColorMode)} /> : <ExpoImage
               source={{
                 uri: image.uri,
               }}
@@ -397,7 +402,7 @@ const RenderedPage = React.memo(
                 width: "100%",
                 height: "100%",
               }}
-            />
+            />}
 
             <View
               ref={registerPage}
@@ -525,6 +530,7 @@ type ScoreViewportPage = Omit<
 >;
 
 interface RenderedScoreViewportProps {
+  pageColorMode: ReaderPageColorMode;
   dockViewport?: {width:number;height:number};
   pulseOpacity?: Animated.Value;
   left?: ScoreViewportPage;
@@ -544,6 +550,7 @@ interface RenderedScoreViewportProps {
 
 const RenderedScoreViewport = React.memo(
   function RenderedScoreViewport({
+    pageColorMode,
     dockViewport,
     pulseOpacity,
     left,
@@ -739,7 +746,7 @@ const RenderedScoreViewport = React.memo(
               width: slotWidth,
               height: viewportHeight,
 
-              backgroundColor: "white",
+              backgroundColor: readerPaper(pageColorMode),
             }}
           />
         );
@@ -763,8 +770,7 @@ const RenderedScoreViewport = React.memo(
         style={{
           flex: 1,
 
-          backgroundColor:
-            "white",
+          backgroundColor: readerPaper(pageColorMode),
         }}
 
         onLayout={event => {
@@ -785,6 +791,7 @@ const RenderedScoreViewport = React.memo(
         {viewportWidth > 0 &&
           viewportHeight > 0 && (
             <ZoomablePage
+              backgroundColor={readerPaper(pageColorMode)}
               viewportWidth={
                 viewportWidth
               }
@@ -838,8 +845,7 @@ const RenderedScoreViewport = React.memo(
                   alignItems: "center",
                   justifyContent: "center",
 
-                  backgroundColor:
-                    "white",
+                  backgroundColor: readerPaper(pageColorMode),
                 }}
               >
                 {singlePage ? (
@@ -1242,6 +1248,14 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [displayMode, setDisplayMode] =
     useState<ReaderDisplayMode>(settings.viewMode as ReaderDisplayMode);
 
+  const [pageColorMode,setPageColorMode] = useState<ReaderPageColorMode>(settings.pageColorMode ?? "normal");
+  const visiblePageColorMode = annotationMode ? "normal" : pageColorMode;
+  const paperColor = readerPaper(visiblePageColorMode);
+  const applyPageColorMode = async (mode: ReaderPageColorMode) => {
+    setPageColorMode(mode);
+    try { await saveGlobalReaderSetting("pageColorMode",mode); }
+    catch { Alert.alert("Page colour","Unable to save the display preference."); }
+  };
   const [coverOffset, setCoverOffset] =
     useState(settings.coverOffset);
   const [chromeVisible, setChromeVisible] = useState(false);
@@ -4386,7 +4400,7 @@ const handleDeleteBookmark = async (
   // console.log("thumbnailPages:", thumbnailPages.length, "totalPages:", totalPages);
 
   return (
-    <View onLayout={event=>{const {width,height}=event.nativeEvent.layout;setReaderSize(old=>old.width===width&&old.height===height?old:{width,height});}} style={{ flex: 1, backgroundColor: "white", overflow:"hidden" }}>
+    <View onLayout={event=>{const {width,height}=event.nativeEvent.layout;setReaderSize(old=>old.width===width&&old.height===height?old:{width,height});}} style={{ flex: 1, backgroundColor: paperColor, overflow:"hidden" }}>
       
       {(
         annotationMode
@@ -4616,6 +4630,8 @@ const handleDeleteBookmark = async (
                 }}
 
                 displayMode={displayMode}
+                pageColorMode={pageColorMode}
+                onPageColorModeChange={applyPageColorMode}
                 coverOffset={coverOffset}
                 orientationLock={orientationLock}
 
@@ -4716,12 +4732,12 @@ const handleDeleteBookmark = async (
 
       {/* <GestureDetector gesture={gesture}> */}
         {isCurrentDocumentReady ? (
-          <View style={{flex: dockViewport?0:1,height:dockViewport?.height,backgroundColor:"white",overflow:"hidden"}}>
+          <View style={{flex: dockViewport?0:1,height:dockViewport?.height,backgroundColor:paperColor,overflow:"hidden"}}>
           <GestureDetector gesture={readerGesture}>
             <PagerView
               // key={`${effectiveDisplayMode}-${coverOffset ? "cover" : "no-cover"}`}
               ref={pagerRef}
-              style={{ flex: 1, backgroundColor:"white" }}
+              style={{ flex: 1, backgroundColor:paperColor }}
               initialPage={initialPagerIndex}
               offscreenPageLimit={2}
               scrollEnabled={false}
@@ -4822,7 +4838,7 @@ const handleDeleteBookmark = async (
                         key={`spread-${index}`}
                         style={{
                           flex: 1,
-                          backgroundColor: "white",
+                          backgroundColor: paperColor,
                         }}
                       />
                     );
@@ -4847,7 +4863,8 @@ const handleDeleteBookmark = async (
                     }
 
                     return {
-                      image: pageImages[pageNumber],
+                      image: visiblePageColorMode === "normal" || Math.abs(pageNumber-currentPage)<=8 ? pageImages[pageNumber] : undefined,
+                      pageColorMode: visiblePageColorMode,
 
                       pageNumber,
 
@@ -4939,10 +4956,11 @@ const handleDeleteBookmark = async (
 
                       style={{
                         flex: 1,
-                        backgroundColor: "white",
+                        backgroundColor: paperColor,
                       }}
                     >
                       <RenderedScoreViewport
+                        pageColorMode={visiblePageColorMode}
                         dockViewport={dockViewport}
                         pulseOpacity={spread.pages.includes(currentPage) ? pulseOpacity : undefined}
                         left={

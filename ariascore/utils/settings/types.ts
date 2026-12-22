@@ -1,4 +1,8 @@
+import type { ReaderPageColorMode } from "../../src/services/images/colorFilters";
+
 export interface ReaderSettings {
+
+    pageColorMode: ReaderPageColorMode;
 
     keepScreenAwake: boolean;
 

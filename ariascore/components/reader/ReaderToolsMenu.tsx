@@ -185,6 +185,8 @@ const ReaderToolsMenu = ({
   disabled = false,
 
   displayMode,
+  pageColorMode,
+  onPageColorModeChange,
   coverOffset,
   orientationLock,
 
@@ -367,6 +369,8 @@ const ReaderToolsMenu = ({
                 <ReaderDisplayOptions
 
                 displayMode={displayMode}
+                pageColorMode={pageColorMode}
+                onPageColorModeChange={onPageColorModeChange}
                 coverOffset={coverOffset}
                 orientationLock={orientationLock}
 

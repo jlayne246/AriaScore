@@ -7,9 +7,11 @@ export const MAX_SCAN_PAGES = 100;
 export const MAX_SCAN_BYTES = 100 * 1024 * 1024;
 export const MAX_SCAN_PNG_PIXELS = 120_000_000;
 export const SCAN_LIMIT_MESSAGE = "Use up to 100 pages and 100 MB of source images per score.";
-export type ScanPage = { uri: string; rotation: number; size: number };
+import type { ScanFilter } from "../images/colorFilters";
+export type ScanPage = { uri: string; rotation: number; size: number; filter?: ScanFilter; intensity?: number };
 
 import { jpegOrientation, pageRotation } from "./scanImage";
+import { renderScanFilter } from "./scanFilterRenderer";
 
 export function validateScanBatch(pages: ScanPage[]) {
   if (pages.length > MAX_SCAN_PAGES || pages.reduce((n,p)=>n+p.size,0)>MAX_SCAN_BYTES)
@@ -40,12 +42,20 @@ export async function createScannedScore(pages: ScanPage[], title: string, onPro
       pngPixels += pixels;
       if (pngPixels > MAX_SCAN_PNG_PIXELS) throw new Error("This batch contains too many high-resolution PNG pixels. Use JPEGs or divide the score into smaller batches.");
     }
-    const image = jpeg ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes);
+    const rotation = pageRotation(jpeg ? jpegOrientation(bytes) : 1, page.rotation);
+    const filter = page.filter ?? "original";
+    const intensity = page.intensity ?? 1;
+    let outputBytes: Uint8Array = bytes;
+    if (filter !== "original" && intensity > 0) {
+      await new Promise<void>(resolve=>setTimeout(resolve,0));
+      outputBytes = await renderScanFilter(bytes, jpeg, filter, intensity);
+    }
+    const image = jpeg ? await pdf.embedJpg(outputBytes) : await pdf.embedPng(outputBytes);
     const scale=842/Math.max(image.width,image.height);
     const width=image.width*scale, height=image.height*scale;
     const output=pdf.addPage([width,height]);
     output.drawImage(image,{x:0,y:0,width,height});
-    output.setRotation(degrees(pageRotation(jpeg?jpegOrientation(bytes):1,page.rotation)));
+    output.setRotation(degrees(rotation));
     // Embed immediately so pdf-lib can release the decoded image before the next page.
     await image.embed();
     if (i % 3 === 0) await new Promise<void>(resolve=>setTimeout(resolve,0));

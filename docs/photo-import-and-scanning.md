@@ -189,4 +189,7 @@ The experimental limits have been raised from 15 pages / 45 MB to 100 pages / 10
 
 Initial photo-picker cancellation now dismisses the scanner, while cancelling a subsequent picker preserves the review session. Dashboard imports mount the scanner directly so cancellation returns to the Dashboard rather than navigating through Library. Existing camera close/discard behavior is unchanged.
 
-Scanner discard and error dialogs use the shared AriaScore alert presentation inside the scanner modal (including destructive styling and hardware-back cancellation), rather than Android's stock alert.
+### Experimental image filters
+Tap a page to review Original, Grayscale, Enhanced (contrast/brightness) or Black & white (high-contrast monochrome, not binary thresholding). Adjust strength, compare the original and edited image, or apply the settings to every page. Source images are never overwritten; only filtered pages are re-encoded for PDF creation. Review grid thumbnails represent the original source and show the selected filter label. Filtering is limited to 20 megapixels per page; Original retains existing import limits. Native-device performance and image quality should be evaluated in preview.
+
+Reader Display → Page Colour provides Original, Sepia and Inverted, a persistent global display preference. These modes do not alter the PDF/export. Annotation editing temporarily shows original paper and ink; read-only dark annotations are lightened for inverted paper.

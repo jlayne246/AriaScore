@@ -6,6 +6,8 @@ let mockOutput: Uint8Array | undefined;
 const mockImport = jest.fn(async (uri: string, name: string) => ({
   uri: "file:///scores/result.pdf", originalFilename: name,
 }));
+const mockFilter = jest.fn(async (bytes:Uint8Array, ..._args:unknown[])=>bytes);
+jest.mock("../scanFilterRenderer",()=>({renderScanFilter:(...args: Parameters<typeof mockFilter>)=>mockFilter(...args)}));
 const mockDelete = jest.fn(async () => {});
 jest.mock("expo-file-system", () => ({
   Paths: { cache: "file:///cache" },
@@ -27,7 +29,7 @@ jest.mock("../../../../utils/fileUtils", () => ({
 const png = decodeFromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z1sAAAAASUVORK5CYII=");
 const page = (uri: string, rotation=0): ScanPage => ({uri,rotation,size:png.length});
 beforeEach(() => {
-  mockFiles.clear(); mockOutput=undefined; mockImport.mockClear(); mockDelete.mockClear();
+  mockFiles.clear(); mockOutput=undefined; mockImport.mockClear(); mockDelete.mockClear(); mockFilter.mockClear();
 });
 test("embeds one image per page in review order and preserves manual rotations",async()=>{
   mockFiles.set("a",png);mockFiles.set("b",png);
@@ -54,3 +56,5 @@ test("accepts a large batch and rejects only the new safety thresholds",async()=
   const pdf=await PDFDocument.load(mockOutput!);
   expect(pdf.getPageCount()).toBe(25);
 });
+
+test("only filtered pages are processed before PDF embedding",async()=>{mockFiles.set("a",png);mockFiles.set("b",png);await createScannedScore([page("a"),{...page("b",90),filter:"enhanced",intensity:0.5}],"Filtered",()=>{});expect(mockFilter).toHaveBeenCalledTimes(1);expect(mockFilter).toHaveBeenCalledWith(png,false,"enhanced",0.5);const pdf=await PDFDocument.load(mockOutput!);expect(pdf.getPages().map(p=>p.getRotation().angle)).toEqual([0,90]);});
