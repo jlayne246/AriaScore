@@ -12,6 +12,8 @@ test("grayscale uses luminance, black and white increases contrast",()=>{
 });
 test("reader colours preserve black in sepia and invert paper and ink",()=>{
   expect(apply(readerColorMatrix("sepia"),[0,0,0])).toEqual([0,0,0]);
+  expect(readerPaper("sepia")).toBe("#f8f0df");
+  expect(apply(readerColorMatrix("sepia"),[1,1,1])).toEqual([248/255,240/255,223/255]);
   expect(apply(readerColorMatrix("inverted"),[0,0,0])).toEqual([1,1,1]);
   expect(apply(readerColorMatrix("inverted"),[1,1,1])).toEqual([0,0,0]);
   expect(readerPaper("inverted")).toBe("#000000");

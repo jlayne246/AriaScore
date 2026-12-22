@@ -8,7 +8,7 @@ export const scanFilters: { value: ScanFilter; label: string }[] = [
 ];
 export const readerColorModes: { value: ReaderPageColorMode; label: string; paper: string }[] = [
   { value: "normal", label: "Original", paper: "#ffffff" },
-  { value: "sepia", label: "Sepia", paper: "#f5e6cc" },
+  { value: "sepia", label: "Sepia", paper: "#f8f0df" },
   { value: "inverted", label: "Inverted", paper: "#000000" },
 ];
 const identity = [1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,1,0];
@@ -28,7 +28,7 @@ export function scanFilterMatrix(filter: ScanFilter = "original", intensity = 1)
   return identity.map((v,i)=>v+(target[i]-v)*t);
 }
 export function readerColorMatrix(mode: ReaderPageColorMode): number[] {
-  if(mode === "sepia") return [245/255,0,0,0,0, 0,230/255,0,0,0, 0,0,204/255,0,0, 0,0,0,1,0];
+  if(mode === "sepia") return [248/255,0,0,0,0, 0,240/255,0,0,0, 0,0,223/255,0,0, 0,0,0,1,0];
   if(mode === "inverted") return [-1,0,0,0,1, 0,-1,0,0,1, 0,0,-1,0,1, 0,0,0,1,0];
   return [...identity];
 }
