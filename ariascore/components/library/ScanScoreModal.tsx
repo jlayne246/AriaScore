@@ -183,8 +183,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   };
   const close = () => {
     if (previewId) { setPreviewId(null); return; }
-    if (camera) { if (!cameraBusy) setCamera(false); return; }
-    if (lock.current) return;
+    if (cameraBusy || lock.current) return;
     if (!pages.length) { onClose(); return; }
     Alert.alert("Discard scan?", "Unsaved pages will be removed.", [{ text: "Keep editing", style: "cancel" }, { text: "Discard", style: "destructive", onPress: onClose }]);
   };
@@ -228,7 +227,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   }} onRequestClose={close}>
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={[styles.header, { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.separator }]}>
-        <IconAction icon="chevron-back" label={camera ? "Return to page review" : "Close scanner"} disabled={!!busy || cameraBusy} onPress={close} />
+        <IconAction icon="close" label="Close scanner" disabled={!!busy || cameraBusy} onPress={close} />
         <Text style={[styles.headerTitle, { color: colors.text }]}>Scan music</Text>
         {!!pages.length && <Text style={{ color: colors.secondaryText, fontSize: 13, paddingRight: 14 }}>{pages.length} {pages.length === 1 ? "page" : "pages"}</Text>}
       </View>
