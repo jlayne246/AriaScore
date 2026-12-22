@@ -23,6 +23,7 @@ interface LibraryHeaderProps {
 
   onBack: () => void;
   onImport: () => void;
+  importMenu?: React.ReactNode;
   onToggleSearch: () => void;
 
   searchOpen?: boolean;
@@ -36,6 +37,7 @@ const LibraryHeader = ({
   title = "Library",
   onBack,
   onImport,
+  importMenu,
   onToggleSearch,
   searchOpen = false,
   browseMenu,
@@ -117,6 +119,7 @@ const LibraryHeader = ({
 
           {filterMenu}
 
+          {importMenu ?? (
           <TouchableOpacity
             style={styles.action}
             onPress={onImport}
@@ -129,6 +132,7 @@ const LibraryHeader = ({
               color={colors.accent}
             />
           </TouchableOpacity>
+          )}
         </View>
       </View>
     </View>

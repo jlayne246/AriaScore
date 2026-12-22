@@ -67,6 +67,7 @@ import DeleteModal from "../components/DeleteModal";
 
 import LibraryHeader from "../components/library/LibraryHeader";
 import ScanScoreModal from "../components/library/ScanScoreModal";
+import ScoreImportMenu, { type ScoreImportAction } from "../components/library/ScoreImportMenu";
 import LibraryTabs from "../components/library/LibraryTabs";
 import LibrarySearchBar from "../components/library/LibrarySearchBar";
 import LibraryBrowseMenu from "../components/library/LibraryBrowseMenu";
@@ -604,14 +605,9 @@ const LibraryScreen = () => {
     }
   };
 
-  const chooseImport = () => {
-    if (!scanEnabled) { void handleImport(); return; }
-    AppAlert.alert("Add score", "Choose how to add your music.", [
-      {text:"Import PDF", onPress:()=>void handleImport()},
-      {text:"Import photos", onPress:()=>setScanMode("photos")},
-      {text:"Scan music", onPress:()=>setScanMode("camera")},
-      {text:"Cancel", style:"cancel"},
-    ]);
+  const selectImport = (action: ScoreImportAction) => {
+    if (action === "pdf") { void handleImport(); return; }
+    setScanMode(action);
   };
 
   // -----------------------------
@@ -1000,7 +996,8 @@ const LibraryScreen = () => {
           navigation.goBack()
         }
 
-        onImport={chooseImport}
+        onImport={handleImport}
+        importMenu={scanEnabled ? <ScoreImportMenu onSelect={selectImport} /> : undefined}
 
         searchOpen={searchOpen}
 
@@ -1283,7 +1280,8 @@ const LibraryScreen = () => {
                       null
                     }
 
-                    onImport={chooseImport}
+                    onImport={handleImport}
+                    importMenu={scanEnabled ? <ScoreImportMenu onSelect={selectImport} variant="secondary" /> : undefined}
 
                     onClearSearch={
                       handleClearSearch

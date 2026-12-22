@@ -3,11 +3,18 @@ import { File, Paths } from "expo-file-system";
 import * as FS from "expo-file-system/legacy";
 import { importPdfFromUri } from "../../../utils/fileUtils";
 
-export const MAX_SCAN_PAGES = 15;
-export const MAX_SCAN_BYTES = 45 * 1024 * 1024;
+export const MAX_SCAN_PAGES = 100;
+export const MAX_SCAN_BYTES = 100 * 1024 * 1024;
+export const MAX_SCAN_PNG_PIXELS = 120_000_000;
+export const SCAN_LIMIT_MESSAGE = "Use up to 100 pages and 100 MB of source images per score.";
 export type ScanPage = { uri: string; rotation: number; size: number };
 
 import { jpegOrientation, pageRotation } from "./scanImage";
+
+export function validateScanBatch(pages: ScanPage[]) {
+  if (pages.length > MAX_SCAN_PAGES || pages.reduce((n,p)=>n+p.size,0)>MAX_SCAN_BYTES)
+    throw new Error(SCAN_LIMIT_MESSAGE);
+}
 
 export async function inspectScanPage(uri: string): Promise<ScanPage> {
   const info = await FS.getInfoAsync(uri);
@@ -15,9 +22,10 @@ export async function inspectScanPage(uri: string): Promise<ScanPage> {
   return {uri, rotation:0, size:info.size};
 }
 export async function createScannedScore(pages: ScanPage[], title: string, onProgress: (message:string)=>void) {
-  if (!pages.length || pages.length > MAX_SCAN_PAGES || pages.reduce((n,p)=>n+p.size,0)>MAX_SCAN_BYTES)
-    throw new Error("Use 1–15 pages and at most 45 MB of source images.");
+  if (!pages.length) throw new Error("Add at least one page.");
+  validateScanBatch(pages);
   const pdf = await PDFDocument.create();
+  let pngPixels = 0;
   for (const [i,page] of pages.entries()) {
     onProgress("Preparing page "+(i+1)+" of "+pages.length+"…");
     const bytes = await new File(page.uri).bytes();
@@ -29,6 +37,8 @@ export async function createScannedScore(pages: ScanPage[], title: string, onPro
       const header = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
       const pixels=header.getUint32(16)*header.getUint32(20);
       if (!pixels || pixels>20_000_000) throw new Error("PNG page "+(i+1)+" is too large; use a smaller JPEG or PNG.");
+      pngPixels += pixels;
+      if (pngPixels > MAX_SCAN_PNG_PIXELS) throw new Error("This batch contains too many high-resolution PNG pixels. Use JPEGs or divide the score into smaller batches.");
     }
     const image = jpeg ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes);
     const scale=842/Math.max(image.width,image.height);
@@ -36,6 +46,9 @@ export async function createScannedScore(pages: ScanPage[], title: string, onPro
     const output=pdf.addPage([width,height]);
     output.drawImage(image,{x:0,y:0,width,height});
     output.setRotation(degrees(pageRotation(jpeg?jpegOrientation(bytes):1,page.rotation)));
+    // Embed immediately so pdf-lib can release the decoded image before the next page.
+    await image.embed();
+    if (i % 3 === 0) await new Promise<void>(resolve=>setTimeout(resolve,0));
   }
   onProgress("Creating PDF…");
   const temporary=new File(Paths.cache,"scan-"+Date.now()+"-"+Math.random().toString(36).slice(2)+".pdf");

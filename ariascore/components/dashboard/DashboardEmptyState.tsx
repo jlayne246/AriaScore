@@ -17,6 +17,7 @@ import {
 
 interface DashboardEmptyStateProps {
   onImport: () => void;
+  importMenu?: React.ReactNode;
   onOpenLibrary: () => void;
 
   importing?: boolean;
@@ -24,6 +25,7 @@ interface DashboardEmptyStateProps {
 
 const DashboardEmptyState = ({
   onImport,
+  importMenu,
   onOpenLibrary,
   importing = false,
 }: DashboardEmptyStateProps) => {
@@ -78,6 +80,7 @@ const DashboardEmptyState = ({
         building your music library.
       </Text>
 
+      {importMenu ?? (
       <TouchableOpacity
         activeOpacity={0.75}
         disabled={importing}
@@ -123,6 +126,7 @@ const DashboardEmptyState = ({
             : "Import a Score"}
         </Text>
       </TouchableOpacity>
+      )}
 
       <TouchableOpacity
         onPress={onOpenLibrary}

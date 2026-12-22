@@ -1,5 +1,5 @@
 import { PDFDocument, decodeFromBase64 } from "pdf-lib";
-import { createScannedScore, MAX_SCAN_PAGES, type ScanPage } from "../scanPdf";
+import { createScannedScore, validateScanBatch, MAX_SCAN_BYTES, MAX_SCAN_PAGES, type ScanPage } from "../scanPdf";
 
 const mockFiles = new Map<string, Uint8Array>();
 let mockOutput: Uint8Array | undefined;
@@ -42,6 +42,15 @@ test("embeds one image per page in review order and preserves manual rotations",
 test("rejects invalid input before publishing a score",async()=>{
   mockFiles.set("bad",Uint8Array.from([1,2,3]));
   await expect(createScannedScore([page("bad")],"Bad",()=>{})).rejects.toThrow("not a JPEG or PNG");
-  await expect(createScannedScore(Array(MAX_SCAN_PAGES+1).fill(page("bad")),"Bad",()=>{})).rejects.toThrow("1–15 pages");
+  await expect(createScannedScore(Array(MAX_SCAN_PAGES+1).fill(page("bad")),"Bad",()=>{})).rejects.toThrow("up to 100 pages");
   expect(mockImport).not.toHaveBeenCalled();
+});
+
+test("accepts a large batch and rejects only the new safety thresholds",async()=>{
+  expect(()=>validateScanBatch(Array(60).fill(page("a")))).not.toThrow();
+  expect(()=>validateScanBatch([{...page("a"),size:MAX_SCAN_BYTES+1}])).toThrow("100 MB");
+  mockFiles.set("a",png);
+  await createScannedScore(Array(25).fill(page("a")),"Long score",()=>{});
+  const pdf=await PDFDocument.load(mockOutput!);
+  expect(pdf.getPageCount()).toBe(25);
 });

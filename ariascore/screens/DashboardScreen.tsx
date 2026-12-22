@@ -1,4 +1,5 @@
 import { AppAlert } from "../utils/appAlert";
+import ScoreImportMenu, { type ScoreImportAction } from "../components/library/ScoreImportMenu";
 
 import React, {
   useCallback,
@@ -301,6 +302,13 @@ const DashboardScreen = () => {
     [navigation]
   );
 
+  const scanEnabled = Platform.OS === "android" && process.env.EXPO_PUBLIC_BUILD_MODE === "preview";
+  const selectImport = useCallback((action: ScoreImportAction) => {
+    if (importingRef.current) return;
+    if (action === "pdf") { void handleImport(); return; }
+    navigation.navigate("Library", { initialScanMode: action });
+  }, [handleImport, navigation]);
+
   // -----------------------------
   // Primary navigation
   // -----------------------------
@@ -580,6 +588,7 @@ const DashboardScreen = () => {
     >
       <DashboardHeader
         onImport={handleImport}
+        importMenu={scanEnabled ? <ScoreImportMenu onSelect={selectImport} disabled={importing} /> : undefined}
         importing={importing}
         onSelectMenuAction={
           handleMenuAction
@@ -710,7 +719,7 @@ const DashboardScreen = () => {
 
           <DashboardQuickActions
             onOpenPractice={() => navigation.navigate("Practice")}
-            onScanMusic={Platform.OS === 'android' && process.env.EXPO_PUBLIC_BUILD_MODE === 'preview' ? () => navigation.navigate('Library', {initialScanMode:'camera'}) : undefined}
+            onScanMusic={scanEnabled ? () => navigation.navigate('Library', {initialScanMode:'camera'}) : undefined}
             totalPracticeTargets={dashboardData.totalPracticeTargets}
             totalScores={
               dashboardData.totalScores
@@ -768,6 +777,7 @@ const DashboardScreen = () => {
           {isEmpty ? (
             <DashboardEmptyState
               onImport={handleImport}
+              importMenu={scanEnabled ? <ScoreImportMenu onSelect={selectImport} variant="primary" disabled={importing} /> : undefined}
               onOpenLibrary={
                 handleOpenLibrary
               }

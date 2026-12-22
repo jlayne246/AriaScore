@@ -24,6 +24,7 @@ import DashboardMenu, {
 
 interface DashboardHeaderProps {
   onImport: () => void;
+  importMenu?: React.ReactNode;
 
   onSelectMenuAction: (
     action: DashboardMenuAction
@@ -34,6 +35,7 @@ interface DashboardHeaderProps {
 
 const DashboardHeader = ({
   onImport,
+  importMenu,
   onSelectMenuAction,
   importing = false,
 }: DashboardHeaderProps) => {
@@ -75,6 +77,7 @@ const DashboardHeader = ({
         </Text>
 
         <View style={styles.actions}>
+          {importMenu ?? (
           <TouchableOpacity
             activeOpacity={0.7}
 
@@ -103,6 +106,7 @@ const DashboardHeader = ({
               color={colors.accent}
             />
           </TouchableOpacity>
+          )}
 
           <DashboardMenu
             onSelect={onSelectMenuAction}

@@ -33,6 +33,7 @@ interface LibraryEmptyStateProps {
   hasBrowseSelection?: boolean;
 
   onImport?: () => void;
+  importMenu?: React.ReactNode;
 
   onClearSearch?: () => void;
 
@@ -59,6 +60,7 @@ const LibraryEmptyState = ({
   hasFilters = false,
   hasBrowseSelection = false,
   onImport,
+  importMenu,
   onClearSearch,
   onClearFilters,
   onClearBrowse,
@@ -200,7 +202,7 @@ const LibraryEmptyState = ({
         {content.description}
       </Text>
 
-      {content.action &&
+      {totalScores === 0 && importMenu ? importMenu : content.action &&
         content.actionLabel && (
           <TouchableOpacity
             activeOpacity={0.7}

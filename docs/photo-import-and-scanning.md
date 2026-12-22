@@ -1,6 +1,6 @@
 # AriaScore Photo Import and Music Scanning — Living Design Document
 
-**Status:** Experimental Android preview implementation; device verification pending
+**Status:** Experimental Android preview implementation; existing-image import verified by user on tablet; camera validation pending
 **Created / last reviewed:** 2026-12-22
 **Scope:** JPG/PNG import, multi-page PDF creation and camera-based music scanning
 **Scheduling:** Isolated preview feasibility experiment; Practice retains its separate branch and priority.
@@ -177,3 +177,12 @@ Reviewed 2026-12-17; recheck documentation and compatibility when implementation
 An isolated `feature/music-scanning` branch is based on the current Practice preview so its features remain available. The Android preview Library add action offers PDF import, photo selection and rear-camera capture. It uses the existing VisionCamera v5, Expo DocumentPicker/FileSystem and pdf-lib dependencies without adding native code. The prototype allows up to 15 pages / 45 MB of source images, manual rotation, page ordering/removal, and generates a standard image PDF with no margins or stretching. It then opens existing Metadata import. JPEG EXIF rotations are honored; mirrored orientation is rejected. Originals are not enhanced, cropped, or dewarped. Temporary session files are removed on exit. No iOS or production entry point is enabled.
 
 This is a feasibility experiment rather than completion of P1/P2. Check capture orientation and page detail on both the Galaxy phone and tablets; validate file sizes, memory, import, cloud behavior, and cancellations. The camera outline is only a framing aid. Android preview CI must pass the native-compatibility gate before any OTA is published. A separate native scanner remains a candidate for perspective correction and filters.
+
+
+## 14. Refined preview — 2026-12-22
+
+Tablet testing confirmed single- and multi-image selection, PNG/JPEG-to-PDF workflow and the existing Metadata handoff (including a two-page score). The observed pages were imported images, not camera captures.
+
+The review UI now uses a responsive, virtualized thumbnail grid, matching the app's theme; page navigation, rotation and removal are icon actions. A full-page inspector provides 100–300% zoom controls and panning, with previous/next navigation. The primary Create PDF button and capture controls have been restyled. The Dashboard keeps its Scan music tile and now offers the same PDF/photo/camera options from its + action as the Library. Both + actions (and first-score empty states) use the shared anchored popover matching the Dashboard application menu, rather than a confirmation-style alert.
+
+The experimental limits have been raised from 15 pages / 45 MB to 100 pages / 100 MB of source images. PNG decoding remains limited to 20 megapixels per page and 120 megapixels per batch. PDF images are embedded immediately so decoded data can be released before processing the next page. These are provisional memory safeguards, not a promise that the largest permissible batches will succeed on every device. Real-device testing of large batches and camera capture is still required. Crop, automatic perspective correction and filters remain separate work.
