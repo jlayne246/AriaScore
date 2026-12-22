@@ -22,6 +22,8 @@ import type { ProfileFields, Score, Session, Target } from '../src/services/prac
 import type { Phase, Priority, Rating, ReviewOutcome } from '../src/services/practice/types';
 import { PRIORITIES, PRIORITY_RANK, priorityLabel, weightedMinutes } from '../src/services/practice/priority';
 import { PHASE_DESCRIPTIONS, practiceTime, practiceTimeRemaining, profileScheduleLabel } from '../src/services/practice/presentation';
+import { difficultyTone, phaseTone, practiceColours, priorityTone, proficiencyTone } from '../src/services/practice/colours';
+import type { PracticeTone } from '../src/services/practice/colours';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 const PHASES: Phase[] = ['exploration','acquisition','consolidation','refinement','performance-ready','maintenance'];
@@ -68,8 +70,27 @@ function Field({label,value,onChange,number=false,placeholder,multiline=false}:{
     placeholder={placeholder} placeholderTextColor={colors.tertiaryText} keyboardType={number?'number-pad':'default'} multiline={multiline} autoCapitalize="none"
     style={{color:colors.text,backgroundColor:colors.pageBackground,borderColor:colors.border,borderWidth:1,borderRadius:10,padding:12,minHeight:44}}/></View>;
 }
-function Options<T extends string|number|null>({values,value,onChange,label}:{values:T[];value:T;onChange:(v:T)=>void;label?:(v:T)=>string}){
-  return <View style={styles.row}>{values.map(v=><Button key={String(v)} label={label?label(v):String(v)} selected={value===v} onPress={()=>onChange(v)}/>)}</View>;
+function Options<T extends string|number|null>({values,value,onChange,label,tone}:{values:T[];value:T;onChange:(v:T)=>void;label?:(v:T)=>string;tone?:(v:T)=>PracticeTone}){
+  const {isDark}=useAppTheme();
+  return <View style={styles.row}>{values.map(v=>{
+    const title=label?label(v):String(v),selected=value===v;
+    if(!tone)return <Button key={String(v)} label={title} selected={selected} onPress={()=>onChange(v)}/>;
+    const {ink,wash}=practiceColours(tone(v),isDark);
+    return <TouchableOpacity key={String(v)} accessibilityRole="radio" accessibilityState={{checked:selected}} onPress={()=>onChange(v)}
+      style={{backgroundColor:selected?ink:wash,borderWidth:1,borderColor:selected?ink:'transparent',borderRadius:10,minHeight:44,paddingHorizontal:12,paddingVertical:10,justifyContent:'center'}}>
+      <View style={{flexDirection:'row',alignItems:'center',gap:5}}>
+        {selected&&<Ionicons name="checkmark-circle" size={14} color={wash}/>}
+        <Text style={{color:selected?wash:ink,fontWeight:'600'}}>{title}</Text>
+      </View>
+    </TouchableOpacity>;
+  })}</View>;
+}
+function StatusTag({label,tone,ribbon=false,accessibilityLabel,rating}:{label:string;tone:PracticeTone;ribbon?:boolean;accessibilityLabel?:string;rating?:Rating}){
+  const {isDark}=useAppTheme();const {ink,wash}=practiceColours(tone,isDark);
+  return <View accessible accessibilityLabel={accessibilityLabel??label} style={{alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:5,maxWidth:'100%',backgroundColor:wash,borderRadius:5,borderLeftWidth:ribbon?3:0,borderLeftColor:ink,paddingHorizontal:7,paddingVertical:3}}>
+    {rating!==undefined&&<View style={{flexDirection:'row',gap:2}}>{[1,2,3,4,5].map(n=><View key={n} style={{width:3,height:9,borderRadius:1,backgroundColor:n<=rating?ink:'transparent',borderWidth:n<=rating?0:0.7,borderColor:ink}}/>)}</View>}
+    <Text style={{flexShrink:1,color:ink,fontSize:11,fontWeight:'600'}}>{label}</Text>
+  </View>;
 }
 function useAction() {
   const lock=useRef(false); const [busy,setBusy]=useState(false);
@@ -115,13 +136,26 @@ function DateField({label,value,onChange}:{label:string;value:string;onChange:(s
 }
 function TargetRow({target:t,onOpen,onStart,busy,showTitle=false,current=false,plannedMinutes}:{target:Target;onOpen:()=>void;onStart:()=>void;busy:boolean;showTitle?:boolean;current?:boolean;plannedMinutes?:string}){
   const {colors}=useAppTheme();const p=practice.planning(t);const parts=JSON.parse(t.parts_json) as string[]|null;
-  return <View style={{gap:4,paddingVertical:4}}><View style={styles.line}><TouchableOpacity accessibilityRole="button" disabled={current} onPress={onOpen} style={{flex:1,gap:2}}>
-    <Text style={{fontSize:showTitle?18:16,fontWeight:'700',color:colors.text}}>{showTitle?t.title:t.label}{current?' · Editing':''}</Text>
-    {showTitle&&!!t.composer&&<Body muted>{t.composer}</Body>}
-    {(showTitle||t.start_page!==null||parts)&&<Body muted>{[showTitle?t.label:null,t.start_page!==null?`pp. ${t.start_page}–${t.end_page}`:null,parts?parts.join(' + ').replace(/-/g,' '):null].filter(Boolean).join(' · ')}</Body>}
-    </TouchableOpacity>{!t.archived&&<IconAction icon="play-circle" label={`Practise ${t.label}`} onPress={onStart} disabled={busy}/>}</View>
-    <View style={{flexDirection:'row',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}><Text style={{color:p.overdueDays&&!t.archived?colors.danger:colors.secondaryText,fontSize:13}}>{t.archived?'Archived':p.overdueDays?`Overdue · ${p.overdueDays}d`:p.isDue?'Due today':`Next ${dayLabel(p.dueOn)}`}{p.reason==='performance-deadline'?' · Deadline':''}</Text><Body muted>{plannedMinutes?`${plannedMinutes} min planned`:phaseName(t.phase)}{t.priority!=='normal'?' · '+priorityLabel(t.priority)+' priority':''}</Body></View>
-    {t.proficiency!==null?<><Bar fraction={t.proficiency/5}/><Body muted>Self-rated proficiency · {t.proficiency}/5</Body></>:<Body muted>Proficiency not rated</Body>}
+  const details=[showTitle?t.label:null,t.start_page!==null?(`pp. ${t.start_page}–${t.end_page}`):null,parts?parts.join(' + ').replace(/-/g,' '):null].filter(Boolean).join(' · ');
+  const dueLabel=t.archived?'Archived':p.overdueDays?`Overdue · ${p.overdueDays}d`:p.isDue?'Due today':`Next ${dayLabel(p.dueOn)}`;
+  const accessibilityLabel=[showTitle?t.title:t.label,showTitle?t.composer:null,current?'Editing':null,phaseName(t.phase),details,dueLabel,p.reason==='performance-deadline'?'Deadline':null,plannedMinutes?`${plannedMinutes} minutes planned`:null,t.difficulty!==null?DIFFICULTY[t.difficulty]+' difficulty':null,t.proficiency!==null?`Self-rated proficiency: ${PROFICIENCY[t.proficiency]}, ${t.proficiency} of 5`:'Proficiency not rated',priorityLabel(t.priority)+' priority'].filter(Boolean).join(', ');
+  return <View style={{flexDirection:'row',alignItems:'center',gap:6,paddingVertical:4}}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{disabled:current}} disabled={current} onPress={onOpen} style={{flex:1,minWidth:0,gap:3,minHeight:44,justifyContent:'center'}}>
+      <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',columnGap:8,rowGap:3}}>
+        <Text style={{flexShrink:1,fontSize:showTitle?18:15,fontWeight:'700',color:colors.text}}>{showTitle?t.title:t.label}{current?' · Editing':''}</Text>
+        <StatusTag label={phaseName(t.phase)} tone={phaseTone(t.phase)} ribbon/>
+      </View>
+      {showTitle&&!!t.composer&&<Text style={{color:colors.secondaryText,fontSize:13}}>{t.composer}</Text>}
+      {!!details&&<Text style={{color:colors.secondaryText,fontSize:13}}>{details}</Text>}
+      <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',columnGap:6,rowGap:3}}>
+        <Text style={{color:p.overdueDays&&!t.archived?colors.danger:colors.secondaryText,fontSize:13}}>{dueLabel}{p.reason==='performance-deadline'?' · Deadline':''}</Text>
+        {!!plannedMinutes&&<Text style={{color:colors.secondaryText,fontSize:12}}>{plannedMinutes} min planned</Text>}
+        {t.difficulty!==null&&<StatusTag label={DIFFICULTY[t.difficulty]+' difficulty'} tone={difficultyTone(t.difficulty)}/>}
+        {t.proficiency!==null?<StatusTag label={PROFICIENCY[t.proficiency]+' · '+t.proficiency+'/5'} tone={proficiencyTone(t.proficiency)} rating={t.proficiency} accessibilityLabel={'Self-rated proficiency: '+PROFICIENCY[t.proficiency]+', '+t.proficiency+' of 5'}/>:<Text style={{fontSize:12,color:colors.secondaryText}}>Proficiency not rated</Text>}
+        {t.priority!=='normal'&&<StatusTag label={priorityLabel(t.priority)+' priority'} tone={priorityTone(t.priority)}/>}
+      </View>
+    </TouchableOpacity>
+    {!t.archived&&<IconAction icon="play-circle" label={`Practise ${t.label}`} onPress={onStart} disabled={busy}/>}
   </View>;
 }
 function ScoreHeader({item,target,onOpen}:{item?:MusicItemWithAllData;target:Target;onOpen:()=>void}){
@@ -274,7 +308,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       {collection&&<>
         {collection.syncError&&<Card><Text style={{color:colors.warning}}>Setlist refresh failed: {collection.syncError} Showing the last saved programme.</Text></Card>}
         <View style={{flexDirection:'row',gap:8}}>{stat(String(memberTargets.filter(t=>practice.planning(t).isDue).length),'Due targets')}{stat(readiness===null?'—':readiness+'%','Rated proficiency')}{stat(collection.planned_minutes+' min','Planned time')}</View>
-        <Card><View style={styles.line}><View style={{flex:1,gap:4}}><Body muted>Performance deadline</Body><Heading>{collection.deadline_on?dayLabel(collection.deadline_on):'Not set'}</Heading></View><View style={{alignItems:'flex-end',gap:4}}><Body muted>Priority</Body><Heading>{priorityLabel(collection.priority)}</Heading></View></View>
+        <Card><View style={styles.line}><View style={{flex:1,gap:4}}><Body muted>Performance deadline</Body><Heading>{collection.deadline_on?dayLabel(collection.deadline_on):'Not set'}</Heading></View><View style={{alignItems:'flex-end',gap:4}}><Body muted>Priority</Body><StatusTag label={priorityLabel(collection.priority)} tone={priorityTone(collection.priority)}/></View></View>
           {readiness!==null&&<Bar fraction={readiness/100}/>}<Body muted>{ratedMembers.length} of {memberTargets.length} active targets rated · {plural(collection.members.length,'programme entry','programme entries')}</Body>
           {collection.members.some(m=>targetById.get(m.target_id)?.archived)&&<Body muted>Archived targets are excluded from practice plans.</Body>}
         </Card>
@@ -318,7 +352,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
     </PracticeFormScroll></Sheet>}
     {editRep&&collection&&<Sheet title="Repertoire settings" onClose={()=>setEditRep(false)}><PracticeFormScroll style={{maxHeight:500,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:16}}>
       {collection.kind!=='linked'&&<Field label="Name" value={repName} onChange={setRepName}/>}
-      <Body>Priority</Body><Options<Priority> values={PRIORITIES} value={repPriority} onChange={setRepPriority} label={priorityLabel}/>
+      <Body>Priority</Body><Options<Priority> values={PRIORITIES} value={repPriority} onChange={setRepPriority} label={priorityLabel} tone={priorityTone}/>
       <DateField label="Performance deadline" value={repDeadline} onChange={setRepDeadline}/>
       <Field label="Planned practice minutes" value={repMinutes} onChange={setRepMinutes} number/>
       <Button label="Save settings" selected disabled={action.busy} onPress={()=>void action.run(async()=>{await reps.saveRepertoire(collection.id,{name:repName,priority:repPriority,deadline_on:repDeadline||null,planned_minutes:Number(repMinutes),archived:collection.archived});await refresh();setEditRep(false);})}/>
@@ -386,10 +420,10 @@ export function PracticeProfileScreen({route,navigation}:ProfileProps){
   return <Page>{scoreItem?<MusicItemCard item={scoreItem} practiceHeader displayPageCount={scoreItem.metadata?.page_count||null}/>:<><Heading>{t.title}</Heading>{!!t.composer&&<Body muted>{t.composer}</Body>}</>}
     <Card><Heading>Practice targets</Heading>{siblings.map(v=><TargetRow key={v.id} target={reps.contextualTarget(v,contexts,practice.localToday())} current={v.id===t.id} onOpen={()=>{if(v.id!==t.id)navigation.push('PracticeProfile',{targetId:v.id});}} onStart={()=>void action.run(async()=>{if(v.id===t.id)await save();openReader(navigation,v,await practice.startSession(v));})} busy={action.busy}/>)}<Button label="+ Add practice target" onPress={()=>{setLabel('');setFrom('');setTo('');setPart(0);setShowAdd(true);}}/></Card>
     <Heading>{t.label} · profile</Heading><Body muted>{profileScheduleLabel(t.last_reviewed_on,t.retention_interval_days,dayLabel(p.dueOn),p.isDue)}</Body>
-    <Card><Heading>Learning</Heading><Body>Learning phase</Body><Options values={PHASES} value={fields.phase} onChange={v=>update('phase',v)} label={phaseName}/><Body muted>{PHASE_DESCRIPTIONS[fields.phase]}</Body>
-      <Body>Difficulty</Body><Options<Rating|null> values={[null,1,2,3,4,5]} value={fields.difficulty} onChange={v=>update('difficulty',v)} label={v=>DIFFICULTY[v??0]}/>
-      <Body>Proficiency (self-assessed)</Body><Options<Rating|null> values={[null,1,2,3,4,5]} value={fields.proficiency} onChange={v=>update('proficiency',v)} label={v=>PROFICIENCY[v??0]}/>
-    </Card><Card><Heading>Scheduling</Heading><Body>Priority</Body><Options<Priority> values={PRIORITIES} value={fields.priority} onChange={v=>update('priority',v)} label={priorityLabel}/>
+    <Card><Heading>Learning</Heading><Body>Learning phase</Body><Options values={PHASES} value={fields.phase} onChange={v=>update('phase',v)} label={phaseName} tone={phaseTone}/><Body muted>{PHASE_DESCRIPTIONS[fields.phase]}</Body>
+      <Body>Difficulty</Body><Options<Rating|null> values={[null,1,2,3,4,5]} value={fields.difficulty} onChange={v=>update('difficulty',v)} label={v=>DIFFICULTY[v??0]} tone={difficultyTone}/>
+      <Body>Proficiency (self-assessed)</Body><Options<Rating|null> values={[null,1,2,3,4,5]} value={fields.proficiency} onChange={v=>update('proficiency',v)} label={v=>PROFICIENCY[v??0]} tone={proficiencyTone}/>
+    </Card><Card><Heading>Scheduling</Heading><Body>Priority</Body><Options<Priority> values={PRIORITIES} value={fields.priority} onChange={v=>update('priority',v)} label={priorityLabel} tone={priorityTone}/>
       <DateField label="Override next practice date" value={override} onChange={setOverride}/>
     </Card><Card><Heading>Performance</Heading>
       <DateField label="Performance deadline" value={deadline} onChange={setDeadline}/>
