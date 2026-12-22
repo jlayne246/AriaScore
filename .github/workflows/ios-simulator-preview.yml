@@ -1,0 +1,49 @@
+name: iOS Simulator preview
+
+on:
+  push:
+    branches:
+      - feature/ios-document-scanning
+    paths:
+      - '.github/workflows/ios-simulator-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ariascore-eas-ios-simulator
+  cancel-in-progress: false
+
+jobs:
+  simulator:
+    if: github.ref == 'refs/heads/feature/ios-document-scanning'
+    name: EAS iOS simulator build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: eas-preview
+    defaults:
+      run:
+        working-directory: ariascore
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ariascore/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Verify iOS native scanner registration
+        run: |
+          npx --no-install expo-modules-autolinking resolve --platform apple --json > /tmp/apple-modules.json
+          node -e 'const m=require("/tmp/apple-modules.json"); if (!m.modules.some(x=>x.packageName==="ariascore-document-scanner")) throw new Error("VisionKit module missing");'
+      - name: Set up EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - name: Build iOS simulator app
+        run: eas build --platform ios --profile ios-simulator --non-interactive --wait
