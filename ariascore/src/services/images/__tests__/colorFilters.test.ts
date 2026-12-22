@@ -22,3 +22,12 @@ test("reader colours preserve black in sepia and invert paper and ink",()=>{
 });
 
 test("gentler defaults protect detail and music preset keeps dark ink",()=>{expect(defaultScanFilterStrength("enhanced")).toBe(0.55);expect(defaultScanFilterStrength("blackWhite")).toBe(0.5);expect(apply(scanFilterMatrix("music"),[0.2,0.2,0.2])[0]).toBeCloseTo(0.15);expect(apply(scanFilterMatrix("music"),[0.5,0.5,0.5])[0]).toBeCloseTo(0.555);});
+
+test("monochrome presets never leak source colour at partial or zero strength",()=>{
+  for(const filter of ["grayscale","blackWhite","music"] as const) {
+    for(const strength of [0,.25,.5,.75,1]) {
+      const [r,g,b]=apply(scanFilterMatrix(filter,strength),[.2,.75,.85]);
+      expect(r).toBeCloseTo(g);expect(g).toBeCloseTo(b);
+    }
+  }
+});

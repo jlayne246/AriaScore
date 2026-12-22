@@ -46,7 +46,7 @@ export async function createScannedScore(pages: ScanPage[], title: string, onPro
     const filter = page.filter ?? "original";
     const intensity = page.intensity ?? 1;
     let outputBytes: Uint8Array = bytes;
-    if (filter !== "original" && intensity > 0) {
+    if (filter !== "original" && (filter !== "enhanced" || intensity > 0)) {
       await new Promise<void>(resolve=>setTimeout(resolve,0));
       outputBytes = await renderScanFilter(bytes, jpeg, filter, intensity);
     }

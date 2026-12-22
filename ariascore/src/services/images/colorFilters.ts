@@ -30,7 +30,10 @@ export function scanFilterMatrix(filter: ScanFilter = "original", intensity = 1)
     : filter === "music" ? mono(1.35,-0.12)
     : filter === "enhanced" ? [1.65,0,0,0,-0.24, 0,1.65,0,0,-0.24, 0,0,1.65,0,-0.24, 0,0,0,1,0]
     : identity;
-  return identity.map((v,i)=>v+(target[i]-v)*t);
+  // Monochrome strength adjusts contrast, never saturation. At zero strength
+  // these presets still produce grayscale; Original is a separate comparison.
+  const base = filter === "grayscale" || filter === "blackWhite" || filter === "music" ? mono(1,0) : identity;
+  return base.map((v,i)=>v+(target[i]-v)*t);
 }
 export function readerColorMatrix(mode: ReaderPageColorMode): number[] {
   if(mode === "sepia") return [248/255,0,0,0,0, 0,240/255,0,0,0, 0,0,223/255,0,0, 0,0,0,1,0];

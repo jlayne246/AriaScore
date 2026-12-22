@@ -1,4 +1,4 @@
-import { selectedReviewIndex, selectionAfterRemoval } from "../../src/services/scanning/reviewSelection";
+import { selectedReviewIndex, selectionAfterRemoval, replaceReviewPage } from "../../src/services/scanning/reviewSelection";
 import { isDocumentScannerAvailable, scanDocuments, cancelDocumentScannerOpening } from "../../native/AriaScoreDocumentScanner";
 import Slider from "@react-native-community/slider";
 import FilteredPageImage from "../FilteredPageImage";
@@ -18,7 +18,7 @@ import { createScannedScore, inspectScanPage, validateScanBatch, MAX_SCAN_BYTES,
 
 type Result = { uri: string; originalFilename: string };
 type Props = { initialMode: "camera" | "photos"; onClose: () => void; onComplete: (result: Result) => void };
-type ReviewPage = ScanPage & { id: string };
+type ReviewPage = ScanPage & { id: string; source: "camera" | "native" | "photos" };
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 const removeTemp = (uri: string) => FS.deleteAsync(uri, { idempotent: true }).catch(() => {});
 const report = (e: unknown) => Alert.alert("Scan music", e instanceof Error ? e.message : "Unable to complete this action.");
@@ -37,8 +37,10 @@ function IconAction({ icon, label, onPress, disabled = false, destructive = fals
   </TouchableOpacity>;
 }
 
-function Capture({ onPhoto, onDone, enabled, count, onBusy }: {
+function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaking, latest, onUndo, onImport, onNative, busyExternal, error }: {
   onPhoto: (uri: string) => Promise<void>; onDone: () => void; enabled: boolean; count: number; onBusy: (busy: boolean) => void;
+  mode: "single" | "batch"; onMode: (mode: "single" | "batch") => void; retaking: boolean;
+  latest?: ReviewPage; onUndo: () => void; onImport: () => void; onNative?: () => void; busyExternal: boolean; error: string;
 }) {
   const device = useCameraDevice("back");
   const permission = useCameraPermission();
@@ -46,51 +48,81 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy }: {
   const [active, setActive] = useState(AppState.currentState === "active");
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState(false);
+  const [zoom, setZoom] = useState(1);
   const lock = useRef(false);
+  const zoomValue = device ? Math.max(device.minZoom, Math.min(device.maxZoom, zoom)) : 1;
+  const blocked = busy || busyExternal;
   useEffect(() => {
     const s = AppState.addEventListener("change", state => { setActive(state === "active"); if (state !== "active") setReady(false); });
     return () => s.remove();
   }, []);
   async function capture() {
-    if (lock.current || !enabled || !active || !ready) return;
+    if (lock.current || !enabled || !active || !ready || busyExternal) return;
     lock.current = true; setBusy(true); onBusy(true);
     try {
-      const photo = await photoOutput.capturePhotoToFile({ flashMode: "off" }, {});
+      const photo = await photoOutput.capturePhotoToFile({ flashMode: flash && device?.hasFlash ? "on" : "off" }, {});
       const uri = photo.filePath.startsWith("file://") ? photo.filePath : "file://" + photo.filePath;
       try { await onPhoto(uri); } catch (e) { await removeTemp(uri); throw e; }
     } catch (e) { report(e); }
     finally { lock.current = false; setBusy(false); onBusy(false); }
   }
+  const tool = (icon: IconName, label: string, action: () => void, disabled = false, selected = false) =>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,selected}} disabled={disabled} onPress={action}
+      style={{alignItems:"center",justifyContent:"center",gap:4,minHeight:46,minWidth:48,opacity:disabled?0.35:1}}>
+      <Ionicons name={icon} size={23} color={selected?"#8acbff":"white"}/>
+      <Text style={{color:"white",fontSize:11}}>{label}</Text>
+    </TouchableOpacity>;
   return <View style={styles.capture}>
+    <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-around",paddingHorizontal:10,paddingVertical:5}}>
+      {tool(flash?"flash":"flash-off-outline","Flash",()=>setFlash(v=>!v),blocked||!device?.hasFlash,flash)}
+      {tool("remove-circle-outline","Zoom out",()=>setZoom(z=>Math.max(device?.minZoom??1,z-0.5)),blocked||!device||zoomValue<=device.minZoom)}
+      <Text style={{color:"white",fontVariant:["tabular-nums"]}}>{zoomValue.toFixed(1)}×</Text>
+      {tool("add-circle-outline","Zoom in",()=>setZoom(z=>Math.min(device?.maxZoom??1,3,z+0.5)),blocked||!device||zoomValue>=Math.min(device.maxZoom,3))}
+    </View>
     {permission.hasPermission && device ? <View style={{ flex: 1 }}>
-      <Camera style={StyleSheet.absoluteFill} device={device} isActive={active} outputs={[photoOutput]}
+      <Camera style={StyleSheet.absoluteFill} device={device} isActive={active&&!busyExternal} outputs={[photoOutput]} zoom={zoomValue}
         onStarted={() => setReady(true)} onStopped={() => setReady(false)} onError={report} />
       <View pointerEvents="none" style={styles.frame} />
+      <View pointerEvents="none" style={{position:"absolute",top:10,alignSelf:"center",backgroundColor:"#222d",borderRadius:15,paddingHorizontal:12,paddingVertical:6}}>
+        <Text style={{color:"#ddd",fontSize:12}}>Auto detection · Coming soon</Text>
+      </View>
     </View> : <View style={styles.cameraMessage}>
       <Ionicons name="camera-outline" size={46} color="white" />
-      <Text style={styles.cameraText}>{!permission.hasPermission ? "Allow camera access to photograph music. If previously denied, enable Camera in Android settings." : "Rear camera unavailable."}</Text>
+      <Text style={styles.cameraText}>{!permission.hasPermission ? "Allow camera access to photograph music. If previously denied, enable Camera in device settings." : "Rear camera unavailable."}</Text>
       {permission.canRequestPermission && <TouchableOpacity onPress={() => void permission.requestPermission().catch(report)}>
         <Text style={{ color: "#8acbff", textAlign: "center", padding: 12 }}>Allow camera</Text>
       </TouchableOpacity>}
     </View>}
-    <Text style={[styles.cameraText, { paddingTop: 14 }]}>{enabled ? "Keep the entire page flat and visible." : "Import limit reached. Review your pages."}</Text>
+    {!!error && <Text accessibilityRole="alert" style={{color:"#ffd18a",padding:8,textAlign:"center"}}>{error}</Text>}
+    <Text style={[styles.cameraText, { paddingTop: 8 }]}>{retaking?"Retake this page":enabled ? "Keep the entire page flat and visible." : "Import limit reached. Review your pages."}</Text>
+    {!retaking && <View style={{flexDirection:"row",alignSelf:"center",backgroundColor:"#333",borderRadius:20,padding:3,marginTop:8}}>
+      {(["single","batch"] as const).map(value=><TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked:mode===value}} disabled={blocked} onPress={()=>onMode(value)} style={{paddingVertical:7,paddingHorizontal:22,borderRadius:18,backgroundColor:mode===value?"#555":"transparent"}}>
+        <Text style={{color:"white",fontWeight:mode===value?"600":"400"}}>{value==="single"?"Single":"Batch"}</Text>
+      </TouchableOpacity>)}
+    </View>}
     <View style={styles.captureControls}>
-      <View style={{ flex: 1, alignItems: "center" }}><Text style={{ color: "white", fontWeight: "600" }}>{count}</Text><Text style={{ color: "#c8c8c8", fontSize: 12 }}>Pages</Text></View>
+      <View style={{flex:1,alignItems:"center"}}>{tool("arrow-undo-outline","Undo",onUndo,blocked||!latest||retaking)}</View>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Capture page"
-        disabled={busy || !enabled || !device || !permission.hasPermission || !active || !ready} onPress={() => void capture()}
-        style={[styles.shutter, { opacity: busy || !enabled || !ready ? 0.5 : 1 }]}>
-        {busy ? <ActivityIndicator color="#111" /> : <View style={styles.shutterInner} />}
+        disabled={blocked || !enabled || !device || !permission.hasPermission || !active || !ready} onPress={() => void capture()}
+        style={[styles.shutter, { opacity: blocked || !enabled || !ready ? 0.5 : 1 }]}>
+        {busy ? <ActivityIndicator color="white" /> : <View style={styles.shutterInner} />}
       </TouchableOpacity>
-      <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={onDone} style={{ flex: 1, alignItems: "center", gap: 5 }}>
-        <Ionicons name="checkmark-circle-outline" size={25} color="white" />
-        <Text style={{ color: "white", fontSize: 13 }}>Review</Text>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={retaking?"Cancel retake":"Review pages"} disabled={blocked||(!retaking&&!count)} onPress={onDone} style={{ flex: 1, alignItems: "center", gap: 4,opacity:blocked||(!retaking&&!count)?0.4:1 }}>
+        {latest&&!retaking?<Image source={{uri:latest.uri}} resizeMode="contain" resizeMethod="resize" style={{width:40,height:46,backgroundColor:"#eee",borderRadius:4}}/>:<Ionicons name={retaking?"close-circle-outline":"checkmark-circle-outline"} size={25} color="white" />}
+        <Text style={{ color: "white", fontSize: 13 }}>{retaking?"Cancel":`Review · ${count}`}</Text>
       </TouchableOpacity>
     </View>
+    {!retaking && <View style={{flexDirection:"row",justifyContent:"space-evenly",paddingBottom:6}}>
+      {tool("images-outline","Import photos",onImport,blocked||!enabled)}
+      {!!onNative&&tool("scan-outline","Native scanner",onNative,blocked||!enabled)}
+      {tool("timer-outline","Auto capture · Soon",()=>{},true)}
+    </View>}
   </View>;
 }
 
-function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove, onFilter, onApplyAll, disabled }: {
-  page: ReviewPage; index: number; count: number; disabled: boolean; onReorder: (delta:number)=>void; onRemove:()=>void; onRotate: () => void; onMove: (delta: number) => void; onFilter: (filter: ScanFilter, intensity: number) => void; onApplyAll: () => void;
+function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove, onRetake, onFilter, onApplyAll, disabled }: {
+  page: ReviewPage; index: number; count: number; disabled: boolean; onReorder: (delta:number)=>void; onRemove:()=>void; onRetake:()=>void; onRotate: () => void; onMove: (delta: number) => void; onFilter: (filter: ScanFilter, intensity: number) => void; onApplyAll: () => void;
 }) {
   const { colors } = useAppTheme();
   const {width:screenWidth,height:screenHeight}=useWindowDimensions();
@@ -102,7 +134,7 @@ function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove
   const [viewport, setViewport] = useState({ width: 1, height: 1 });
   const landscape = page.rotation % 180 !== 0;
   const w = viewport.width * zoom, h = viewport.height * zoom;
-  const showOriginal = filter === "original" || intensity === 0 || before;
+  const showOriginal = filter === "original" || (filter === "enhanced" && intensity === 0) || before;
   const swipe = useMemo(()=>PanResponder.create({
     onMoveShouldSetPanResponder: (_,g)=>!disabled && zoom===1 && Math.abs(g.dx)>14 && Math.abs(g.dx)>Math.abs(g.dy)*1.4,
     onPanResponderRelease: (_,g)=>{if(Math.abs(g.dx)>45)onMove(g.dx<0?1:-1);},
@@ -117,6 +149,7 @@ function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove
       <Text style={{flex:1,color:colors.text,fontSize:15,fontWeight:"600"}}>Page {index+1} of {count}</Text>
       <IconAction icon="arrow-back-outline" label="Move page earlier" disabled={disabled||index===0} onPress={()=>onReorder(-1)}/>
       <IconAction icon="arrow-forward-outline" label="Move page later" disabled={disabled||index===count-1} onPress={()=>onReorder(1)}/>
+      <IconAction icon="camera-outline" label="Retake page" disabled={disabled} onPress={onRetake}/>
       <IconAction icon="refresh-outline" label="Rotate clockwise" disabled={disabled} onPress={onRotate}/>
       <IconAction icon="trash-outline" label="Remove page" disabled={disabled} destructive onPress={onRemove}/>
     </View>
@@ -146,6 +179,7 @@ function PagePreview({ page, index, count, onRotate, onMove, onReorder, onRemove
         <Slider style={{flex:1,height:38}} minimumValue={0} maximumValue={1} step={0.05} value={intensity} disabled={disabled||filter==="original"} minimumTrackTintColor={colors.accent} thumbTintColor={colors.accent} onValueChange={v=>{setBefore(false);onFilter(filter,v);}} accessibilityLabel="Filter strength"/>
         <Text style={{color:colors.text,width:42,textAlign:"right"}}>{Math.round(intensity*100)}%</Text>
       </View>
+      <View style={{flexDirection:"row",alignItems:"center",gap:7,opacity:0.5}}><Ionicons name="crop-outline" color={colors.secondaryText} size={17}/><Text style={{color:colors.secondaryText,fontSize:12}}>Crop & perspective correction · Coming soon</Text></View>
       {count>1 && <TouchableOpacity disabled={disabled} onPress={onApplyAll} style={{alignSelf:"flex-end",padding:6}}><Text style={{color:colors.accent,fontWeight:"600"}}>Apply to all pages</Text></TouchableOpacity>}
     </ScrollView>
     </View>
@@ -167,12 +201,15 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const compactLandscape=width>650 && height<650;
   const columns = width < 352 ? 1 : Math.max(2, Math.min(5, Math.floor((width - 32 + 12) / 196)));
   const cardWidth = (width - 32 - (columns - 1) * 12) / columns;
-  const [camera, setCamera] = useState(initialMode === "camera" && !isDocumentScannerAvailable);
-  const [scannerOpening, setScannerOpening] = useState(initialMode === "camera" && isDocumentScannerAvailable);
+  const [camera, setCamera] = useState(initialMode === "camera");
+  const [scannerOpening, setScannerOpening] = useState(false);
   const [scannerError, setScannerError] = useState("");
   const scanning = useRef(false);
   const mounted = useRef(true);
   const [cameraBusy, setCameraBusy] = useState(false);
+  const [captureMode,setCaptureMode] = useState<"single"|"batch">("batch");
+  const [retakeId,setRetakeId] = useState<string|null>(null);
+  const [capturedIds,setCapturedIds] = useState<string[]>([]);
   const [pages, setPages] = useState<ReviewPage[]>([]);
   const pagesRef = useRef<ReviewPage[]>([]);
   const owned = useRef(new Set<string>());
@@ -190,14 +227,19 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const totalBytes = pages.reduce((n, p) => n + p.size, 0);
   const limitReached = pages.length >= MAX_SCAN_PAGES || totalBytes >= MAX_SCAN_BYTES;
   const update = (next: ReviewPage[]) => { pagesRef.current = next; setPages(next); };
-  const makePage = async (uri: string): Promise<ReviewPage> => ({ ...await inspectScanPage(uri), id: String(++sequence.current) });
+  const makePage = async (uri: string, source: ReviewPage["source"]): Promise<ReviewPage> => ({ ...await inspectScanPage(uri), id: String(++sequence.current), source });
+  const openCamera = (id: string|null = null) => { setScannerError(""); setRetakeId(id); setCapturedIds([]); setCamera(true); };
+  const finishCamera = () => { setRetakeId(null); setCamera(false); setViewMode("page"); };
+  const releasePage = (page:ReviewPage,next:ReviewPage[]) => {
+    if(!next.some(p=>p.uri===page.uri)&&owned.current.delete(page.uri)) void removeTemp(page.uri);
+  };
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; for (const uri of owned.current) void removeTemp(uri); };
   }, []);
   const scan = async (initial = false) => {
     if (lock.current) return;
-    if (!isDocumentScannerAvailable) { setCamera(true); return; }
+    if (!isDocumentScannerAvailable) { openCamera(); return; }
     const current = pagesRef.current;
     const remainingPages = MAX_SCAN_PAGES - current.length;
     const remainingBytes = MAX_SCAN_BYTES - current.reduce((n,p)=>n+p.size,0);
@@ -215,10 +257,10 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       } else {
         for (const uri of uris) { owned.current.add(uri); newOwned.push(uri); }
         setBusy("Preparing scanned pages…");
-        const candidates = await Promise.all(uris.map(makePage));
+        const candidates = await Promise.all(uris.map(uri=>makePage(uri,"native")));
         if (!mounted.current) return;
         const next = [...pagesRef.current, ...candidates];
-        validateScanBatch(next); update(next); setPreviewId(candidates[0]?.id ?? null);
+        validateScanBatch(next); update(next); setPreviewId(candidates[0]?.id ?? null); finishCamera();
       }
     } catch (e) {
       for (const uri of newOwned) { owned.current.delete(uri); void removeTemp(uri); }
@@ -234,10 +276,21 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const capture = async (uri: string) => {
     owned.current.add(uri);
     try {
-      const page = await makePage(uri);
-      const next = [...pagesRef.current, page];
-      validateScanBatch(next); update(next);
-      if(next.length===1) setPreviewId(page.id);
+      const page = await makePage(uri,"camera");
+      if (!mounted.current) { owned.current.delete(uri); await removeTemp(uri); return; }
+      const current = pagesRef.current;
+      if (retakeId) {
+        const previous = current.find(p=>p.id===retakeId);
+        if(!previous) throw new Error("Page is no longer available.");
+        const replacement = {...page,id:previous.id,filter:previous.filter,intensity:previous.intensity};
+        const next = replaceReviewPage(current,retakeId,replacement);
+        validateScanBatch(next); update(next); releasePage(previous,next);
+        setPreviewId(previous.id); finishCamera();
+      } else {
+        const next = [...current,page]; validateScanBatch(next); update(next);
+        setPreviewId(page.id); setCapturedIds(ids=>[...ids,page.id]);
+        if(captureMode==="single") finishCamera();
+      }
     } catch (e) { owned.current.delete(uri); throw e; }
   };
   const choose = async (initial = false) => {
@@ -255,7 +308,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
             owned.current.add(asset.uri); newOwned.push(asset.uri);
           }
         }
-        const candidates = await Promise.all(result.assets.map(asset => makePage(asset.uri)));
+        const candidates = await Promise.all(result.assets.map(asset => makePage(asset.uri,"photos")));
         const next = [...pagesRef.current, ...candidates];
         validateScanBatch(next); update(next); setPreviewId(candidates[0]?.id ?? null);
       }
@@ -278,7 +331,9 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     const current = pagesRef.current;
     setPreviewId(selectionAfterRemoval(current,selectedId??null,page.id));
     const next = current.filter(p => p.id !== page.id); update(next);
-    if (!next.some(p => p.uri === page.uri) && owned.current.delete(page.uri)) void removeTemp(page.uri);
+    releasePage(page,next);
+    setCapturedIds(ids=>ids.filter(id=>id!==page.id));
+    if(!next.length && page.source!=="photos" && !camera) openCamera();
   };
   const close = () => {
     if (scanning.current) {
@@ -286,6 +341,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       return;
     }
     if (cameraBusy || lock.current) return;
+    if (camera && retakeId) { finishCamera(); return; }
     if (!pages.length) { onClose(); return; }
     Alert.alert("Discard scan?", "Unsaved pages will be removed.", [{ text: "Keep editing", style: "cancel" }, { text: "Discard", style: "destructive", onPress: onClose }]);
   };
@@ -308,9 +364,9 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       placeholder="Score title (optional)" placeholderTextColor={colors.tertiaryText}
       style={[styles.input, {flex:compactLandscape?1:undefined,backgroundColor:colors.surface,color:colors.text,borderColor:colors.border}]}/>
     <View style={{flexDirection:"row",gap:8,alignItems:"center",flex:compactLandscape?1:undefined}}>
-      {addAction(isDocumentScannerAvailable?"Scan pages":"Take photos","scan-outline",()=>void scan())}
+      {addAction("Scan pages","camera-outline",()=>openCamera())}
       {addAction("Import photos","images-outline",()=>void choose())}
-      {isDocumentScannerAvailable && <IconAction icon="camera-outline" label="Use basic camera instead" disabled={!!busy||limitReached} onPress={()=>{setScannerError("");setCamera(true);}}/>}
+      {isDocumentScannerAvailable && <IconAction icon="scan-outline" label="Use native document scanner" disabled={!!busy||limitReached} onPress={()=>void scan()}/>}
     </View>
     </View>
     {!!scannerError && <Text accessibilityRole="alert" style={{color:colors.warning}}>{scannerError}</Text>}
@@ -325,7 +381,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     if (pickerShown.current) return;
     pickerShown.current = true;
     if (initialMode === "photos") void choose(true);
-    else if (isDocumentScannerAvailable) void scan(true);
+
   }} onRequestClose={close}>
     <SafeAreaProvider>
     <SafeAreaView edges={["top","bottom","left","right"]} style={{ flex: 1, backgroundColor: colors.background }}>
@@ -340,8 +396,11 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       {scannerOpening ? <View style={{ flex:1,justifyContent:"center",alignItems:"center",gap:12,padding:24 }}>
         <ActivityIndicator color={colors.accent}/>
         <Text style={{color:colors.text,fontWeight:"600"}}>{busy || "Opening document scanner…"}</Text>
-        <Text style={{color:colors.secondaryText,textAlign:"center"}}>The first scan may take a little longer while Google Play services prepares the scanner.</Text>
-      </View> : startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} onDone={() => setCamera(false)} enabled={!limitReached} count={pages.length} onBusy={setCameraBusy}/> : <>
+        <Text style={{color:colors.secondaryText,textAlign:"center"}}>The first scan may take a little longer while the native scanner prepares.</Text>
+      </View> : startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} onDone={finishCamera} enabled={!!retakeId||!limitReached} count={pages.length} onBusy={setCameraBusy}
+        mode={captureMode} onMode={setCaptureMode} retaking={!!retakeId} latest={pages.find(p=>p.id===capturedIds[capturedIds.length-1])}
+        onUndo={()=>{const page=pagesRef.current.find(p=>p.id===capturedIds[capturedIds.length-1]);if(page)remove(page);}}
+        onImport={()=>void choose()} onNative={isDocumentScannerAvailable?()=>void scan():undefined} busyExternal={!!busy} error={scannerError}/> : <>
         {reviewHeader}
         {!pages.length ? <View style={{flex:1,alignItems:"center",justifyContent:"center",padding:24,gap:10}}>
           <Ionicons name="document-outline" size={38} color={colors.tertiaryText}/>
@@ -352,7 +411,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
             onRotate={()=>rotate(selectedPage.id)}
             onMove={delta=>{const next=pages[previewIndex+delta];if(next)setPreviewId(next.id);}}
             onReorder={delta=>move(previewIndex,delta)}
-            onRemove={()=>remove(selectedPage)}
+            onRemove={()=>remove(selectedPage)} onRetake={()=>openCamera(selectedPage.id)}
             onFilter={(filter,intensity)=>update(pagesRef.current.map(p=>p.id===selectedPage.id?{...p,filter,intensity}:p))}
             onApplyAll={()=>{const current=pagesRef.current.find(p=>p.id===selectedPage.id);if(current)update(pagesRef.current.map(p=>({...p,filter:current.filter,intensity:current.intensity})));}}/>
         : <FlatList key={columns} data={pages} numColumns={columns} keyExtractor={p => p.id}

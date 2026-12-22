@@ -58,3 +58,10 @@ test("accepts a large batch and rejects only the new safety thresholds",async()=
 });
 
 test("only filtered pages are processed before PDF embedding",async()=>{mockFiles.set("a",png);mockFiles.set("b",png);await createScannedScore([page("a"),{...page("b",90),filter:"enhanced",intensity:0.5}],"Filtered",()=>{});expect(mockFilter).toHaveBeenCalledTimes(1);expect(mockFilter).toHaveBeenCalledWith(png,false,"enhanced",0.5);const pdf=await PDFDocument.load(mockOutput!);expect(pdf.getPages().map(p=>p.getRotation().angle)).toEqual([0,90]);});
+
+test("zero-strength monochrome remains grayscale in the exported PDF",async()=>{
+  mockFiles.set("a",png);mockFiles.set("b",png);
+  await createScannedScore([{...page("a"),filter:"blackWhite",intensity:0},{...page("b"),filter:"enhanced",intensity:0}],"Monochrome",()=>{});
+  expect(mockFilter).toHaveBeenCalledTimes(1);
+  expect(mockFilter).toHaveBeenCalledWith(png,false,"blackWhite",0);
+});
