@@ -2,13 +2,18 @@ import { selectedReviewIndex, selectionAfterRemoval, replaceReviewPage } from ".
 import { isDocumentScannerAvailable, scanDocuments, cancelDocumentScannerOpening } from "../../native/AriaScoreDocumentScanner";
 import Slider from "@react-native-community/slider";
 import FilteredPageImage from "../FilteredPageImage";
+import Svg,{Polygon} from "react-native-svg";
+import {renderCropPreview} from "../../src/services/scanning/scanCropRenderer";
+import {detectPreviewPage,detectCapturedPage} from "../../src/services/scanning/scanPageDetection";
+import {similarQuads,smoothQuad} from "../../src/services/scanning/pageDetection";
+import type {CropQuad} from "../../src/services/scanning/cropGeometry";
 import ScanCropEditor from "./ScanCropEditor";
 import ScanGridThumbnail, { type ThumbnailCache } from "./ScanGridThumbnail";
 import { Image as ExpoImage } from "expo-image";
 import { scanFilters, scanFilterMatrix, defaultScanFilterStrength, type ScanFilter } from "../../src/services/images/colorFilters";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator, Alert, AppState, FlatList, Image, Modal, PanResponder, ScrollView,
+  ActivityIndicator, Alert, AppState, FlatList, Image, Modal, PanResponder, Platform, ScrollView,
   StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -41,8 +46,8 @@ function IconAction({ icon, label, onPress, disabled = false, destructive = fals
   </TouchableOpacity>;
 }
 
-function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaking, latest, onUndo, onImport, onNative, busyExternal, error }: {
-  onPhoto: (uri: string) => Promise<void>; onDone: () => void; enabled: boolean; count: number; onBusy: (busy: boolean) => void;
+function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaking, latest, onUndo, onImport, onNative, busyExternal, error, autoDetect, onAutoDetect }: {
+  onPhoto: (uri: string,autoDetect:boolean) => Promise<void>; autoDetect:boolean; onAutoDetect:(enabled:boolean)=>void; onDone: () => void; enabled: boolean; count: number; onBusy: (busy: boolean) => void;
   mode: "single" | "batch"; onMode: (mode: "single" | "batch") => void; retaking: boolean;
   latest?: ReviewPage; onUndo: () => void; onImport: () => void; onNative?: () => void; busyExternal: boolean; error: string;
 }) {
@@ -69,6 +74,40 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   const outputs = useMemo(()=>[photoOutput],[photoOutput]);
   const zoomValue = device ? Math.max(device.minZoom, Math.min(device.maxZoom, zoom)) : 1;
   const blocked = busy || busyExternal || zooming;
+  const [viewport,setViewport]=useState({width:0,height:0});
+  const viewportRatio=viewport.height?viewport.width/viewport.height:0;
+  const [outline,setOutline]=useState<CropQuad>();
+  const [snapshotUnavailable,setSnapshotUnavailable]=useState(false);
+  const inFlight=useRef(false);
+  useEffect(()=>{
+    setOutline(undefined);
+    if(!autoDetect||Platform.OS!=="android"||!ready||!active||blocked||!viewportRatio||snapshotUnavailable)return;
+    let stopped=false,timer:ReturnType<typeof setTimeout>|undefined,previous:CropQuad|undefined,stable:CropQuad|undefined,failures=0;
+    const tick=async()=>{
+      const camera=cameraRef.current;
+      if(stopped)return;
+      if(camera&&readyRef.current&&!lock.current&&!zoomLock.current&&!inFlight.current){
+        inFlight.current=true;
+        try{
+          const found=await detectPreviewPage(camera,viewportRatio);
+          if(stopped)return;
+          failures=0;
+          if(!found){previous=undefined;stable=undefined;setOutline(undefined);}
+          else if(previous&&similarQuads(previous,found)){
+            stable=stable&&similarQuads(stable,found)?smoothQuad(stable,found):found;
+            setOutline(stable);previous=found;
+          }else{previous=found;stable=undefined;setOutline(undefined);}
+        }catch{
+          if(!stopped){previous=undefined;stable=undefined;setOutline(undefined);if(++failures>=3)setSnapshotUnavailable(true);}
+        }finally{inFlight.current=false;}
+      }
+      if(!stopped)timer=setTimeout(()=>void tick(),400);
+    };
+    timer=setTimeout(()=>void tick(),200);
+    return ()=>{stopped=true;if(timer)clearTimeout(timer);};
+  },[autoDetect,ready,active,blocked,viewportRatio,snapshotUnavailable,zoom]);
+  const liveDetection=autoDetect&&Platform.OS==="android"&&!snapshotUnavailable;
+
   const markStopped = () => { readyRef.current=false; setReady(false); };
   const markPreviewStarted = () => {
     readyRef.current=true; setReady(true); setCameraError("");
@@ -110,7 +149,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         else handleCameraError(e);
         return;
       }
-      try { await onPhoto(uri); } catch (e) { await removeTemp(uri); report(e); }
+      try { await onPhoto(uri,autoDetect); } catch (e) { await removeTemp(uri); report(e); }
     } finally { lock.current = false; setBusy(false); onBusy(false); }
   }
   const tool = (icon: IconName, label: string, action: () => void, disabled = false, selected = false, soon = false, shortLabel?: string) =>
@@ -144,20 +183,25 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         <Text style={{color:colors.text,fontVariant:["tabular-nums"],fontWeight:"600",fontSize:13,minWidth:39,textAlign:"center"}}>{ready?zoomValue.toFixed(1)+"×":"—"}</Text>
         {zoomAction(1)}
       </View>
-      <View accessibilityLabel="Automatic detection, coming soon" style={{flexDirection:"row",alignItems:"center",gap:5}}>
-        <Ionicons name="scan-outline" size={20} color={colors.disabledText}/>
+      <TouchableOpacity accessibilityRole="switch" accessibilityLabel="Automatic page detection" accessibilityState={{checked:autoDetect,disabled:blocked}}
+        disabled={blocked} onPress={()=>{setSnapshotUnavailable(false);onAutoDetect(!autoDetect);}}
+        style={{flexDirection:"row",alignItems:"center",gap:5,minHeight:42,paddingHorizontal:8,borderRadius:10,backgroundColor:autoDetect?colors.selectedBackground:colors.surfaceSecondary}}>
+        <Ionicons name="scan-outline" size={20} color={autoDetect?colors.accent:colors.secondaryText}/>
         <View>
-          <Text style={{color:colors.disabledText,fontSize:11,fontWeight:"600"}}>Auto detect</Text>
-          <Text style={{color:colors.disabledText,fontSize:10}}>Coming soon</Text>
+          <Text style={{color:autoDetect?colors.accent:colors.secondaryText,fontSize:11,fontWeight:"600"}}>Auto detect</Text>
+          <Text style={{color:autoDetect?colors.accent:colors.secondaryText,fontSize:10}}>{autoDetect?(liveDetection?"On":"On · after shot"):"Off"}</Text>
         </View>
-      </View>
+      </TouchableOpacity>
     </View>
     <View style={{flex:1,minHeight:0,flexDirection:landscape?"row":"column"}}>
-      {permission.hasPermission && device ? <View style={[styles.cameraViewport,{backgroundColor:"#151719"}]}>
+      {permission.hasPermission && device ? <View onLayout={e=>setViewport(e.nativeEvent.layout)} style={[styles.cameraViewport,{backgroundColor:"#151719"}]}>
         <Camera ref={cameraRef} style={StyleSheet.absoluteFill} device={device} isActive={active&&!busyExternal} outputs={outputs}
           implementationMode="compatible" resizeMode="contain" onPreviewStarted={markPreviewStarted} onPreviewStopped={markStopped}
           onStopped={markStopped} onInterruptionStarted={markStopped} onError={handleCameraError} />
-        {ready&&<View pointerEvents="none" style={styles.frame}>
+        {ready&&liveDetection&&outline&&!blocked&&<Svg pointerEvents="none" width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
+          <Polygon points={outline.map(p=>`${p.x*1000},${p.y*1000}`).join(" ")} fill="rgba(43,194,120,0.12)" stroke="#38da8d" strokeWidth={3}/>
+        </Svg>}
+        {ready&&(!liveDetection||!outline||blocked)&&<View pointerEvents="none" style={styles.frame}>
           {(["tl","tr","bl","br"] as const).map(corner=><View key={corner} style={[styles.frameCorner,
             corner[0]==="t"?{top:0,borderTopWidth:2}:{bottom:0,borderBottomWidth:2},
             corner[1]==="l"?{left:0,borderLeftWidth:2}:{right:0,borderRightWidth:2}]}/>)}
@@ -178,7 +222,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         landscape?{width:Math.min(300,Math.max(240,width*.31)),borderLeftWidth:StyleSheet.hairlineWidth,justifyContent:"center"}:{borderTopWidth:StyleSheet.hairlineWidth}]}>
         <View style={[styles.capturePanelInner,{gap:compact?6:10,paddingVertical:compact?8:12}]}>
           {!!(error||cameraError) && <Text accessibilityRole="alert" style={{color:colors.warning,textAlign:"center",fontSize:12}}>{error||cameraError}</Text>}
-          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{retaking?"Retake this page":enabled?"Keep the whole page in frame.":"Page limit reached. Review your pages."}</Text>
+          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":liveDetection?(outline?"Page detected · tap shutter":"Keep all four page edges visible."):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
           {!retaking && <View style={[styles.captureModes,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border}]}>
             {(["single","batch"] as const).map(value=><TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked:mode===value,disabled:blocked}} disabled={blocked} onPress={()=>onMode(value)}
               style={[styles.captureMode,{backgroundColor:mode===value?colors.selectedBackground:"transparent"}]}>
@@ -206,7 +250,6 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
           {!retaking && <View style={[styles.captureSources,{borderColor:colors.separator}]}>
             {tool("images-outline","Import photos",onImport,blocked||!enabled,false,false,landscape?"Import":undefined)}
             {!!onNative&&tool("scan-outline","Native scanner",onNative,blocked||!enabled,false,false,landscape?"Native":undefined)}
-            {tool("timer-outline","Auto capture",()=>{},true,false,true,landscape?"Auto":undefined)}
           </View>}
         </View>
       </View>
@@ -318,6 +361,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
   const mounted = useRef(true);
   const [cameraBusy, setCameraBusy] = useState(false);
   const [discardPrompt,setDiscardPrompt]=useState(false);
+  const [autoDetect,setAutoDetect]=useState(true);
   const [captureMode,setCaptureMode] = useState<"single"|"batch">("batch");
   const [retakeId,setRetakeId] = useState<string|null>(null);
   const [capturedIds,setCapturedIds] = useState<string[]>([]);
@@ -390,10 +434,21 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       }
     }
   };
-  const capture = async (uri: string) => {
+  const capture = async (uri: string,detect:boolean) => {
     owned.current.add(uri);
     try {
       const page = await makePage(uri,"camera");
+      if(detect){
+        // A failed or uncertain detection must never prevent capture or lose the original.
+        try {
+          const crop=await detectCapturedPage(uri);
+          if(crop){
+            // As in the manual editor, verify the renderer before committing a crop.
+            await renderCropPreview(uri,crop,"original",1,480);
+            page.crop=crop;
+          }
+        } catch { /* manual crop remains available */ }
+      }
       if (!mounted.current) { owned.current.delete(uri); await removeTemp(uri); return; }
       const current = pagesRef.current;
       if (retakeId) {
@@ -517,7 +572,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
         <ActivityIndicator color={colors.accent}/>
         <Text style={{color:colors.text,fontWeight:"600"}}>{busy || "Opening document scanner…"}</Text>
         <Text style={{color:colors.secondaryText,textAlign:"center"}}>The first scan may take a little longer while the native scanner prepares.</Text>
-      </View> : startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} onDone={finishCamera} enabled={!!retakeId||!limitReached} count={pages.length} onBusy={setCameraBusy}
+      </View> : startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} autoDetect={autoDetect} onAutoDetect={setAutoDetect} onDone={finishCamera} enabled={!!retakeId||!limitReached} count={pages.length} onBusy={setCameraBusy}
         mode={captureMode} onMode={setCaptureMode} retaking={!!retakeId} latest={pages.find(p=>p.id===capturedIds[capturedIds.length-1])}
         onUndo={()=>{const page=pagesRef.current.find(p=>p.id===capturedIds[capturedIds.length-1]);if(page)remove(page);}}
         onImport={()=>void choose()} onNative={isDocumentScannerAvailable?()=>void scan():undefined} busyExternal={!!busy||discardPrompt} error={scannerError}/> : <>

@@ -1,0 +1,138 @@
+import {isValidCrop,type CropPoint,type CropQuad} from "./cropGeometry";
+
+export type GrayImage={width:number;height:number;pixels:Uint8Array};
+export type PageDetection={quad:CropQuad;score:number};
+export const DETECTION_EDGE=256;
+const cross=(a:CropPoint,b:CropPoint,c:CropPoint)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+const area=(p:CropPoint[])=>Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a.x*b.y-a.y*b.x;},0))/2;
+
+export function rgbaToGray(bytes:Uint8Array,width:number,height:number,format:string):GrayImage|undefined {
+  const r=format.indexOf("R"),g=format.indexOf("G"),b=format.indexOf("B"),channels=format.length;
+  if(r<0||g<0||b<0||channels<3||channels>4||width<1||height<1)return;
+  const stride=bytes.length/height;
+  if(!Number.isInteger(stride)||stride<width*channels)return;
+  const pixels=new Uint8Array(width*height);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const i=y*stride+x*channels;
+    pixels[y*width+x]=(77*bytes[i+r]+150*bytes[i+g]+29*bytes[i+b])>>8;
+  }
+  return {width,height,pixels};
+}
+export function rotateGray(image:GrayImage,rotation:number):GrayImage {
+  if(rotation===0)return image;
+  const {pixels,width:w,height:h}=image;
+  const width=rotation===180?w:h,height=rotation===180?h:w,out=new Uint8Array(width*height);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const xx=rotation===90?h-1-y:rotation===180?w-1-x:y;
+    const yy=rotation===90?x:rotation===180?h-1-y:w-1-x;
+    out[yy*width+xx]=pixels[y*w+x];
+  }
+  return {width,height,pixels:out};
+}
+function otsu(pixels:Uint8Array) {
+  const hist=new Array<number>(256).fill(0);
+  let sum=0;for(const p of pixels){hist[p]++;sum+=p;}
+  let count=0,partial=0,best=0,threshold=0;
+  for(let i=0;i<256;i++){
+    count+=hist[i];partial+=hist[i]*i;
+    const rest=pixels.length-count;if(!count||!rest)continue;
+    const separation=count*rest*(partial/count-(sum-partial)/rest)**2;
+    if(separation>best){best=separation;threshold=i;}
+  }
+  return threshold;
+}
+function hull(points:CropPoint[]) {
+  const ordered=points.sort((a,b)=>a.x-b.x||a.y-b.y),lower:CropPoint[]=[],upper:CropPoint[]=[];
+  for(const p of ordered){while(lower.length>=2&&cross(lower[lower.length-2],lower[lower.length-1],p)<=0)lower.pop();lower.push(p);}
+  for(let i=ordered.length-1;i>=0;i--){const p=ordered[i];while(upper.length>=2&&cross(upper[upper.length-2],upper[upper.length-1],p)<=0)upper.pop();upper.push(p);}
+  return lower.slice(0,-1).concat(upper.slice(0,-1));
+}
+function reduceHull(points:CropPoint[]) {
+  const q=points.slice();
+  while(q.length>4){
+    let min=Infinity,index=0;
+    for(let i=0;i<q.length;i++){const loss=Math.abs(cross(q[(i+q.length-1)%q.length],q[i],q[(i+1)%q.length]));if(loss<min){min=loss;index=i;}}
+    q.splice(index,1);
+  }
+  return q;
+}
+// Reject shapes whose outline is not supported by a darker background.
+// Sample both sides of every edge, away from corners and printed notation.
+function edgeContrast(p:CropPoint[],image:GrayImage) {
+  const {width:w,height:h,pixels}=image;
+  const sample=(x:number,y:number)=>pixels[Math.round(y)*w+Math.round(x)];
+  const offset=Math.max(2,Math.min(w,h)*.018);
+  let total=0;
+  for(let i=0;i<4;i++){
+    const a=p[i],b=p[(i+1)%4],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+    const nx=-dy/len*offset,ny=dx/len*offset;
+    let sum=0,count=0;
+    for(let j=1;j<=7;j++){
+      const t=j/8,x=a.x+dx*t,y=a.y+dy*t;
+      if(x-nx<0||x-nx>w-1||y-ny<0||y-ny>h-1||x+nx<0||x+nx>w-1||y+ny<0||y+ny>h-1)continue;
+      sum+=sample(x+nx,y+ny)-sample(x-nx,y-ny);count++;
+    }
+    if(count<5||sum/count<10)return 0;
+    total+=sum/count;
+  }
+  return total/4;
+}
+function candidate(points:CropPoint[],count:number,image:GrayImage):PageDetection|undefined {
+  const {width:w,height:h}=image;
+  const boundary=hull(points),hullArea=area(boundary);
+  if(boundary.length<4||hullArea<w*h*.12||hullArea>w*h*.90||count/hullArea<.48)return;
+  const p=reduceHull(boundary),quadArea=area(p);
+  if(quadArea/hullArea<.90)return;
+  // Refuse clipped edges and near-degenerate quadrilaterals instead of
+  // silently removing notation from an uncertain crop.
+  if(p.some(q=>q.x<2||q.y<2||q.x>w-3||q.y>h-3))return;
+  for(let i=0;i<4;i++){
+    const a=p[(i+3)%4],b=p[i],c=p[(i+1)%4],l=Math.hypot(a.x-b.x,a.y-b.y),r=Math.hypot(c.x-b.x,c.y-b.y);
+    if(Math.min(l,r)<Math.min(w,h)*.16||Math.abs(((a.x-b.x)*(c.x-b.x)+(a.y-b.y)*(c.y-b.y))/(l*r))>.70)return;
+  }
+  const contrast=edgeContrast(p,image);if(contrast<18)return;
+  let start=0;for(let i=1;i<4;i++)if(p[i].x/w+p[i].y/h<p[start].x/w+p[start].y/h)start=i;
+  // Add a small margin to avoid clipping the paper edge from downsampling.
+  const center={x:p.reduce((s,v)=>s+v.x,0)/4,y:p.reduce((s,v)=>s+v.y,0)/4};
+  const quad=Array.from({length:4},(_,i)=>{const v=p[(start+i)%4];return {x:Math.max(0,Math.min(1,(center.x+(v.x-center.x)*1.015)/(w-1))),y:Math.max(0,Math.min(1,(center.y+(v.y-center.y)*1.015)/(h-1)))};}) as CropQuad;
+  if(!isValidCrop(quad))return;
+  return {quad,score:quadArea/(w*h)*Math.min(contrast/60,1)};
+}
+/** Bounded bright-paper segmentation: conservative by design. No crop is
+ * preferable to an uncertain crop. Input should be a small grayscale image. */
+export function detectPage(image:GrayImage):PageDetection|undefined {
+  const {width:w,height:h,pixels}=image,n=w*h;
+  if(w<32||h<32||n>300_000||pixels.length!==n)return;
+  const threshold=otsu(pixels);
+  const levels=[Math.max(65,threshold+8),Math.max(85,threshold+27),Math.max(55,threshold-12)].filter((t,i,a)=>t<=240&&a.indexOf(t)===i);
+  let best:PageDetection|undefined;
+  const queue=new Int32Array(n);
+  for(const level of levels){
+    const seen=new Uint8Array(n);
+    for(let s=0;s<n;s++){
+      if(seen[s]||pixels[s]<level)continue;
+      let head=0,tail=1;queue[0]=s;seen[s]=1;
+      while(head<tail){
+        const i=queue[head++],x=i%w,y=Math.floor(i/w);
+        if(x>0&&!seen[i-1]&&pixels[i-1]>=level){seen[i-1]=1;queue[tail++]=i-1;}
+        if(x<w-1&&!seen[i+1]&&pixels[i+1]>=level){seen[i+1]=1;queue[tail++]=i+1;}
+        if(y>0&&!seen[i-w]&&pixels[i-w]>=level){seen[i-w]=1;queue[tail++]=i-w;}
+        if(y<h-1&&!seen[i+w]&&pixels[i+w]>=level){seen[i+w]=1;queue[tail++]=i+w;}
+      }
+      if(tail<n*.10||tail>n*.90)continue;
+      const minX=new Int16Array(h).fill(w),maxX=new Int16Array(h).fill(-1);
+      for(let k=0;k<tail;k++){const i=queue[k],x=i%w,y=Math.floor(i/w);if(x<minX[y])minX[y]=x;if(x>maxX[y])maxX[y]=x;}
+      const points:CropPoint[]=[];
+      for(let y=0;y<h;y++)if(maxX[y]>=0)points.push({x:minX[y],y},{x:maxX[y],y});
+      const found=candidate(points,tail,image);
+      if(found&&(!best||found.score>best.score))best=found;
+    }
+  }
+  return best;
+}
+export function similarQuads(a:CropQuad,b:CropQuad,tolerance=.04) {
+  return a.every((p,i)=>Math.hypot(p.x-b[i].x,p.y-b[i].y)<=tolerance);
+}
+export function smoothQuad(a:CropQuad,b:CropQuad):CropQuad {
+  return a.map((p,i)=>({x:p.x*.35+b[i].x*.65,y:p.y*.35+b[i].y*.65})) as CropQuad;
+}

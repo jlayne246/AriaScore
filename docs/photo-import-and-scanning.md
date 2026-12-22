@@ -220,3 +220,12 @@ The custom camera chrome now uses the application's resolved theme tokens (backg
 ### Filtered grid thumbnails
 
 Grid review now displays each page with its chosen filter and strength, rather than showing an unfiltered source with an edited label. Original pages use the native image view; processed thumbnails are generated serially on surfaces capped at 480 pixels on the long edge, preserving EXIF orientation and manual rotation. A bounded per-session cache avoids repeatedly rendering the same filtered thumbnail; the source photographs and PDF quality are unchanged. A fixed filter-label row (including Original) aligns all page-card controls. Physical-device visual verification remains pending.
+
+
+### Scanner V2 phases II and III — four-corner correction and auto detection
+
+Phase II provides non-destructive four-corner manual crop and projective correction. The source photograph is kept until the session ends; grid previews, page review and PDF export share the crop geometry and filters.
+
+Phase III keeps the shutter entirely manual (in both Single and Batch mode). Auto detect is on by default for each scanner session and can be switched off. On Android, the compatible camera preview is sampled approximately twice a second using existing VisionCamera/Nitro Image APIs. A small grayscale segmentation pass estimates a conservative quadrilateral; a similar result across two samples is required before drawing the live outline. The actual captured JPEG is independently analysed with its own EXIF orientation and resolution before setting an editable crop. Neither a missing outline nor failed detection blocks the shutter; an uncertain or failed crop retains the full original. Oversized source images remain uncropped by automatic detection. The native scanner and photo import remain unchanged.
+
+VisionCamera's preview snapshot API is Android-only; iOS uses captured-photo detection without the live outline for now. No native runtime change is needed for this implementation. Test Android preview alignment, detection latency, camera interruptions and retakes on physical devices. The heuristic is intended initially for pale paper on a contrasting background, not curved books, heavily shadowed paper or low-contrast/complex backgrounds. Automatic capture and its placeholder are removed from the roadmap; subsequent phases prioritize adaptive filters, shadow removal and book-page dewarping.
