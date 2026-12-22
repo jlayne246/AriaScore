@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -14,7 +14,7 @@ import MusicItemCard from '../components/MusicItemCard';
 import { getMusicWithAllData, getMusicWithMetadata, initDB, openDatabase } from '../utils/database';
 import { getScoreTitle, getScoreContributors } from '../utils/library/attribution';
 import { partitionScoreTargets, targetKey } from '../src/services/practice/target';
-import { calendarDays, groupByDay, monthOf, shiftMonth } from '../src/services/practice/calendar';
+import { calendarDays, calendarDayLabel as dayLabel, calendarMonthLabel, groupByDay, monthOf, shiftMonth } from '../src/services/practice/calendar';
 import * as reps from '../src/services/practice/repertoires';
 import type { RepertoireData, RepertoireKind, PracticeSetlist } from '../src/services/practice/repertoires';
 import AriaScorePdfRenderer from '../native/AriaScorePdfRenderer';
@@ -117,8 +117,7 @@ const OUTCOME_LABELS: Record<ReviewOutcome,string> = {again:'Again — significa
 const PROFICIENCY = ['Unrated','Unfamiliar','Learning','Developing','Confident','Mastered'];
 const DIFFICULTY = ['Unrated','Very easy','Easy','Moderate','Difficult','Very difficult'];
 const plural=(n:number,singular:string,pluralForm=singular+'s')=>n+' '+(n===1?singular:pluralForm);
-const dayLabel=(d:string)=>new Date(d+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});
-const groupBy=<T,>(items:T[],key:(item:T)=>string|number)=>Array.from(items.reduce((m,item)=>{const k=key(item);m.set(k,[...(m.get(k)??[]),item]);return m;},new Map<string|number,T[]>()).entries());
+const groupBy=<T,>(items:T[],key:(item:T)=>string|number)=>Array.from(items.reduce((m,item)=>{const k=key(item);const bucket=m.get(k);if(bucket)bucket.push(item);else m.set(k,[item]);return m;},new Map<string|number,T[]>()).entries());
 function Bar({fraction}:{fraction:number}){
   const {colors}=useAppTheme();
   return <View style={{height:6,borderRadius:4,backgroundColor:colors.trackInactive,overflow:'hidden'}}><View style={{width:`${Math.max(0,Math.min(1,fraction))*100}%`,height:6,backgroundColor:colors.accent,borderRadius:4}}/></View>;
@@ -197,35 +196,39 @@ function PracticeScoreCard({item,targets,onOpen,onStart,busy,plannedMinutes,chil
     <ScoreTargetRows targets={targets} renderTarget={t=><TargetRow key={t.id} target={t} headerPlay={t.id===primary.id&&!primary.archived} profileAction plannedMinutes={plannedMinutes?.(t)} onOpen={()=>onOpen(t)} onStart={()=>onStart(t)} busy={busy}/>}/>{children}
   </Card>;
 }
-function PracticeCalendar({today,selected,month,onSelect,onMonth,scheduled,completed}:{today:string;selected:string;month:string;onSelect:(day:string)=>void;onMonth:(month:string)=>void;scheduled:Map<string,Target[]>;completed:Map<string,Session[]>}){
+const CalendarCell=React.memo(function CalendarCell({day:d,label,inMonth,active,isToday,due,done,wide,onSelect}:{day:string;label:string;inMonth:boolean;active:boolean;isToday:boolean;due:number;done:number;wide:boolean;onSelect:(day:string)=>void}){
   const {colors,isDark}=useAppTheme();
-  const {width}=useWindowDimensions();
-  const wide=width>=760,cellGap=wide?6:4;
-  const days=calendarDays(month);
   const scheduledColour=practiceColours('blue',isDark),completedColour=practiceColours('green',isDark);
-  const monthLabel=new Date(month+'T12:00:00').toLocaleDateString(undefined,{month:'long',year:'numeric'});
   const marker=(count:number,kind:'scheduled'|'completed')=>{
     const tone=kind==='scheduled'?scheduledColour:completedColour;
     return count>0?<View style={{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:2,flexShrink:1,maxWidth:'100%',backgroundColor:tone.wash,paddingHorizontal:wide?5:3,paddingVertical:1,borderRadius:5}}><Ionicons name={kind==='scheduled'?'calendar-outline':'checkmark'} size={11} color={tone.ink}/><Text numberOfLines={1} adjustsFontSizeToFit style={{flexShrink:1,color:tone.ink,fontSize:wide?12:10,lineHeight:14,fontWeight:'600',fontVariant:['tabular-nums']}}>{count>99?'99+':count}</Text></View>:null;
   };
+  return <TouchableOpacity accessibilityRole="button" accessibilityState={{selected:active}} accessibilityLabel={`${label}${isToday?', today':''}, ${due} scheduled, ${done} completed`} onPress={()=>onSelect(d)} style={{flex:1,minWidth:0,minHeight:wide?64:72,alignItems:'center',justifyContent:'center',paddingHorizontal:1,paddingVertical:5,gap:2,borderRadius:8,borderWidth:1,borderColor:active||isToday?colors.accent:colors.separator,backgroundColor:active?colors.selectedBackground:colors.surfaceSecondary}}>
+    <Text style={{color:isToday?colors.accent:inMonth?colors.text:colors.secondaryText,fontSize:15,lineHeight:20,fontVariant:['tabular-nums'],fontWeight:active||isToday?'800':'500',textAlign:'center'}}>{Number(d.slice(8))}</Text>
+    <View style={{width:'100%',minHeight:wide?18:34,flexDirection:wide?'row':'column',alignItems:'center',justifyContent:'center',gap:2}}>{marker(due,'scheduled')}{marker(done,'completed')}</View>
+  </TouchableOpacity>;
+});
+const PracticeCalendar=React.memo(function PracticeCalendar({today,selected,month,onSelect,onMonth,scheduled,completed}:{today:string;selected:string;month:string;onSelect:(day:string)=>void;onMonth:(month:string)=>void;scheduled:Map<string,Target[]>;completed:Map<string,Session[]>}){
+  const {colors,isDark}=useAppTheme();
+  const {width}=useWindowDimensions();
+  const wide=width>=760,cellGap=wide?6:4;
+  const days=useMemo(()=>calendarDays(month).map(day=>({day,label:dayLabel(day),inMonth:monthOf(day)===month})),[month]);
+  const scheduledColour=practiceColours('blue',isDark),completedColour=practiceColours('green',isDark);
+  const monthLabel=useMemo(()=>calendarMonthLabel(month),[month]);
   return <Card>
     <View style={styles.line}><IconAction icon="chevron-back" label="Previous month" onPress={()=>onMonth(shiftMonth(month,-1))}/><View style={{flex:1,alignItems:'center'}}><Heading>{monthLabel}</Heading></View><IconAction icon="chevron-forward" label="Next month" onPress={()=>onMonth(shiftMonth(month,1))}/></View>
     <View style={{gap:cellGap}}>
     <View style={{flexDirection:'row',gap:cellGap}}>{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=><View key={d} style={{flex:1,minWidth:0,alignItems:'center',justifyContent:'center',paddingVertical:4}}><Text numberOfLines={1} adjustsFontSizeToFit style={{textAlign:'center',color:colors.secondaryText,fontSize:12,fontWeight:'600'}}>{d}</Text></View>)}</View>
-    {Array.from({length:days.length/7},(_,week)=><View key={week} style={{flexDirection:'row',gap:cellGap}}>{days.slice(week*7,week*7+7).map(d=>{
-      const inMonth=monthOf(d)===month,active=d===selected,isToday=d===today,due=scheduled.get(d)?.length??0,done=completed.get(d)?.length??0;
-      return <TouchableOpacity key={d} accessibilityRole="button" accessibilityState={{selected:active}} accessibilityLabel={`${dayLabel(d)}${isToday?', today':''}, ${due} scheduled, ${done} completed`} onPress={()=>onSelect(d)} style={{flex:1,minWidth:0,minHeight:wide?64:72,alignItems:'center',justifyContent:'center',paddingHorizontal:1,paddingVertical:5,gap:2,borderRadius:8,borderWidth:1,borderColor:active||isToday?colors.accent:colors.separator,backgroundColor:active?colors.selectedBackground:colors.surfaceSecondary}}>
-        <Text style={{color:isToday?colors.accent:inMonth?colors.text:colors.secondaryText,fontSize:15,lineHeight:20,fontVariant:['tabular-nums'],fontWeight:active||isToday?'800':'500',textAlign:'center'}}>{Number(d.slice(8))}</Text>
-        <View style={{width:'100%',minHeight:wide?18:34,flexDirection:wide?'row':'column',alignItems:'center',justifyContent:'center',gap:2}}>{marker(due,'scheduled')}{marker(done,'completed')}</View>
-      </TouchableOpacity>;
-    })}</View>)}
+    {Array.from({length:days.length/7},(_,week)=><View key={week} style={{flexDirection:'row',gap:cellGap}}>{days.slice(week*7,week*7+7).map(({day,label,inMonth})=>
+      <CalendarCell key={day} day={day} label={label} inMonth={inMonth} active={day===selected} isToday={day===today} due={scheduled.get(day)?.length??0} done={completed.get(day)?.length??0} wide={wide} onSelect={onSelect}/>
+    )}</View>)}
     </View>
     <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <View style={{flexDirection:'row',alignItems:'center',gap:5}}><Ionicons name="calendar-outline" color={scheduledColour.ink} size={14}/><Body muted>Scheduled targets</Body></View>
       <View style={{flexDirection:'row',alignItems:'center',gap:5}}><Ionicons name="checkmark" color={completedColour.ink} size={14}/><Body muted>Completed sessions</Body></View>
     </View>
   </Card>;
-}
+});
 function ModeCard({icon,label,description,onPress,disabled,primary=false}:{icon:React.ComponentProps<typeof Ionicons>['name'];label:string;description:string;onPress:()=>void;disabled:boolean;primary?:boolean}){
   const {colors}=useAppTheme();
   return <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={{flex:1,minWidth:0,minHeight:116,padding:12,borderRadius:12,backgroundColor:primary?colors.accent:colors.surfaceSecondary,opacity:disabled ? .48 : 1,gap:7,alignItems:'center',justifyContent:'center'}}>
@@ -261,21 +264,20 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const today=practice.localToday();
   const allView=selectedRep==='all';
   const collection=collections.find(r=>r.id===selectedRep);
-  const effectiveTargets=targets.map(t=>reps.contextualTarget(t,collections,today));
-  const active=effectiveTargets.filter(t=>!t.archived);
-  const targetById=new Map(effectiveTargets.map(t=>[t.id,t]));
-  const collectionTargets=(r:RepertoireData)=>r.members.flatMap(m=>{const t=targetById.get(m.target_id);return t?[t]:[];});
+  const effectiveTargets=useMemo(()=>targets.map(t=>reps.contextualTarget(t,collections,today)),[targets,collections,today]);
+  const active=useMemo(()=>effectiveTargets.filter(t=>!t.archived),[effectiveTargets]);
+  const targetById=useMemo(()=>new Map(effectiveTargets.map(t=>[t.id,t])),[effectiveTargets]);
+  const collectionTargets=useCallback((r:RepertoireData)=>r.members.flatMap(m=>{const t=targetById.get(m.target_id);return t?[t]:[];}),[targetById]);
   const uniqueTargets=(ts:Target[])=>Array.from(new Map(ts.map(t=>[t.id,t])).values());
-  const orderDue=(a:Target,b:Target)=>{
-    return PRIORITY_RANK[b.priority]-PRIORITY_RANK[a.priority]||practice.planning(b).overdueDays-practice.planning(a).overdueDays;
-  };
-  const collectionPieces=collection?new Set(collectionTargets(collection).map(t=>t.music_id)):new Set<number>();
-  const addableTargets=collection?active.filter(t=>collectionPieces.has(t.music_id)):active;
+  const planningById=useMemo(()=>new Map(active.map(t=>[t.id,practice.planning(t,today)])),[active,today]);
+  const orderDue=useCallback((a:Target,b:Target)=>PRIORITY_RANK[b.priority]-PRIORITY_RANK[a.priority]||(planningById.get(b.id)?.overdueDays??0)-(planningById.get(a.id)?.overdueDays??0),[planningById]);
+  const collectionPieces=useMemo(()=>collection?new Set(collectionTargets(collection).map(t=>t.music_id)):new Set<number>(),[collection,collectionTargets]);
+  const addableTargets=useMemo(()=>collection?active.filter(t=>collectionPieces.has(t.music_id)):active,[collection,active,collectionPieces]);
 
-  const due=active.filter(t=>practice.planning(t).isDue).sort(orderDue);
+  const due=useMemo(()=>active.filter(t=>planningById.get(t.id)?.isDue).sort(orderDue),[active,planningById,orderDue]);
   const start=(t:Target)=>void action.run(async()=>{if(pending){await resume(navigation,pending);return;}openReader(navigation,t,await practice.startSession(t));});
   const profile=(t:Target)=>navigation.navigate('PracticeProfile',{targetId:t.id});
-  const wholeTargets=new Map(targets.map(t=>[t.identity_key,t]));
+  const wholeTargets=useMemo(()=>new Map(targets.map(t=>[t.identity_key,t])),[targets]);
   const add=(s:MusicItemWithAllData)=>void action.run(async()=>{
     if(s.id==null)return;
     const existing=wholeTargets.get(targetKey({musicId:s.id,segmentId:null,partIds:null}));
@@ -287,8 +289,9 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
     Keyboard.dismiss();setAdding(false);if(!collection){setSelectedRep('all');setFilter('Active');profile(t);}
   });
   const monday=addDays(today,-((new Date().getDay()+6)%7));
-  const daySeconds=(day:string)=>logs.filter(s=>s.completed_at&&practice.localToday(new Date(s.completed_at))===day).reduce((n,s)=>n+s.active_seconds,0);
-  const week=Array.from({length:7},(_,i)=>({day:addDays(monday,i),seconds:daySeconds(addDays(monday,i))}));
+  const completed=useMemo(()=>groupByDay(logs,s=>s.completed_at?practice.localToday(new Date(s.completed_at)):''),[logs]);
+  const daySeconds=useCallback((day:string)=>(completed.get(day)??[]).reduce((n,s)=>n+s.active_seconds,0),[completed]);
+  const week=useMemo(()=>Array.from({length:7},(_,i)=>{const day=addDays(monday,i);return {day,seconds:daySeconds(day)};}),[monday,daySeconds]);
   const openPlan=()=>{if(!plan){const allocation=weightedMinutes(Number(goal)||30,due.map(t=>t.priority));setPlan({day:today,items:due.map((t,i)=>({targetId:t.id,minutes:allocation[i]}))});}setPlanOpen(true);};
   const openCollectionPlan=(r:RepertoireData,mode:'Scheduled practice'|'Full run-through'|'Targeted practice')=>{
     const launch=()=>void action.run(async()=>{
@@ -311,30 +314,29 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const movePlan=(index:number,offset:number)=>setPlan(old=>{if(!old)return old;const items=[...old.items];const next=index+offset;if(next<0||next>=items.length)return old;[items[index],items[next]]=[items[next],items[index]];return {...old,items};});
   const startPlanned=(index:number)=>void action.run(async()=>{if(!plan)return;const item=plan.items[index],t=active.find(v=>v.id===item.targetId);if(!t)throw new Error('Target unavailable.');await persistPlan(plan);if(pending){if(pending.id===item.sessionId){returnToPlan.current=true;setPlanOpen(false);await resume(navigation,pending);return;}throw new Error('Complete your pending practice first.');}const id=await practice.startSession(t);try{await persistPlan({...plan,items:plan.items.map((v,i)=>i===index?{...v,sessionId:id,skipped:false}:v)});}catch(e){await practice.discardSession(id);throw e;}returnToPlan.current=true;setPlanOpen(false);openReader(navigation,t,id);});
   const planGroup=collections.find(r=>r.id===plan?.repertoireId);
-  const planAvailable=planGroup?active.filter(t=>collectionTargets(planGroup).some(v=>v.music_id===t.music_id)):plan?.repertoireId?[]:active;
+  const planAvailable=useMemo(()=>{if(!planGroup)return plan?.repertoireId?[]:active;const pieces=new Set(collectionTargets(planGroup).map(t=>t.music_id));return active.filter(t=>pieces.has(t.music_id));},[planGroup,plan?.repertoireId,active,collectionTargets]);
   const planRemaining=plan?.items.findIndex(i=>!i.skipped&&!planLog(i)&&active.some(t=>t.id===i.targetId))??-1;
-  const scoreById=new Map(scores.map(s=>[s.id,s]));
-  const scheduled=groupByDay(active,t=>practice.planning(t,today).dueOn);
-  const completed=groupByDay(logs,s=>s.completed_at?practice.localToday(new Date(s.completed_at)):'');
-  const upcoming=[...scheduled].filter(([day])=>day>today);
-  const selectCalendarDay=(day:string)=>{setCalendarDay(day);setCalendarMonth(monthOf(day));};
+  const scoreById=useMemo(()=>new Map(scores.map(s=>[s.id,s])),[scores]);
+  const scheduled=useMemo(()=>groupByDay(active,t=>planningById.get(t.id)!.dueOn),[active,planningById]);
+  const upcoming=useMemo(()=>[...scheduled].filter(([day])=>day>today),[scheduled,today]);
+  const selectCalendarDay=useCallback((day:string)=>{setCalendarDay(day);setCalendarMonth(monthOf(day));},[]);
   const openCalendar=(day:string=today)=>{selectCalendarDay(day);setTab('Calendar');};
-  const changeCalendarMonth=(month:string)=>{setCalendarMonth(month);setCalendarDay(monthOf(today)===month?today:month);};
+  const changeCalendarMonth=useCallback((month:string)=>{setCalendarMonth(month);setCalendarDay(monthOf(today)===month?today:month);},[today]);
   const renderScoreCards=(items:Target[],planned=false)=>groupBy(items,t=>t.music_id).map(([id,group])=><PracticeScoreCard key={id} item={scoreById.get(Number(id))} targets={group} onOpen={profile} onStart={start} busy={action.busy||!!pending} plannedMinutes={planned?t=>plan?.items.find(i=>i.targetId===t.id&&!i.skipped)?.minutes:undefined}/>);
-  const matchesTarget=(t:Target)=>[t.title,t.composer,t.label,...(scoreById.get(t.music_id)?[getScoreTitle(scoreById.get(t.music_id)!),...getScoreContributors(scoreById.get(t.music_id)!)]:[])].join(' ').toLowerCase().includes(query.trim().toLowerCase());
-  const filteredTargets=effectiveTargets.filter(t=>!!t.archived===(filter==='Archived'));
-  const groupedTargets=groupBy(filteredTargets.filter(matchesTarget),t=>t.music_id);
-  const memberTargets=collection?uniqueTargets(collectionTargets(collection)).filter(t=>!t.archived):[];
-  const ratedMembers=memberTargets.filter(t=>t.proficiency!==null);
+  const matchesTarget=useCallback((t:Target)=>!query.trim()||[t.title,t.composer,t.label,...(scoreById.get(t.music_id)?[getScoreTitle(scoreById.get(t.music_id)!),...getScoreContributors(scoreById.get(t.music_id)!)]:[])].join(' ').toLowerCase().includes(query.trim().toLowerCase()),[scoreById,query]);
+  const filteredTargets=useMemo(()=>effectiveTargets.filter(t=>!!t.archived===(filter==='Archived')),[effectiveTargets,filter]);
+  const groupedTargets=useMemo(()=>groupBy(filteredTargets.filter(matchesTarget),t=>t.music_id),[filteredTargets,matchesTarget]);
+  const memberTargets=useMemo(()=>collection?Array.from(new Map(collectionTargets(collection).map(t=>[t.id,t])).values()).filter(t=>!t.archived):[],[collection,collectionTargets]);
+  const ratedMembers=useMemo(()=>memberTargets.filter(t=>t.proficiency!==null),[memberTargets]);
   const readiness=ratedMembers.length?Math.round(100*ratedMembers.reduce((n,t)=>n+t.proficiency!,0)/(ratedMembers.length*5)):null;
   const openAll=()=>{setSelectedRep('all');setVisibleCount(24);};
   const backToRepertoires=()=>{setSelectedRep(null);setQuery('');setVisibleCount(24);};
-  const collectionLogs=collection?logs.filter(l=>l.target_id&&collectionPieces.has(targetById.get(l.target_id)?.music_id??-1)):[];
+  const collectionLogs=useMemo(()=>collection?logs.filter(l=>l.target_id&&collectionPieces.has(targetById.get(l.target_id)?.music_id??-1)):[],[collection,logs,collectionPieces,targetById]);
   const seconds=daySeconds(today),weekTotal=week.reduce((n,d)=>n+d.seconds,0),max=Math.max(1800,...week.map(d=>d.seconds));
-  const activePieceCount=new Set(active.map(t=>t.music_id)).size;
-  const collectionDueCount=memberTargets.filter(t=>practice.planning(t).isDue).length;
+  const activePieceCount=useMemo(()=>new Set(active.map(t=>t.music_id)).size,[active]);
+  const collectionDueCount=useMemo(()=>memberTargets.filter(t=>planningById.get(t.id)?.isDue).length,[memberTargets,planningById]);
   const stat=(value:string,label:string)=><View style={{flex:1,minWidth:0,backgroundColor:colors.surfaceSecondary,borderRadius:14,paddingHorizontal:8,paddingVertical:13,minHeight:80,justifyContent:'flex-start',alignItems:'center',gap:5}}><Text adjustsFontSizeToFit numberOfLines={1} style={{fontSize:25,lineHeight:32,fontWeight:'800',color:colors.accent}}>{value}</Text><Text style={{color:colors.secondaryText,textAlign:'center',fontSize:12,lineHeight:16}}>{label}</Text></View>;
-  const activity=<Card><Heading>Practice activity</Heading><Body muted>This week · {practiceTime(weekTotal)}</Body><View style={{flexDirection:'row',alignItems:'flex-end',gap:8,height:114}}>{week.map((d,i)=><View key={d.day} accessible accessibilityLabel={`${dayLabel(d.day)}, ${practiceTime(d.seconds)}`} style={{flex:1,alignItems:'center',justifyContent:'flex-end',gap:4}}><Text style={{color:colors.secondaryText,fontSize:10}}>{practiceTime(d.seconds,true)}</Text><View style={{height:Math.max(2,76*d.seconds/max),width:'70%',borderRadius:4,backgroundColor:d.seconds?colors.accent:colors.trackInactive}}/><Body muted>{['M','T','W','T','F','S','S'][i]}</Body></View>)}</View></Card>;
+  const activity=tab==='Overview'?<Card><Heading>Practice activity</Heading><Body muted>This week · {practiceTime(weekTotal)}</Body><View style={{flexDirection:'row',alignItems:'flex-end',gap:8,height:114}}>{week.map((d,i)=><View key={d.day} accessible accessibilityLabel={`${dayLabel(d.day)}, ${practiceTime(d.seconds)}`} style={{flex:1,alignItems:'center',justifyContent:'flex-end',gap:4}}><Text style={{color:colors.secondaryText,fontSize:10}}>{practiceTime(d.seconds,true)}</Text><View style={{height:Math.max(2,76*d.seconds/max),width:'70%',borderRadius:4,backgroundColor:d.seconds?colors.accent:colors.trackInactive}}/><Body muted>{['M','T','W','T','F','S','S'][i]}</Body></View>)}</View></Card>:null;
   return <Page>
     <View style={{flexDirection:'row',backgroundColor:colors.surfaceSecondary,borderRadius:12,padding:4,gap:3}}>{(['Overview','Calendar','Repertoire','History'] as const).map(v=><TouchableOpacity key={v} accessibilityRole="tab" accessibilityState={{selected:tab===v}} onPress={()=>setTab(v)} style={{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:tab===v?colors.accent:'transparent'}}><Text style={{fontWeight:'700',color:tab===v?colors.onAccent:colors.secondaryText}}>{v}</Text></TouchableOpacity>)}</View>
     {loading?<ActivityIndicator color={colors.accent}/>:error?<Card><Body>{error}</Body><Button label="Retry" onPress={()=>void action.run(refresh)}/></Card>:<>

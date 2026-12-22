@@ -31,3 +31,17 @@ export function groupByDay<T>(items:readonly T[], dayOf:(item:T)=>LocalDay): Map
   }
   return new Map([...grouped].sort(([a],[b])=>a.localeCompare(b)));
 }
+
+// Local-day keys are date-only values. UTC formatting preserves that date even
+// when the device changes time zone; reuse the formatters rather than asking
+// Intl to construct one for every calendar cell on every interaction.
+let dayFormatter: Intl.DateTimeFormat | undefined;
+let monthFormatter: Intl.DateTimeFormat | undefined;
+export function calendarDayLabel(day: LocalDay): string {
+  dayFormatter ??= new Intl.DateTimeFormat(undefined,{timeZone:'UTC',weekday:'short',month:'short',day:'numeric',year:'numeric'});
+  return dayFormatter.format(new Date(day+'T12:00:00Z'));
+}
+export function calendarMonthLabel(month: LocalDay): string {
+  monthFormatter ??= new Intl.DateTimeFormat(undefined,{timeZone:'UTC',month:'long',year:'numeric'});
+  return monthFormatter.format(new Date(month+'T12:00:00Z'));
+}
