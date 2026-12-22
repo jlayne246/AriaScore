@@ -23,3 +23,14 @@ export function validPracticeRange(start: number, end: number, pages: number): b
   return [start, end, pages].every(Number.isSafeInteger)
     && start >= 1 && end >= start && end <= pages;
 }
+
+/** Whole-score identity is independent of a user-facing name or archive state. */
+export function partitionScoreTargets<T extends { music_id: number; identity_key: string }>(targets: readonly T[]) {
+  const whole: T[] = [];
+  const subTargets: T[] = [];
+  for (const target of targets) {
+    const key = targetKey({musicId:target.music_id,segmentId:null,partIds:null});
+    (target.identity_key===key?whole:subTargets).push(target);
+  }
+  return {whole,subTargets};
+}
