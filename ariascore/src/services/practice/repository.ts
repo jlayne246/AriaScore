@@ -2,6 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { initDB, openDatabase } from '../../../utils/database';
 import { daysBetween, planReview, reviewTarget } from './scheduler';
 import { targetKey, validPracticeRange } from './target';
+import { PRIORITY_RANK, legacyPriority, prioritySql } from './priority';
 import type { Phase, Priority, Rating, ReviewOutcome, ReviewState } from './types';
 
 export interface Score { id: number; title: string; uri: string; composer: string | null; page_count: number | null }
@@ -34,7 +35,9 @@ export function stateOf(t: Target): ReviewState {
 export function planning(t: Target, today = localToday()) {
   return planReview({today,state:stateOf(t),priority:t.priority,deadlineOn:t.deadline_on,overrideOn:t.override_on});
 }
-const selectTargets = `SELECT t.*, m.title, m.uri, mm.composer FROM practice_targets t
+export const targetColumns = ['id','music_id','identity_key','label','start_page','end_page','parts_json','phase','difficulty','proficiency','priority','deadline_on','override_on','target_tempo','retention_interval_days','retention_due_on','last_reviewed_on','algorithm_version','archived'] as const;
+export const targetProjection=(prefix='')=>targetColumns.map(c=>c==='priority'?prioritySql(prefix+'priority_level')+' AS priority':prefix+c).join(',');
+const selectTargets = `SELECT ${targetProjection('t.')}, m.title, m.uri, mm.composer FROM practice_targets t
   JOIN music m ON m.id=t.music_id LEFT JOIN music_metadata mm ON mm.id=m.id`;
 async function db() { await initDB(); return openDatabase(); }
 
@@ -65,8 +68,8 @@ export async function createTarget(score: Score, label: string, start: number | 
 export async function saveProfile(id: string, fields: ProfileFields) {
   for(const day of [fields.deadline_on, fields.override_on]) if(day!==null) daysBetween(day,day);
   if(fields.target_tempo!==null && !Number.isInteger(fields.target_tempo)) throw new Error('Tempo must be a whole number.');
-  await (await db()).runAsync(`UPDATE practice_targets SET phase=?,difficulty=?,proficiency=?,priority=?,deadline_on=?,override_on=?,target_tempo=? WHERE id=?`,
-    fields.phase,fields.difficulty,fields.proficiency,fields.priority,fields.deadline_on,fields.override_on,fields.target_tempo,id);
+  await (await db()).runAsync(`UPDATE practice_targets SET phase=?,difficulty=?,proficiency=?,priority=?,priority_level=?,deadline_on=?,override_on=?,target_tempo=? WHERE id=?`,
+    fields.phase,fields.difficulty,fields.proficiency,legacyPriority(fields.priority),PRIORITY_RANK[fields.priority],fields.deadline_on,fields.override_on,fields.target_tempo,id);
 }
 export async function archiveTarget(id: string, archive: boolean) {
   const conn=await db();

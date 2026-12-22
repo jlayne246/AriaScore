@@ -5,12 +5,14 @@ import { daysBetween } from './scheduler';
 import { targetKey } from './target';
 import type { Target } from './repository';
 import type { Priority } from './types';
+import { PRIORITY_RANK, legacyPriority, prioritySql } from './priority';
 
 export type RepertoireKind = 'custom'|'linked'|'imported';
 export interface Repertoire {
   id:string; name:string; kind:RepertoireKind; setlist_id:number|null;
   priority:Priority; deadline_on:string|null; planned_minutes:number; archived:0|1;
 }
+export const repertoireProjection = `id,name,kind,setlist_id,${prioritySql('priority_level')} AS priority,deadline_on,planned_minutes,archived`;
 export interface RepertoireMember { repertoire_id:string; position:number; target_id:string; label:string|null }
 export interface RepertoireData extends Repertoire { members:RepertoireMember[]; syncError?:string }
 export interface PracticeSetlist { id:number; name:string; count:number }
@@ -71,16 +73,16 @@ export async function listRepertoires(sync=false):Promise<RepertoireData[]>{
   const conn=await db();
   const errors=new Map<string,string>();
   if(sync){
-    for(const r of await conn.getAllAsync<Repertoire>("SELECT * FROM practice_repertoires WHERE kind='linked' AND archived=0")){
+    for(const r of await conn.getAllAsync<Repertoire>(`SELECT ${repertoireProjection} FROM practice_repertoires WHERE kind='linked' AND archived=0`)){
       try{await conn.withExclusiveTransactionAsync(async tx=>{
-        const current=await tx.getFirstAsync<Repertoire>("SELECT * FROM practice_repertoires WHERE id=? AND kind='linked' AND archived=0",r.id);
+        const current=await tx.getFirstAsync<Repertoire>(`SELECT ${repertoireProjection} FROM practice_repertoires WHERE id=? AND kind='linked' AND archived=0`,r.id);
         if(!current)return;
         await materialise(tx,current.id,current.setlist_id!);
         await tx.runAsync('UPDATE practice_repertoires SET name=(SELECT name FROM setlists WHERE id=?) WHERE id=? AND name!=(SELECT name FROM setlists WHERE id=?)',current.setlist_id,current.id,current.setlist_id);
       });}catch(e){errors.set(r.id,e instanceof Error?e.message:'Setlist refresh failed.');}
     }
   }
-  const rows=await conn.getAllAsync<Repertoire>('SELECT * FROM practice_repertoires ORDER BY name COLLATE NOCASE');
+  const rows=await conn.getAllAsync<Repertoire>(`SELECT ${repertoireProjection} FROM practice_repertoires ORDER BY name COLLATE NOCASE`);
   const members=await conn.getAllAsync<RepertoireMember>('SELECT * FROM practice_repertoire_members ORDER BY position');
   return rows.map(r=>({...r,members:members.filter(m=>m.repertoire_id===r.id),syncError:errors.get(r.id)}));
 }
@@ -88,7 +90,7 @@ export async function saveRepertoire(id:string,fields:Pick<Repertoire,'name'|'pr
   if(!fields.name.trim()||!Number.isSafeInteger(fields.planned_minutes)||fields.planned_minutes<1||fields.planned_minutes>1440)throw new Error('Enter a name and 1–1440 planned minutes.');
   if(fields.deadline_on!==null)daysBetween(fields.deadline_on,fields.deadline_on);
   await (await db()).runAsync(`UPDATE practice_repertoires SET name=CASE WHEN kind='linked' THEN name ELSE ? END,
-    priority=?,deadline_on=?,planned_minutes=?,archived=? WHERE id=?`,fields.name.trim(),fields.priority,fields.deadline_on,fields.planned_minutes,fields.archived,id);
+    priority=?,priority_level=?,deadline_on=?,planned_minutes=?,archived=? WHERE id=?`,fields.name.trim(),legacyPriority(fields.priority),PRIORITY_RANK[fields.priority],fields.deadline_on,fields.planned_minutes,fields.archived,id);
 }
 export async function addMember(id:string,targetId:string){
   await (await db()).runAsync(`INSERT INTO practice_repertoire_members(repertoire_id,position,target_id)
@@ -100,12 +102,12 @@ export async function removeMember(id:string,position:number){
   await (await db()).runAsync(`DELETE FROM practice_repertoire_members WHERE repertoire_id=? AND position=?
     AND EXISTS(SELECT 1 FROM practice_repertoires WHERE id=? AND kind!='linked')`,id,position,id);
 }
-const rank:Record<Priority,number>={low:0,normal:1,high:2};
+
 /** The earliest upcoming deadline and highest active priority affect planning only. */
 export function contextualTarget(t:Target,repertoires:RepertoireData[],today:string):Target{
   const contexts=repertoires.filter(r=>!r.archived&&r.members.some(m=>m.target_id===t.id));
   const deadlines=[t.deadline_on,...contexts.map(r=>r.deadline_on)].filter((d):d is string=>d!==null&&d>=today).sort();
-  const priority=contexts.reduce((p,r)=>rank[r.priority]>rank[p]?r.priority:p,t.priority);
+  const priority=contexts.reduce((p,r)=>PRIORITY_RANK[r.priority]>PRIORITY_RANK[p]?r.priority:p,t.priority);
   return {...t,priority,deadline_on:deadlines[0]??t.deadline_on};
 }
 

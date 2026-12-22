@@ -842,6 +842,7 @@ export default function SetlistDetailScreen({
             setAddScoresVisible(true)
           }
 
+          onAddToPractice={()=>navigation.navigate("Practice",{addSetlistId:setlistId})}
           onExport={entries.length && !loading ? () => setExportEntries([...entriesRef.current]) : undefined}
 
           onEdit={editSetlist}

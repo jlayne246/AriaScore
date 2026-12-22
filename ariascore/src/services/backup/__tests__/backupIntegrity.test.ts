@@ -1,4 +1,6 @@
 import * as practice from "../../practice/repository";
+import { migratePracticePriority } from '../../practice/schema';
+import { weightedMinutes } from '../../practice/priority';
 import * as repertoires from '../../practice/repertoires';
 import type { SQLiteDatabase } from "expo-sqlite";
 
@@ -350,6 +352,29 @@ function annotationSnapshot() {
     expect(broken.syncError).toBeTruthy();
     expect(broken.members).toEqual(group.members);
     expect([0,1,2].map(i=>repertoires.allocatedMinutes(31,3,i))).toEqual(["11","10","10"]);
+  });
+
+  test("legacy priority migration preserves shared targets and numeric levels round-trip",async()=>{
+    const score=(await practice.listScores())[0];
+    const target=await practice.createTarget(score,"Whole score",null,null,null);
+    const id=await repertoires.createRepertoire("custom","Priority test");
+    await repertoires.addMember(id,target.id);
+    await db.execAsync("ALTER TABLE practice_targets DROP COLUMN priority_level; ALTER TABLE practice_repertoires DROP COLUMN priority_level;");
+    await db.runAsync("UPDATE practice_targets SET priority='low' WHERE id=?",target.id);
+    await db.runAsync("UPDATE practice_repertoires SET priority='high' WHERE id=?",id);
+    await migratePracticePriority(db);
+    expect(await practice.getTarget(target.id)).toMatchObject({priority:"low"});
+    expect((await repertoires.listRepertoires())[0]).toMatchObject({priority:"high",members:[expect.objectContaining({target_id:target.id})]});
+    await practice.saveProfile(target.id,{...practice.defaultProfile,priority:"very-low"});
+    await repertoires.saveRepertoire(id,{name:"Priority test",priority:"very-high",deadline_on:null,planned_minutes:30,archived:0});
+    await migratePracticePriority(db);
+    expect(await practice.getTarget(target.id)).toMatchObject({priority:"very-low"});
+    const {uri}=await exporter.createBackup();
+    await importer.restoreBackup(uri,restoreOptions);
+    expect(await practice.getTarget(target.id)).toMatchObject({priority:"very-low"});
+    expect((await repertoires.listRepertoires())[0]).toMatchObject({priority:"very-high"});
+    const plan=weightedMinutes(30,["very-low","normal","very-high"]).map(Number);
+    expect(plan.reduce((a,b)=>a+b,0)).toBe(30);expect(plan[2]).toBeGreaterThan(plan[1]);expect(plan[1]).toBeGreaterThan(plan[0]);
   });
 
   test("discarded session leaves schedule unchanged and archive cannot strand a pending session",async()=>{

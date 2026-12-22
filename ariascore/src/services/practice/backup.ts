@@ -1,18 +1,20 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Target, Session } from './repository';
+import { targetColumns,targetProjection } from './repository';
+import { repertoireProjection } from './repertoires';
+import { PRIORITIES, PRIORITY_RANK, legacyPriority } from './priority';
 import { daysBetween } from './scheduler';
 import { targetKey } from './target';
 import type { Repertoire, RepertoireMember } from './repertoires';
 
 type StoredTarget = Omit<Target,'title'|'uri'|'composer'>;
 export interface PracticeBackup { version: 1; targets: StoredTarget[]; sessions: Session[]; repertoires?: Repertoire[]; members?: RepertoireMember[] }
-const targetColumns = ['id','music_id','identity_key','label','start_page','end_page','parts_json','phase','difficulty','proficiency','priority','deadline_on','override_on','target_tempo','retention_interval_days','retention_due_on','last_reviewed_on','algorithm_version','archived'] as const;
 const sessionColumns = ['id','target_id','score_title','target_label','started_at','completed_at','active_seconds','status','outcome','achieved_tempo','notes','review_before_json','review_after_json'] as const;
 
 export async function snapshotPractice(db: SQLiteDatabase): Promise<PracticeBackup> {
-  const targets=await db.getAllAsync<StoredTarget>('SELECT * FROM practice_targets');
+  const targets=await db.getAllAsync<StoredTarget>(`SELECT ${targetProjection()} FROM practice_targets`);
   const sessions=await db.getAllAsync<Session>('SELECT * FROM practice_sessions');
-  const repertoires=await db.getAllAsync<Repertoire>('SELECT * FROM practice_repertoires');
+  const repertoires=await db.getAllAsync<Repertoire>(`SELECT ${repertoireProjection} FROM practice_repertoires`);
   const members=await db.getAllAsync<RepertoireMember>('SELECT * FROM practice_repertoire_members');
   return {version:1,targets,repertoires,members,sessions:sessions.map(s=>s.status==='running'?{...s,status:'paused'}:s)};
 }
@@ -28,7 +30,7 @@ export function validatePracticeBackup(value:PracticeBackup|undefined,musicIds:S
   for(const t of value.targets){
     if(!t||!isText(t.id)||ids.has(t.id)||!musicIds.has(t.music_id)||!isText(t.label)||!isText(t.identity_key)||keys.has(t.identity_key)||
       !['exploration','acquisition','consolidation','refinement','performance-ready','maintenance'].includes(t.phase)||
-      !['low','normal','high'].includes(t.priority)||!optionalInteger(t.difficulty,1,5)||!optionalInteger(t.proficiency,1,5)||
+      !PRIORITIES.includes(t.priority)||!optionalInteger(t.difficulty,1,5)||!optionalInteger(t.proficiency,1,5)||
       !optionalInteger(t.target_tempo,20,400)||!optionalInteger(t.retention_interval_days,1,90)||![0,1].includes(t.archived)||
       !(t.algorithm_version===null||t.algorithm_version==='practice-heuristic-v1')||
       !((t.start_page===null&&t.end_page===null)||(integer(t.start_page,1)&&integer(t.end_page,t.start_page!))))bad();
@@ -43,7 +45,7 @@ export function validatePracticeBackup(value:PracticeBackup|undefined,musicIds:S
     const collections=new Set<string>(),linked=new Set<number>(),positions=new Set<string>();
     for(const r of value.repertoires!){
       if(!r||!isText(r.id)||collections.has(r.id)||!isText(r.name)||!r.name.trim()||
-        !['custom','linked','imported'].includes(r.kind)||!['low','normal','high'].includes(r.priority)||
+        !['custom','linked','imported'].includes(r.kind)||!PRIORITIES.includes(r.priority)||
         !integer(r.planned_minutes,1,1440)||![0,1].includes(r.archived)||
         (r.kind==='linked'?(!integer(r.setlist_id,1)||linked.has(r.setlist_id!)||(setlistIds!==undefined&&!setlistIds.has(r.setlist_id!))):r.setlist_id!==null))bad();
       validDay(r.deadline_on);collections.add(r.id);if(r.setlist_id!==null)linked.add(r.setlist_id);
@@ -71,7 +73,7 @@ export async function restorePractice(db:SQLiteDatabase,data:PracticeBackup|unde
   const kept=new Set<string>();
   for(const t of data.targets){
     if(!restoredMusicIds.has(t.music_id))continue;
-    await db.runAsync(`INSERT INTO practice_targets(${targetColumns.join(',')}) VALUES(${targetColumns.map(()=>'?').join(',')})`,...targetColumns.map(c=>t[c]));
+    await db.runAsync(`INSERT INTO practice_targets(${targetColumns.join(',')},priority_level) VALUES(${targetColumns.map(()=>'?').join(',')},?)`,...targetColumns.map(c=>c==='priority'?legacyPriority(t.priority):t[c]),PRIORITY_RANK[t.priority]);
     kept.add(t.id);
   }
   for(const original of data.sessions){
@@ -83,8 +85,8 @@ export async function restorePractice(db:SQLiteDatabase,data:PracticeBackup|unde
     await db.runAsync(`INSERT INTO practice_sessions(${sessionColumns.join(',')}) VALUES(${sessionColumns.map(()=>'?').join(',')})`,...sessionColumns.map(c=>s[c]));
   }
   for(const r of data.repertoires??[]){
-    await db.runAsync('INSERT INTO practice_repertoires(id,name,kind,setlist_id,priority,deadline_on,planned_minutes,archived) VALUES(?,?,?,?,?,?,?,?)',
-      r.id,r.name,r.kind,r.setlist_id,r.priority,r.deadline_on,r.planned_minutes,r.archived);
+    await db.runAsync('INSERT INTO practice_repertoires(id,name,kind,setlist_id,priority,priority_level,deadline_on,planned_minutes,archived) VALUES(?,?,?,?,?,?,?,?,?)',
+      r.id,r.name,r.kind,r.setlist_id,legacyPriority(r.priority),PRIORITY_RANK[r.priority],r.deadline_on,r.planned_minutes,r.archived);
   }
   for(const m of data.members??[])if(kept.has(m.target_id))
     await db.runAsync('INSERT INTO practice_repertoire_members VALUES(?,?,?,?)',m.repertoire_id,m.position,m.target_id,m.label);

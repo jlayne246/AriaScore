@@ -2,7 +2,7 @@
  * This module allows the app to access a database that can be queried through a SQLite API
  * @see {@link https://docs.expo.dev/versions/latest/sdk/sqlite/}
 */
-import { PRACTICE_SCHEMA, PRACTICE_REPERTOIRE_SCHEMA } from "../src/services/practice/schema";
+import { PRACTICE_SCHEMA, PRACTICE_REPERTOIRE_SCHEMA, migratePracticePriority } from "../src/services/practice/schema";
 import * as SQLite from 'expo-sqlite';
 //import { Asset } from "expo-asset";
 /** 
@@ -502,6 +502,7 @@ export const initDB = async (): Promise<void> => {
 
       await db.execAsync(PRACTICE_SCHEMA);
       await db.execAsync(PRACTICE_REPERTOIRE_SCHEMA);
+      await migratePracticePriority(db);
       // Recover interrupted timers from their last durable checkpoint.
       await db.runAsync("UPDATE practice_sessions SET status='paused' WHERE status='running'");
       await createLocalDeletionStore(db);

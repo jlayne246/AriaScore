@@ -71,6 +71,7 @@ type Props = {
       icon: keyof typeof Ionicons.glyphMap;
       onPress: () => void;
       disabled?: boolean;
+      embedded?: boolean;
     } }
 );
 
@@ -382,11 +383,13 @@ const MusicItemCard: React.FC<Props> = ({
         activeOpacity={0.75}
         style={[cardStyle, {
           height: undefined,
-          minHeight: 132,
-          backgroundColor: colors.background,
-          borderWidth: 1,
+          minHeight: pickerAction.embedded ? 108 : 132,
+          backgroundColor: pickerAction.embedded ? "transparent" : colors.background,
+          borderWidth: pickerAction.embedded ? 0 : 1,
+          borderBottomWidth: pickerAction.embedded ? 0 : 1,
           borderColor: colors.separator,
-          paddingHorizontal: 10,
+          paddingHorizontal: pickerAction.embedded ? 0 : 10,
+          paddingVertical: pickerAction.embedded ? 0 : 12,
           opacity: pickerAction.disabled ? 0.5 : 1,
         }]}
       >

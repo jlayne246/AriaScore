@@ -7,7 +7,7 @@ export type RootStackParamList = {
 
     initialFilter?: LibraryFilter;
   };
-  Practice: undefined;
+  Practice: { addSetlistId?: number } | undefined;
   PracticeProfile: { targetId: string };
   PracticeReview: { sessionId: string; nextTargetId?: string };
   Reader: {

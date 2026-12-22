@@ -1,3 +1,4 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
 // The practice schema is additive and independent of the library's schema version.
 export const PRACTICE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS practice_targets (
@@ -82,3 +83,16 @@ CREATE TRIGGER IF NOT EXISTS practice_repertoire_target_deleted BEFORE DELETE ON
   DELETE FROM practice_repertoire_members WHERE target_id=OLD.id;
 END;
 `;
+
+// Add rather than rebuild tables: no session, target or membership IDs change.
+// Projection to the legacy text column keeps existing three-level data readable.
+export async function migratePracticePriority(db:SQLiteDatabase){
+  await db.withExclusiveTransactionAsync(async tx=>{
+    for(const table of ['practice_targets','practice_repertoires']){
+      const columns=await tx.getAllAsync<{name:string}>(`PRAGMA table_info(${table})`);
+      if(columns.some(c=>c.name==='priority_level'))continue;
+      await tx.execAsync(`ALTER TABLE ${table} ADD COLUMN priority_level INTEGER NOT NULL DEFAULT 3 CHECK(priority_level IN (1,2,3,4,5));
+        UPDATE ${table} SET priority_level=CASE priority WHEN 'low' THEN 2 WHEN 'high' THEN 4 ELSE 3 END;`);
+    }
+  });
+}

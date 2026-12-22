@@ -23,6 +23,7 @@ interface Props {
   item: SetlistWithFolders;
 
   onOpen: () => void;
+  onAddToPractice?: () => void;
   onEdit: () => void;
   onSettings: () => void;
   onOrganise: () => void;
@@ -150,6 +151,7 @@ function SetlistCard({
   item,
 
   onOpen,
+  onAddToPractice,
   onEdit,
   onSettings,
   onOrganise,
@@ -234,6 +236,7 @@ function SetlistCard({
     },
   ];
 
+  if(onAddToPractice)actions.splice(1,0,{id:"practice",label:"Add to Practice",icon:"musical-notes-outline",afterClose:true,onPress:onAddToPractice});
   if(cloudActions?.length)actions.push(...cloudActions);
   if (onRemoveFromFolder) {
     actions.push({

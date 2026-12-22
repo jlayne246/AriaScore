@@ -4,7 +4,7 @@ export type Phase =
   | 'exploration' | 'acquisition' | 'consolidation'
   | 'refinement' | 'performance-ready' | 'maintenance';
 export type ReviewOutcome = 'again' | 'hard' | 'good' | 'easy';
-export type Priority = 'low' | 'normal' | 'high';
+export type Priority = 'very-low' | 'low' | 'normal' | 'high' | 'very-high';
 /** YYYY-MM-DD in the musician's local calendar, not a UTC instant. */
 export type LocalDay = string;
 

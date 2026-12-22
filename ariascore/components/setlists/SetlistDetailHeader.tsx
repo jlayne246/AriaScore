@@ -28,6 +28,7 @@ interface Props {
   onSettings: () => void;
   onDelete: () => void;
   onExport?: () => void;
+  onAddToPractice?: () => void;
 }
 
 export default function SetlistDetailHeader({
@@ -40,6 +41,7 @@ export default function SetlistDetailHeader({
   onSettings,
   onDelete,
   onExport,
+  onAddToPractice,
 }: Props) {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
@@ -90,6 +92,7 @@ export default function SetlistDetailHeader({
               icon: "add-outline",
               onPress: onAddScores,
             },
+            ...(onAddToPractice?[{id:"practice",label:"Add to Practice",icon:"musical-notes-outline" as const,afterClose:true,onPress:onAddToPractice}]:[]),
             {
               id: "edit",
               label: "Edit Setlist",
