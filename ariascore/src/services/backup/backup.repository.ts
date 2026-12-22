@@ -363,7 +363,7 @@ export class BackupRepository {
         await repository.restoreReaderSettings(library.readerSettings);
         await repository.restoreMusicSettings(library.musicSettings, restoredMusicIds, warnings);
         await repository.restoreSetlistSettings(library.setlistSettings);
-        validatePracticeBackup(library.practice,new Set(library.scores.map(s=>s.id)));
+        validatePracticeBackup(library.practice,new Set(library.scores.map(s=>s.id)),new Set(library.setlists.map(s=>s.id)));
         await restorePractice(transaction,library.practice,restoredMusicIds);
 
         // The exclusive Expo connection has its own PRAGMA state.
@@ -416,6 +416,8 @@ export class BackupRepository {
     }
   }
 
+  await this.db.runAsync("DELETE FROM practice_repertoire_members");
+  await this.db.runAsync("DELETE FROM practice_repertoires");
   await this.db.runAsync("DELETE FROM practice_sessions");
   await this.db.runAsync("DELETE FROM practice_targets");
   await this.db.runAsync(

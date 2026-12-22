@@ -52,3 +52,33 @@ BEGIN
   DELETE FROM practice_targets WHERE music_id=OLD.id;
 END;
 `;
+
+// Repertoires are organisational contexts, never copies of learning profiles.
+export const PRACTICE_REPERTOIRE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS practice_repertoires (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL CHECK(length(trim(name))>0),
+  kind TEXT NOT NULL CHECK(kind IN ('custom','linked','imported')),
+  setlist_id INTEGER REFERENCES setlists(id) ON DELETE SET NULL,
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK(priority IN ('low','normal','high')),
+  deadline_on TEXT,
+  planned_minutes INTEGER NOT NULL DEFAULT 30 CHECK(planned_minutes BETWEEN 1 AND 1440),
+  archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)),
+  CHECK((kind='linked' AND setlist_id IS NOT NULL) OR (kind!='linked' AND setlist_id IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_practice_linked_setlist ON practice_repertoires(setlist_id) WHERE kind='linked';
+CREATE TABLE IF NOT EXISTS practice_repertoire_members (
+  repertoire_id TEXT NOT NULL REFERENCES practice_repertoires(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL CHECK(position>=0),
+  target_id TEXT NOT NULL REFERENCES practice_targets(id) ON DELETE CASCADE,
+  label TEXT,
+  PRIMARY KEY(repertoire_id,position)
+);
+CREATE INDEX IF NOT EXISTS idx_practice_repertoire_target ON practice_repertoire_members(target_id);
+CREATE TRIGGER IF NOT EXISTS practice_setlist_deleted BEFORE DELETE ON setlists BEGIN
+  UPDATE practice_repertoires SET kind='imported',setlist_id=NULL WHERE setlist_id=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS practice_repertoire_target_deleted BEFORE DELETE ON practice_targets BEGIN
+  DELETE FROM practice_repertoire_members WHERE target_id=OLD.id;
+END;
+`;

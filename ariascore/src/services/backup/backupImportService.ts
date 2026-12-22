@@ -368,7 +368,7 @@ export class BackupImportService {
       library.setlists = library.setlists.map((setlist) => ({ ...setlist, notes: null }));
       library.setlistItems = library.setlistItems.map((item) => ({ ...item, notes: null }));
     }
-    validatePracticeBackup(library.practice,musicIds);
+    validatePracticeBackup(library.practice,musicIds,new Set(library.setlists.map(s=>s.id)));
     validateSetlistOrganisation(library);
     this.validateRelations(library);
   }

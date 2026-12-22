@@ -2,7 +2,7 @@
  * This module allows the app to access a database that can be queried through a SQLite API
  * @see {@link https://docs.expo.dev/versions/latest/sdk/sqlite/}
 */
-import { PRACTICE_SCHEMA } from "../src/services/practice/schema";
+import { PRACTICE_SCHEMA, PRACTICE_REPERTOIRE_SCHEMA } from "../src/services/practice/schema";
 import * as SQLite from 'expo-sqlite';
 //import { Asset } from "expo-asset";
 /** 
@@ -501,6 +501,7 @@ export const initDB = async (): Promise<void> => {
       );
 
       await db.execAsync(PRACTICE_SCHEMA);
+      await db.execAsync(PRACTICE_REPERTOIRE_SCHEMA);
       // Recover interrupted timers from their last durable checkpoint.
       await db.runAsync("UPDATE practice_sessions SET status='paused' WHERE status='running'");
       await createLocalDeletionStore(db);
@@ -1342,6 +1343,8 @@ export const removeAllMusicEntriesFromSetlist = async (
  */
 
 const ALL_APP_TABLES = [
+  "practice_repertoire_members",
+  "practice_repertoires",
   "practice_targets",
   "practice_sessions",
   "cloud_local_deletions",
@@ -1375,7 +1378,7 @@ async function dropDatabaseTables(
     await db.execAsync("PRAGMA foreign_keys = OFF;");
     await db.execAsync("BEGIN TRANSACTION;");
 
-    if (tableNames.includes("practice_targets")) await db.execAsync("DROP TRIGGER IF EXISTS practice_music_deleted; DROP TRIGGER IF EXISTS practice_target_deleted;");
+    if (tableNames.includes("practice_targets")) await db.execAsync("DROP TRIGGER IF EXISTS practice_music_deleted; DROP TRIGGER IF EXISTS practice_target_deleted; DROP TRIGGER IF EXISTS practice_repertoire_target_deleted; DROP TRIGGER IF EXISTS practice_setlist_deleted;");
     for (const tableName of tableNames) {
       await db.execAsync(
         `DROP TABLE IF EXISTS "${tableName}";`

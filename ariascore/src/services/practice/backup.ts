@@ -2,23 +2,26 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Target, Session } from './repository';
 import { daysBetween } from './scheduler';
 import { targetKey } from './target';
+import type { Repertoire, RepertoireMember } from './repertoires';
 
 type StoredTarget = Omit<Target,'title'|'uri'|'composer'>;
-export interface PracticeBackup { version: 1; targets: StoredTarget[]; sessions: Session[] }
+export interface PracticeBackup { version: 1; targets: StoredTarget[]; sessions: Session[]; repertoires?: Repertoire[]; members?: RepertoireMember[] }
 const targetColumns = ['id','music_id','identity_key','label','start_page','end_page','parts_json','phase','difficulty','proficiency','priority','deadline_on','override_on','target_tempo','retention_interval_days','retention_due_on','last_reviewed_on','algorithm_version','archived'] as const;
 const sessionColumns = ['id','target_id','score_title','target_label','started_at','completed_at','active_seconds','status','outcome','achieved_tempo','notes','review_before_json','review_after_json'] as const;
 
 export async function snapshotPractice(db: SQLiteDatabase): Promise<PracticeBackup> {
   const targets=await db.getAllAsync<StoredTarget>('SELECT * FROM practice_targets');
   const sessions=await db.getAllAsync<Session>('SELECT * FROM practice_sessions');
-  return {version:1,targets,sessions:sessions.map(s=>s.status==='running'?{...s,status:'paused'}:s)};
+  const repertoires=await db.getAllAsync<Repertoire>('SELECT * FROM practice_repertoires');
+  const members=await db.getAllAsync<RepertoireMember>('SELECT * FROM practice_repertoire_members');
+  return {version:1,targets,repertoires,members,sessions:sessions.map(s=>s.status==='running'?{...s,status:'paused'}:s)};
 }
 const bad=()=>{throw new Error('Invalid practice backup data.');};
 const isText=(v:unknown)=>typeof v==='string'&&v.length>0;
 const integer=(v:unknown,min:number,max=Number.MAX_SAFE_INTEGER)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
 const optionalInteger=(v:unknown,min:number,max?:number)=>v===null||integer(v,min,max);
 function validDay(v:string|null){if(v!==null)daysBetween(v,v);}
-export function validatePracticeBackup(value:PracticeBackup|undefined,musicIds:Set<number>) {
+export function validatePracticeBackup(value:PracticeBackup|undefined,musicIds:Set<number>,setlistIds?:Set<number>) {
   if(value===undefined)return;
   if(!value||value.version!==1||!Array.isArray(value.targets)||!Array.isArray(value.sessions))bad();
   const ids=new Set<string>(), keys=new Set<string>(), sessions=new Set<string>();
@@ -34,6 +37,21 @@ export function validatePracticeBackup(value:PracticeBackup|undefined,musicIds:S
     if(targetKey({musicId:t.music_id,segmentId:t.start_page===null?null:`pages:${t.start_page}-${t.end_page}`,partIds:parts})!==t.identity_key)bad();
     [t.deadline_on,t.override_on,t.retention_due_on,t.last_reviewed_on].forEach(validDay);
     ids.add(t.id);keys.add(t.identity_key);
+  }
+  if(value.repertoires!==undefined||value.members!==undefined){
+    if(!Array.isArray(value.repertoires)||!Array.isArray(value.members))bad();
+    const collections=new Set<string>(),linked=new Set<number>(),positions=new Set<string>();
+    for(const r of value.repertoires!){
+      if(!r||!isText(r.id)||collections.has(r.id)||!isText(r.name)||!r.name.trim()||
+        !['custom','linked','imported'].includes(r.kind)||!['low','normal','high'].includes(r.priority)||
+        !integer(r.planned_minutes,1,1440)||![0,1].includes(r.archived)||
+        (r.kind==='linked'?(!integer(r.setlist_id,1)||linked.has(r.setlist_id!)||(setlistIds!==undefined&&!setlistIds.has(r.setlist_id!))):r.setlist_id!==null))bad();
+      validDay(r.deadline_on);collections.add(r.id);if(r.setlist_id!==null)linked.add(r.setlist_id);
+    }
+    for(const m of value.members!){
+      if(!m||!collections.has(m.repertoire_id)||!ids.has(m.target_id)||!integer(m.position,0)||!(m.label===null||typeof m.label==='string'))bad();
+      const key=JSON.stringify([m.repertoire_id,m.position]);if(positions.has(key))bad();positions.add(key);
+    }
   }
   let pending=0;
   for(const s of value.sessions){
@@ -64,4 +82,11 @@ export async function restorePractice(db:SQLiteDatabase,data:PracticeBackup|unde
     if(s.status==='running')s.status='paused';
     await db.runAsync(`INSERT INTO practice_sessions(${sessionColumns.join(',')}) VALUES(${sessionColumns.map(()=>'?').join(',')})`,...sessionColumns.map(c=>s[c]));
   }
+  for(const r of data.repertoires??[]){
+    await db.runAsync('INSERT INTO practice_repertoires(id,name,kind,setlist_id,priority,deadline_on,planned_minutes,archived) VALUES(?,?,?,?,?,?,?,?)',
+      r.id,r.name,r.kind,r.setlist_id,r.priority,r.deadline_on,r.planned_minutes,r.archived);
+  }
+  for(const m of data.members??[])if(kept.has(m.target_id))
+    await db.runAsync('INSERT INTO practice_repertoire_members VALUES(?,?,?,?)',m.repertoire_id,m.position,m.target_id,m.label);
+
 }

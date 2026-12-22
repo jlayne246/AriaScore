@@ -1,4 +1,5 @@
 import * as practice from "../../practice/repository";
+import * as repertoires from '../../practice/repertoires';
 import type { SQLiteDatabase } from "expo-sqlite";
 
 import {
@@ -67,11 +68,11 @@ jest.mock("expo-sqlite", () => ({
       },
       getFirstAsync: async (sql: string, ...args: (SqlValue | SqlValue[])[]) =>
         db.prepare(sql).get(...parameters(args)) ?? null,
-      getAllAsync: async (sql: string) => {
+      getAllAsync: async (sql: string, ...args: (SqlValue | SqlValue[])[]) => {
         if (mockAnnotationReadFailure && sql.includes("annotations_json")) {
           throw new Error("Injected annotation read failure");
         }
-        return db.prepare(sql).all();
+        return db.prepare(sql).all(...parameters(args));
       },
       runAsync: async (sql: string, ...args: (SqlValue | SqlValue[])[]) => {
         if (sql.includes("ON CONFLICT(music_id)")) await mockPendingSave;
@@ -221,7 +222,7 @@ function annotationSnapshot() {
   afterAll(() => jest.restoreAllMocks());
 
   beforeEach(async () => {
-    await db.execAsync("DELETE FROM practice_sessions; DELETE FROM practice_targets;");
+    await db.execAsync("DELETE FROM practice_repertoire_members; DELETE FROM practice_repertoires; DELETE FROM practice_sessions; DELETE FROM practice_targets;");
     await db.execAsync("DELETE FROM setlist_folders WHERE parent_id IS NOT NULL");
     await db.execAsync("DELETE FROM setlist_folders");
     for (const table of ["music", "setlists", "labels", "reader_settings"]) {
@@ -293,6 +294,62 @@ function annotationSnapshot() {
     expect(await practice.listTargets()).toEqual([]);
     expect(await practice.pendingSession()).toBeNull();
     expect(await practice.history()).toEqual([expect.objectContaining({target_id:null,score_title:"Pen",active_seconds:150})]);
+  });
+
+  test("linked and imported repertoires share excerpt targets, preserve order and round-trip", async()=>{
+    const score=(await practice.listScores()).find(s=>s.id===2)!;
+    const excerpt=await practice.createTarget(score,"My excerpt",2,4,null,5);
+    await practice.saveProfile(excerpt.id,{...practice.defaultProfile,proficiency:4,phase:"refinement"});
+    const linked=await repertoires.createRepertoire("linked","",7);
+    expect(await db.getAllAsync("SELECT * FROM practice_repertoire_members")).toEqual([expect.objectContaining({repertoire_id:linked,target_id:excerpt.id})]);
+    const imported=await repertoires.createRepertoire("imported","Snapshot",7);
+    const custom=await repertoires.createRepertoire("custom","Organ");
+    await repertoires.addMember(custom,excerpt.id);
+    await repertoires.addMember(custom,excerpt.id);
+    expect((await practice.listTargets()).length).toBe(1);
+    let groups=await repertoires.listRepertoires(true);
+    expect(groups.map(r=>({kind:r.kind, members:r.members.map(m=>m.target_id)}))).toEqual([{kind:"custom",members:[excerpt.id]},{kind:"linked",members:[excerpt.id]},{kind:"imported",members:[excerpt.id]}]);
+    expect(await repertoires.createRepertoire("linked","",7)).toBe(linked);
+    await db.execAsync(`INSERT INTO music_setlists(id,music_id,setlist_id,position,entry_title,start_page,end_page)
+      VALUES(8,2,7,0,'Repeated excerpt',2,4),(9,1,7,3,'Final piece',NULL,NULL)`);
+    groups=await repertoires.listRepertoires(true);
+    const live=groups.find(r=>r.id===linked)!;
+    expect(live.members.map(m=>m.label)).toEqual(["Repeated excerpt","Excerpt","Final piece"]);
+    expect(live.members.slice(0,2).map(m=>m.target_id)).toEqual([excerpt.id,excerpt.id]);
+    expect(groups.find(r=>r.id===imported)?.members.length).toBe(1);
+    await repertoires.saveRepertoire(linked,{name:live.name,priority:"high",deadline_on:"2026-12-25",planned_minutes:40,archived:0});
+    const raw=(await practice.getTarget(excerpt.id))!;
+    const effective=repertoires.contextualTarget(raw,await repertoires.listRepertoires(),"2026-12-21");
+    expect(effective).toMatchObject({priority:"high",deadline_on:"2026-12-25",proficiency:4});
+    expect(raw).toMatchObject({priority:"normal",deadline_on:null,proficiency:4,label:"My excerpt"});
+    const {uri}=await exporter.createBackup();
+    await importer.restoreBackup(uri,restoreOptions);
+    expect((await repertoires.listRepertoires(true)).find(r=>r.id===linked)).toMatchObject({kind:"linked",planned_minutes:40,priority:"high",members:live.members});
+    await db.runAsync("DELETE FROM setlists WHERE id=?",7);
+    expect((await repertoires.listRepertoires(true)).find(r=>r.id===linked)).toMatchObject({kind:"imported",setlist_id:null,members:live.members});
+    await repertoires.removeMember(custom,0);
+    expect((await repertoires.listRepertoires()).find(r=>r.id===custom)?.members).toEqual([]);
+    expect(await practice.getTarget(excerpt.id)).toMatchObject({proficiency:4});
+    await db.runAsync("DELETE FROM music WHERE id=?",2);
+    expect((await repertoires.listRepertoires()).flatMap(r=>r.members).some(m=>m.target_id===excerpt.id)).toBe(false);
+  });
+
+  test("repertoire deadline context is reversible and linked refresh failures retain the last valid programme",async()=>{
+    const id=await repertoires.createRepertoire("linked","",7);
+    const group=(await repertoires.listRepertoires(true)).find(r=>r.id===id)!;
+    const t=(await practice.getTarget(group.members[0].target_id))!;
+    await repertoires.saveRepertoire(id,{name:group.name,priority:"high",deadline_on:"2026-12-25",planned_minutes:31,archived:0});
+    const retained={...t,retention_due_on:"2027-01-01",retention_interval_days:12};
+    const context=repertoires.contextualTarget(retained,await repertoires.listRepertoires(),"2026-12-21");
+    expect(practice.planning(context,"2026-12-21")).toMatchObject({dueOn:"2026-12-23",reason:"performance-deadline"});
+    await repertoires.saveRepertoire(id,{name:group.name,priority:"high",deadline_on:"2026-12-25",planned_minutes:31,archived:1});
+    expect(repertoires.contextualTarget(retained,await repertoires.listRepertoires(),"2026-12-21")).toEqual(retained);
+    await repertoires.saveRepertoire(id,{name:group.name,priority:"high",deadline_on:"2026-12-25",planned_minutes:31,archived:0});
+    await db.execAsync("UPDATE music_setlists SET start_page=4,end_page=2 WHERE id=6");
+    const broken=(await repertoires.listRepertoires(true)).find(r=>r.id===id)!;
+    expect(broken.syncError).toBeTruthy();
+    expect(broken.members).toEqual(group.members);
+    expect([0,1,2].map(i=>repertoires.allocatedMinutes(31,3,i))).toEqual(["11","10","10"]);
   });
 
   test("discarded session leaves schedule unchanged and archive cannot strand a pending session",async()=>{
