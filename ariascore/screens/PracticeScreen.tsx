@@ -87,11 +87,11 @@ function Options<T extends string|number|null>({values,value,onChange,label,tone
     </TouchableOpacity>;
   })}</View>;
 }
-function StatusTag({label,tone,ribbon=false,accessibilityLabel,rating}:{label:string;tone:PracticeTone;ribbon?:boolean;accessibilityLabel?:string;rating?:Rating}){
+function StatusTag({label,tone,ribbon=false,accessibilityLabel,rating,summary=false}:{label:string;tone:PracticeTone;ribbon?:boolean;accessibilityLabel?:string;rating?:Rating;summary?:boolean}){
   const {isDark}=useAppTheme();const {ink,wash}=practiceColours(tone,isDark);
-  return <View accessible accessibilityLabel={accessibilityLabel??label} style={{alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:5,maxWidth:'100%',backgroundColor:wash,borderRadius:5,borderLeftWidth:ribbon?3:0,borderLeftColor:ink,paddingHorizontal:7,paddingVertical:2}}>
+  return <View accessible accessibilityLabel={accessibilityLabel??label} style={{alignSelf:summary?'center':'flex-start',flexDirection:'row',alignItems:'center',gap:5,maxWidth:summary?'42%':'100%',backgroundColor:wash,borderRadius:5,borderLeftWidth:ribbon?3:0,borderLeftColor:ink,paddingHorizontal:summary?10:7,paddingVertical:summary?4:2}}>
     {rating!==undefined&&<View style={{flexDirection:'row',gap:2}}>{[1,2,3,4,5].map(n=><View key={n} style={{width:3,height:9,borderRadius:1,backgroundColor:n<=rating?ink:'transparent',borderWidth:n<=rating?0:0.7,borderColor:ink}}/>)}</View>}
-    <Text style={{flexShrink:1,color:ink,fontSize:12,lineHeight:16,fontWeight:'600'}}>{label}</Text>
+    <Text style={{flexShrink:1,color:ink,fontSize:summary?13:12,lineHeight:summary?18:16,fontWeight:'600'}}>{label}</Text>
   </View>;
 }
 function useAction() {
@@ -331,7 +331,9 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const backToRepertoires=()=>{setSelectedRep(null);setQuery('');setVisibleCount(24);};
   const collectionLogs=collection?logs.filter(l=>l.target_id&&collectionPieces.has(targetById.get(l.target_id)?.music_id??-1)):[];
   const seconds=daySeconds(today),weekTotal=week.reduce((n,d)=>n+d.seconds,0),max=Math.max(1800,...week.map(d=>d.seconds));
-  const stat=(value:string,label:string)=><View style={{flex:1,minWidth:0,backgroundColor:colors.surfaceSecondary,borderRadius:14,padding:12,minHeight:94,justifyContent:'space-between',alignItems:'center',gap:6}}><Text adjustsFontSizeToFit numberOfLines={1} style={{fontSize:25,fontWeight:'800',color:colors.accent}}>{value}</Text><Text style={{color:colors.secondaryText,textAlign:'center',fontSize:12}}>{label}</Text></View>;
+  const activePieceCount=new Set(active.map(t=>t.music_id)).size;
+  const collectionDueCount=memberTargets.filter(t=>practice.planning(t).isDue).length;
+  const stat=(value:string,label:string)=><View style={{flex:1,minWidth:0,backgroundColor:colors.surfaceSecondary,borderRadius:14,paddingHorizontal:8,paddingVertical:13,minHeight:80,justifyContent:'flex-start',alignItems:'center',gap:5}}><Text adjustsFontSizeToFit numberOfLines={1} style={{fontSize:25,lineHeight:32,fontWeight:'800',color:colors.accent}}>{value}</Text><Text style={{color:colors.secondaryText,textAlign:'center',fontSize:12,lineHeight:16}}>{label}</Text></View>;
   const activity=<Card><Heading>Practice activity</Heading><Body muted>This week · {practiceTime(weekTotal)}</Body><View style={{flexDirection:'row',alignItems:'flex-end',gap:8,height:114}}>{week.map((d,i)=><View key={d.day} accessible accessibilityLabel={`${dayLabel(d.day)}, ${practiceTime(d.seconds)}`} style={{flex:1,alignItems:'center',justifyContent:'flex-end',gap:4}}><Text style={{color:colors.secondaryText,fontSize:10}}>{practiceTime(d.seconds,true)}</Text><View style={{height:Math.max(2,76*d.seconds/max),width:'70%',borderRadius:4,backgroundColor:d.seconds?colors.accent:colors.trackInactive}}/><Body muted>{['M','T','W','T','F','S','S'][i]}</Body></View>)}</View></Card>;
   return <Page>
     <View style={{flexDirection:'row',backgroundColor:colors.surfaceSecondary,borderRadius:12,padding:4,gap:3}}>{(['Overview','Calendar','Repertoire','History'] as const).map(v=><TouchableOpacity key={v} accessibilityRole="tab" accessibilityState={{selected:tab===v}} onPress={()=>setTab(v)} style={{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:tab===v?colors.accent:'transparent'}}><Text style={{fontWeight:'700',color:tab===v?colors.onAccent:colors.secondaryText}}>{v}</Text></TouchableOpacity>)}</View>
@@ -341,7 +343,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       <Button label="Discard" disabled={action.busy} onPress={()=>AppAlert.alert('Discard practice?','This session will not change your review schedule.',[{text:'Cancel',style:'cancel'},{text:'Discard',style:'destructive',onPress:()=>void action.run(async()=>{await practice.discardSession(pending.id);await refresh();})}])}/></View></Card>}
     {tab==='Overview'&&<>
       <View style={styles.line}><View style={{flex:1}}><Heading>Today</Heading><Body muted>{dayLabel(today)}</Body></View><IconAction icon="settings-outline" label="Practice settings" onPress={()=>{setGoalDraft(goal);setSettings(true);}}/></View>
-      <View style={{flexDirection:'row',gap:8}}>{stat(String(due.length),'Due targets')}{stat(String(new Set(active.map(t=>t.music_id)).size),'Active pieces')}{stat(practiceTime(weekTotal),'This week')}</View>
+      <View style={{flexDirection:'row',gap:8}}>{stat(String(due.length),due.length===1?'Due target':'Due targets')}{stat(String(activePieceCount),activePieceCount===1?'Active piece':'Active pieces')}{stat(practiceTime(weekTotal),'This week')}</View>
       <View style={{flexDirection:width>=760?'row':'column',gap:12,alignItems:'stretch'}}><View style={{flex:width>=760?1.5:undefined,gap:12}}><View style={styles.line}><View style={{flex:1}}><Heading>Today's practice</Heading></View></View>
       {due.length===0?<Card><Body muted>{active.length?'You’re up to date. Practise any score from Repertoire.':'Add a score to your practice repertoire to get started.'}</Body><Button label="Open repertoire" onPress={()=>{setTab('Repertoire');backToRepertoires();}}/></Card>:renderScoreCards(due.slice(0,dueCount),true)}
       {due.length>dueCount&&<Button label="Show more due targets" onPress={()=>setDueCount(n=>n+12)}/>}
@@ -389,8 +391,11 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       </>}
       {collection&&<>
         {collection.syncError&&<Card><Text style={{color:colors.warning}}>Setlist refresh failed: {collection.syncError} Showing the last saved programme.</Text></Card>}
-        <View style={{flexDirection:'row',gap:8}}>{stat(String(memberTargets.filter(t=>practice.planning(t).isDue).length),'Due targets')}{stat(readiness===null?'—':readiness+'%','Rated proficiency')}{stat(collection.planned_minutes+' min','Planned time')}</View>
-        <Card><View style={styles.line}><View style={{flex:1,gap:4}}><Body muted>Performance deadline</Body><Heading>{collection.deadline_on?dayLabel(collection.deadline_on):'Not set'}</Heading></View><View style={{alignItems:'flex-end',gap:4}}><Body muted>Priority</Body><StatusTag label={priorityLabel(collection.priority)} tone={priorityTone(collection.priority)}/></View></View>
+        <View style={{flexDirection:'row',gap:8}}>{stat(String(collectionDueCount),collectionDueCount===1?'Due target':'Due targets')}{stat(readiness===null?'—':readiness+'%','Rated proficiency')}{stat(collection.planned_minutes+' min','Planned time')}</View>
+        <Card><View style={{gap:4}}>
+          <View style={[styles.line,{alignItems:'flex-start',gap:16}]}><View style={{flex:1,minWidth:0}}><Body muted>Performance deadline</Body></View><Body muted>Priority</Body></View>
+          <View style={[styles.line,{gap:16}]}><View style={{flex:1,minWidth:0}}><Heading>{collection.deadline_on?dayLabel(collection.deadline_on):'Not set'}</Heading></View><StatusTag summary label={priorityLabel(collection.priority)} tone={priorityTone(collection.priority)}/></View>
+        </View>
           {readiness!==null&&<Bar fraction={readiness/100}/>}<Body muted>{ratedMembers.length} of {memberTargets.length} active targets rated · {plural(collection.members.length,'programme entry','programme entries')}</Body>
           {collection.members.some(m=>targetById.get(m.target_id)?.archived)&&<Body muted>Archived targets are excluded from practice plans.</Body>}
         </Card>
