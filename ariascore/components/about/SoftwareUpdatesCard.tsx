@@ -1,8 +1,10 @@
 import { AppAlert } from "../../utils/appAlert";
 import React, { useRef, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Pressable, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as Updates from "expo-updates";
+import { useNavigation } from "@react-navigation/native";
+import { getCloudOperation } from "../../src/services/cloud/drive/liveLibrary";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 
 type Operation = "checking" | "downloading" | "restarting";
@@ -10,6 +12,7 @@ type Feedback = { text: string; error?: boolean };
 
 export default function SoftwareUpdatesCard() {
   const { colors } = useAppTheme();
+  const navigation = useNavigation();
   const {
     isChecking,
     isDownloading,
@@ -56,6 +59,16 @@ export default function SoftwareUpdatesCard() {
       const fetched = await Updates.fetchUpdateAsync();
       if (fetched.isNew || fetched.isRollBackToEmbedded) {
         setDownloaded(true);
+        // The user explicitly requested the update from About. Apply it once
+        // downloaded, but never restart another screen or interrupt cloud work.
+        if (navigation.isFocused() && AppState.currentState === "active" && getCloudOperation() === "idle") {
+          setOperation("restarting");
+          try { await Updates.reloadAsync(); }
+          catch (error) {
+            console.warn("Software update restart failed", error);
+            setFeedback({ text: "Update downloaded. Restart to apply it.", error: true });
+          }
+        }
       } else {
         setFeedback({ text: "No new update was downloaded. You can check again." });
       }
@@ -117,7 +130,7 @@ export default function SoftwareUpdatesCard() {
               ? "An update is ready to apply. Restart now or close and reopen AriaScore later."
               : feedback?.text ?? (isUpdateAvailable
               ? "An update is available."
-              : "Updates are checked automatically when AriaScore starts.");
+              : "Updates are checked automatically at startup. Downloaded updates apply on restart.");
 
   const rows: Array<{ label: string; value: string }> = [
     { label: "Running version", value: runningBundle },

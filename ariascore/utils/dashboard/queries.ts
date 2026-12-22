@@ -10,6 +10,8 @@ import {
 import type {
   MusicItemWithAllData,
 } from "../../types";
+import { readCachedCloudView } from "../../src/services/cloud/drive/liveLibrary";
+import { dashboardCollectionCounts } from "./collectionCounts";
 
 import {
   filterByCollection,
@@ -250,8 +252,9 @@ export const getDashboardData = async (
   const music =
     await getMusicWithAllData();
 
-    const setlists =
-    await getSetlistSummaries();
+  const setlists = await getSetlistSummaries();
+  const cloud = await readCachedCloudView().catch(() => null);
+  const counts = dashboardCollectionCounts(music, setlists, cloud);
 
   // Exclude incomplete records that
   // cannot be opened in the Reader.
@@ -295,9 +298,9 @@ export const getDashboardData = async (
       : null;
 
   return {
-    totalScores: availableMusic.length,
+    totalScores: counts.totalScores,
     totalFavourites: favouriteMusic.length,
-    totalSetlists: setlists.length,
+    totalSetlists: counts.totalSetlists,
 
     continueReading,
 

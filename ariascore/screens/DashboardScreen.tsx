@@ -1,4 +1,6 @@
 import { AppAlert } from "../utils/appAlert";
+import * as Updates from "expo-updates";
+import { getCloudOperation, subscribeCloudChanges, subscribeCloudOperation } from "../src/services/cloud/drive/liveLibrary";
 
 import React, {
   useCallback,
@@ -97,6 +99,16 @@ type LoadMode =
 
 const DashboardScreen = () => {
   const { colors } = useAppTheme();
+  const updateState = Updates.useUpdates();
+  const updateReady = Updates.isEnabled && !__DEV__ && updateState.isUpdatePending;
+  const restartForUpdate = async () => {
+    if (getCloudOperation() !== "idle") {
+      AppAlert.alert("Cloud sync in progress", "Wait until cloud synchronisation finishes before restarting.");
+      return;
+    }
+    try { await Updates.reloadAsync(); }
+    catch { AppAlert.alert("Update ready", "Close and reopen AriaScore to apply the update."); }
+  };
 
   const navigation =
     useNavigation<NavigationProp>();
@@ -224,8 +236,26 @@ const DashboardScreen = () => {
         false;
 
       void loadDashboard("focus");
+      let previous = getCloudOperation();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const reload = () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => { void loadDashboard("focus"); }, 150);
+      };
+      const offChanges = subscribeCloudChanges(() => {
+        // Catalogue updates can arrive after returning to the Dashboard.
+        // Let a running transfer finish before taking another snapshot.
+        if (getCloudOperation() === "idle") reload();
+      });
+      const offOperation = subscribeCloudOperation(next => {
+        if (previous !== "idle" && next === "idle") reload();
+        previous = next;
+      });
 
       return () => {
+        if (timer) clearTimeout(timer);
+        offChanges();
+        offOperation();
         // Invalidate any in-flight query.
         loadRequestRef.current += 1;
       };
@@ -705,6 +735,13 @@ const DashboardScreen = () => {
             />
           }
         >
+          {updateReady && (
+            <TouchableOpacity accessibilityRole="button" onPress={() => void restartForUpdate()} style={{flexDirection:"row",alignItems:"center",gap:10,padding:14,borderRadius:12,backgroundColor:colors.surfaceSecondary,marginBottom:12}}>
+              <Ionicons name="cloud-download-outline" size={22} color={colors.accent}/>
+              <View style={{flex:1}}><Text style={{color:colors.text,fontWeight:"600"}}>Update ready</Text><Text style={{color:colors.secondaryText}}>Restart to apply the downloaded update.</Text></View>
+              <Ionicons name="refresh-outline" size={20} color={colors.accent}/>
+            </TouchableOpacity>
+          )}
           {/* Quick navigation */}
 
           <DashboardQuickActions

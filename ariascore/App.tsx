@@ -50,6 +50,7 @@ import AppAlertHost from "./components/AppAlertHost";
 import ThemeProvider from "./utils/theme/ThemeProvider";
 import { useAppTheme } from "./utils/theme/useAppTheme";
 import * as SystemUI from "expo-system-ui";
+import { useStartupUpdateGate } from "./utils/updates/useStartupUpdateGate";
 
 import {
   PortalProvider,
@@ -107,19 +108,27 @@ function AppContent(){
     useEffect(()=>subscribeInboxImports(count=>{if(Platform.OS==="android"&&AppState.currentState==="active")ToastAndroid.show(`${count} Inbox PDF${count===1?"":"s"} processed`,ToastAndroid.SHORT);}),[]);
     const [showOnboarding, setShowOnboarding] = useState(false);
     const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent();
+    const startupUpdate = useStartupUpdateGate(!!hasShareIntent);
     useEffect(()=>{
       if(!dbReady)return;
       let alive=true;
       const safe=()=>alive&&AppState.currentState==="active"&&navigationRef.isReady()&&["Dashboard","Library","Setlists","SetlistDetail","Settings"].includes(navigationRef.getCurrentRoute()?.name??"");
       let eligible=false;
-      const tick=()=>{eligible=safe();if(eligible)void runAutomaticSync(safe).catch(()=>{});};
+      let followUp:ReturnType<typeof setTimeout>|undefined;
+      const tick=()=>{
+        eligible=safe();
+        if(!eligible)return;
+        void runAutomaticSync(safe).then(more=>{
+          if(more&&safe()&&!followUp)followUp=setTimeout(()=>{followUp=undefined;tick();},2000);
+        }).catch(()=>{});
+      };
       const onNavigation=()=>{const next=safe();if(next&&!eligible)tick();else eligible=next;};
       const timer=setInterval(tick,60000);
       const first=setTimeout(tick,5000);
       const offNavigation=navigationRef.addListener("state",onNavigation);
       const offRequest=subscribeAutomaticSyncRequest(tick);
       const listener=AppState.addEventListener("change",state=>{if(state==="active")tick();else eligible=false;});
-      return()=>{alive=false;clearInterval(timer);clearTimeout(first);listener.remove();offNavigation();offRequest();};
+      return()=>{alive=false;clearInterval(timer);clearTimeout(first);if(followUp)clearTimeout(followUp);listener.remove();offNavigation();offRequest();};
     },[dbReady]);
 
     console.log("Share intent state:", {
@@ -128,6 +137,7 @@ function AppContent(){
     });
 
     useEffect(() => {
+      if (!startupUpdate.ready) return;
       const start = async () => {
         try {
           await initDB();
@@ -149,7 +159,7 @@ function AppContent(){
       };
 
       start();
-    }, []);
+    }, [startupUpdate.ready]);
 
     useEffect(() => {
       const subscription = DeviceEventEmitter.addListener(REPLAY_ONBOARDING, () => setShowOnboarding(true));
@@ -299,7 +309,7 @@ function AppContent(){
         });
     }, [colors.background, themeReady]);
 
-   if (!dbReady || !themeReady) {
+   if (!startupUpdate.ready || !dbReady || !themeReady) {
     return (
       <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
         <StatusBar
@@ -309,6 +319,7 @@ function AppContent(){
         <ActivityIndicator
           color={colors.accent}
         />
+        {!startupUpdate.ready && <Text accessibilityLiveRegion="polite" style={{color:colors.secondaryText,marginTop:12}}>{startupUpdate.message}</Text>}
       </View>
     );
   }

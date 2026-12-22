@@ -1,5 +1,5 @@
 import { AppAlert } from "../../utils/appAlert";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Switch, Text, TouchableOpacity, View } from "react-native";
 import Constants from "expo-constants";
 import { cloudSettingsVisible } from "../../src/services/cloud/featureAvailability";
@@ -11,7 +11,7 @@ import {automaticSyncEnabled,setAutomaticSync,readAutoStatus,discoveryEnabled,ty
 import {readCloudActivity,readInboxHistory,type InboxReceipt,type UploadReceipt,type CachedQuota} from "../../src/services/cloud/cloudActivity";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { googleDriveAuthAvailable, driveDiscoveryAvailable } from "../../src/services/cloud/drive/nativeAuth";
-import { configurePdfDiscovery, disconnectCloud, getCloudBinding, refreshCloud, resumeAutomaticSync, getCloudOperation, subscribeCloudOperation, subscribeCloudChanges, requestAutomaticSync, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
+import { configurePdfDiscovery, disconnectCloud, getCloudBinding, refreshCloud, resumeAutomaticSync, getCloudOperation, subscribeCloudOperation, getCloudRefreshStage, subscribeCloudRefreshStage, subscribeCloudChanges, requestAutomaticSync, type CloudBinding, type CloudView } from "../../src/services/cloud/drive/liveLibrary";
 
 export default function CloudLibrarySection() {
   const { colors } = useAppTheme();
@@ -26,19 +26,39 @@ export default function CloudLibrarySection() {
   const [autoStatus,setAutoStatus]=useState<AutoStatus>();
   const [busy,setBusy] = useState(false);
   const [operation,setOperation]=useState(getCloudOperation);
+  const [refreshStage,setRefreshStage]=useState(getCloudRefreshStage);
   const syncing=operation!=="idle";
   const blocked=busy||syncing;
   const [bulkOpen,setBulkOpen]=useState(false);
   const [error,setError] = useState<string>();
-  const loadActivity=async()=>{const current=await getCloudBinding();setBinding(current);if(current?.enabled){const activity=await readCloudActivity(current);setUpload(activity.upload);setStorage(activity.storage);setHistory(await readInboxHistory(current));setAutomatic(await automaticSyncEnabled(current));setDiscoveryEnabled(await discoveryEnabled(current));setAutoStatus(await readAutoStatus(current));}else{setHistory([]);setUpload(undefined);setStorage(undefined);setAutomatic(false);setDiscoveryEnabled(false);setAutoStatus(undefined);}};
+  const activityRequest=useRef(0);
+  const loadActivity=useCallback(async()=>{
+    const request=++activityRequest.current;
+    const current=await getCloudBinding();
+    if(request!==activityRequest.current)return;
+    // Binding is cheap to read; render controls before quota/history/preferences.
+    setBinding(current);
+    if(current?.enabled){
+      const [activity,inbox,auto,discover,status]=await Promise.all([
+        readCloudActivity(current),readInboxHistory(current),automaticSyncEnabled(current),
+        discoveryEnabled(current),readAutoStatus(current),
+      ]);
+      if(request!==activityRequest.current)return;
+      setUpload(activity.upload);setStorage(activity.storage);setHistory(inbox);
+      setAutomatic(auto);setDiscoveryEnabled(discover);setAutoStatus(status);
+    }else{
+      setHistory([]);setUpload(undefined);setStorage(undefined);setAutomatic(false);
+      setDiscoveryEnabled(false);setAutoStatus(undefined);
+    }
+  },[]);
   useEffect(() => {
     let alive=true;
     const reload=()=>{if(alive)void loadActivity().catch(()=>{});};
-    const offOperation=subscribeCloudOperation(setOperation);
+    const offOperation=subscribeCloudOperation(next=>{setOperation(next);if(next==="idle")reload();});
+    const offStage=subscribeCloudRefreshStage(setRefreshStage);
     const offChanges=subscribeCloudChanges(reload);
-    reload();
-    return()=>{alive=false;offOperation();offChanges();};
-  }, []);
+    return()=>{alive=false;activityRequest.current++;offOperation();offStage();offChanges();};
+  }, [loadActivity]);
   if (!cloudSettingsVisible(Constants.expoConfig?.extra?.appVariant, Platform.OS)) return null;
   if(!googleDriveAuthAvailable())return <CloudDiagnosticsSection/>;
   const execute = async (action: () => Promise<CloudView>) => {
@@ -66,9 +86,9 @@ export default function CloudLibrarySection() {
         <View style={{width:48,height:48,borderRadius:12,backgroundColor:colors.selectedBackground,alignItems:"center",justifyContent:"center"}}><Ionicons name="cloud-outline" size={28} color={colors.accent}/></View>
         <View style={{flex:1,gap:4}}>
           <Text style={{fontSize:17,fontWeight:"600",color:colors.text}}>Google Drive</Text>
-          <Text selectable style={{color:colors.secondaryText,fontSize:13}}>{enabled?binding?.account:"Not connected"}</Text>
+          <Text selectable style={{color:colors.secondaryText,fontSize:13}}>{enabled?binding?.account:blocked?"Connecting to Google Drive…":"Not connected"}</Text>
         </View>
-        <View accessibilityLiveRegion="polite" style={{flexDirection:"row",alignItems:"center",gap:5}}>{enabled&&syncing?<ActivityIndicator size="small" color={colors.accent}/>:<Ionicons name={enabled?"checkmark-circle":"ellipse-outline"} size={16} color={enabled?colors.success:colors.tertiaryText}/>}<Text style={{color:enabled&&syncing?colors.accent:enabled?colors.success:colors.secondaryText,fontSize:12,fontWeight:"600"}}>{enabled?(syncing?"Syncing":"Connected"):"Offline"}</Text></View>
+        <View accessibilityLiveRegion="polite" style={{flexDirection:"row",alignItems:"center",gap:5}}>{blocked?<ActivityIndicator size="small" color={colors.accent}/>:<Ionicons name={enabled?"checkmark-circle":"ellipse-outline"} size={16} color={enabled?colors.success:colors.tertiaryText}/>}<Text style={{color:enabled&&syncing?colors.accent:enabled?colors.success:colors.secondaryText,fontSize:12,fontWeight:"600"}}>{enabled?(blocked?"Syncing":"Connected"):blocked?"Connecting":"Offline"}</Text></View>
       </View>
       {enabled?<>
         <View style={{backgroundColor:colors.surfaceSecondary,borderRadius:12,padding:14,gap:10}}>
@@ -84,7 +104,7 @@ export default function CloudLibrarySection() {
           <View accessibilityLiveRegion="polite" style={{flexDirection:"row",alignItems:"center",gap:9,backgroundColor:colors.surfaceSecondary,borderRadius:10,padding:10}}>
             {syncing?<ActivityIndicator size="small" color={colors.accent}/>:<Ionicons name="time-outline" size={19} color={colors.secondaryText}/>}
             <View style={{flex:1,gap:3}}><Text style={{fontSize:13,fontWeight:"600",color:syncing?colors.accent:colors.text}}>{operation==="automatic"?"Automatic sync in progress":operation==="manual"?"Cloud operation in progress":automatic?"Automatic sync idle":"Automatic sync off"}</Text>
-            <Text style={{color:colors.secondaryText,fontSize:12}}>{syncing?"Checking and transferring library changes.":automatic&&autoStatus?autoStatus.message+" · "+new Date(autoStatus.at).toLocaleString():automatic?"Waiting for the next eligible sync check.":"Use Sync Library to synchronize manually."}</Text></View>
+            <Text style={{color:colors.secondaryText,fontSize:12}}>{refreshStage??(syncing?"Checking and transferring library changes.":automatic&&autoStatus?autoStatus.message+" · "+new Date(autoStatus.at).toLocaleString():automatic?"Waiting for the next eligible sync check.":"Use Sync Library to synchronize manually.")}</Text></View>
           </View>
           <Text style={{color:colors.secondaryText,fontSize:13,lineHeight:18}}>Manual bidirectional synchronization remains available. Existing setlist updates and ambiguous copies may need review.</Text>
         </View>
@@ -100,7 +120,7 @@ export default function CloudLibrarySection() {
         </View>}
         <TouchableOpacity accessibilityRole="button" disabled={blocked} onPress={()=>setBulkOpen(true)} style={{minHeight:48,flexDirection:"row",justifyContent:"center",alignItems:"center",gap:10,backgroundColor:colors.accent,borderRadius:10,padding:12,opacity:blocked?0.5:1}}><Ionicons name="sync-outline" size={22} color={colors.onAccent}/><Text style={{color:colors.onAccent,fontSize:15,fontWeight:"700"}}>Sync Library</Text></TouchableOpacity>
         {row("Refresh cloud library","Check for remote revisions and send queued changes.","sync-outline",()=>{void execute(()=>refreshCloud());})}
-      </>:<>{row("Connect Google Drive","Use your own cloud storage. No automatic library upload.", "log-in-outline",()=>AppAlert.alert("Connect Google Drive","Creates or opens your separate AriaScore cloud library. No existing scores are uploaded automatically.",[{text:"Cancel",style:"cancel"},{text:"Connect",onPress:()=>{void execute(()=>refreshCloud(true));}}],{icon:"cloud"}))}</>}
+      </>:blocked?<View accessibilityLiveRegion="polite" style={{backgroundColor:colors.surfaceSecondary,borderRadius:10,padding:14,gap:6}}><Text style={{color:colors.text,fontWeight:"600"}}>Connecting Google Drive</Text><Text style={{color:colors.secondaryText}}>{refreshStage??"Waiting for Google authorization…"}</Text></View>:<>{row("Connect Google Drive","Use your own cloud storage. No automatic library upload.", "log-in-outline",()=>AppAlert.alert("Connect Google Drive","Creates or opens your separate AriaScore cloud library. No existing scores are uploaded automatically.",[{text:"Cancel",style:"cancel"},{text:"Connect",onPress:()=>{void execute(()=>refreshCloud(true));}}],{icon:"cloud"}))}</>}
       {divider}
       <TouchableOpacity accessibilityRole="button" accessibilityState={{expanded:advanced}} onPress={()=>setAdvanced(v=>!v)} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:5}}>
         <Ionicons name="settings-outline" size={22} color={colors.secondaryText}/><View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600",fontSize:15}}>Advanced</Text><Text style={{color:colors.secondaryText,fontSize:13}}>Diagnostics and connection management</Text></View><Ionicons name={advanced?"chevron-up":"chevron-down"} size={20} color={colors.secondaryText}/>
@@ -109,7 +129,6 @@ export default function CloudLibrarySection() {
         <CloudDiagnosticsSection embedded/>
         {enabled&&<>{divider}{row("Disconnect","Keep local scores and cloud files; stop using this connection.","log-out-outline",()=>AppAlert.alert("Disconnect?","Local scores and cloud files remain. You may reconnect the same account.",[{text:"Cancel",style:"cancel"},{text:"Disconnect",onPress:()=>{setBusy(true);void disconnectCloud().then(loadActivity).catch(()=>setError("Disconnect failed")).finally(()=>setBusy(false));}}],{icon:"logout"}),true)}</>}
       </View>}
-      {busy&&!enabled&&<ActivityIndicator color={colors.accent}/>}
       {error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
       <BulkCloudUploadModal visible={bulkOpen} onClose={()=>setBulkOpen(false)} onFinished={()=>{void loadActivity().catch(()=>{});}}/>
     </View>
