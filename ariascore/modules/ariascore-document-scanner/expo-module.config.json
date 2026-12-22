@@ -1,4 +1,17 @@
 {
-  "platforms": ["android"],
-  "android": { "modules": ["expo.modules.ariascoredocumentscanner.AriaScoreDocumentScannerModule"] }
+  "platforms": [
+    "android",
+    "apple"
+  ],
+  "android": {
+    "modules": [
+      "expo.modules.ariascoredocumentscanner.AriaScoreDocumentScannerModule"
+    ]
+  },
+  "apple": {
+    "modules": [
+      "AriaScoreDocumentScannerModule"
+    ],
+    "podspecPath": "ios/AriaScoreDocumentScanner.podspec"
+  }
 }

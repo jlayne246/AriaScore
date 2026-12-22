@@ -94,7 +94,7 @@ export default ({ config }) => {
 
         NSMicrophoneUsageDescription: "AriaScore uses the microphone to detect musical pitch for the chromatic tuner.",
         NSCameraUsageDescription:
-          "AriaScore uses the camera to detect facial gestures for hands-free page turning.",
+          "AriaScore uses the camera to scan sheet music and detect facial gestures for hands-free page turning.",
       },
 
       /*

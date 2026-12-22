@@ -4,7 +4,7 @@ type NativeScanner = {
   scan(pageLimit: number, byteLimit: number): Promise<string[] | null>;
   cancelOpening(): Promise<boolean>;
 };
-const scanner = Platform.OS === "android" ? requireOptionalNativeModule<NativeScanner>("AriaScoreDocumentScanner") : null;
+const scanner = (Platform.OS === "android" || Platform.OS === "ios") ? requireOptionalNativeModule<NativeScanner>("AriaScoreDocumentScanner") : null;
 export const isDocumentScannerAvailable = scanner !== null;
 export async function scanDocuments(pageLimit: number, byteLimit: number): Promise<string[] | null> {
   if (!scanner) throw new Error("Document scanning is not supported on this device or build.");

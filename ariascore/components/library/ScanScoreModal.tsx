@@ -4,7 +4,7 @@ import FilteredPageImage from "../FilteredPageImage";
 import { scanFilters, scanFilterMatrix, type ScanFilter } from "../../src/services/images/colorFilters";
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator, Alert, AppState, FlatList, Image, Modal, ScrollView,
+  ActivityIndicator, Alert, AppState, FlatList, Image, Modal, Platform, ScrollView,
   StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -330,7 +330,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       {scannerOpening ? <View style={{ flex:1,justifyContent:"center",alignItems:"center",gap:12,padding:24 }}>
         <ActivityIndicator color={colors.accent}/>
         <Text style={{color:colors.text,fontWeight:"600"}}>{busy || "Opening document scanner…"}</Text>
-        <Text style={{color:colors.secondaryText,textAlign:"center"}}>The first scan may take a little longer while Google Play services prepares the scanner.</Text>
+        <Text style={{color:colors.secondaryText,textAlign:"center"}}>{Platform.OS === "android" ? "The first scan may take a little longer while Google Play services prepares the scanner." : "Opening the document camera. Allow camera access if requested."}</Text>
       </View> : startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} onDone={() => setCamera(false)} enabled={!limitReached} count={pages.length} onBusy={setCameraBusy}/> : <>
         <FlatList key={columns} data={pages} numColumns={columns} keyExtractor={p => p.id}
           keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 24 }}
