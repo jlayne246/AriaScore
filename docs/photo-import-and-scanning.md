@@ -212,3 +212,7 @@ Crop/perspective correction, live edge detection and automatic capture are clear
 ### Scanner V2 camera-start hotfix
 
 Device testing exposed CameraX rejecting a zoom operation during startup. The scanner no longer passes a declarative zoom prop, which caused the library to set the value before streaming. Zoom buttons use the current controller only after preview frames begin, and serialize operations. Lifecycle cancellation is handled without a raw native stack-trace alert; genuine camera errors show a short recovery message. Android preview uses the compatible TextureView mode and bounded camera layout so the toolbar and header remain outside the preview layer. Verify on a physical Android tablet, including reopening, switching to native scanner and returning, background/foreground, and pressing zoom immediately after launch.
+
+### Scanner V2 capture appearance
+
+The custom camera chrome now uses the application's resolved theme tokens (background, text, accent, selected and disabled surfaces). The viewfinder displays untinted camera pixels against a neutral backing, with a non-cropping preview and unobtrusive corner guides. Flash and zoom are grouped in a compact toolbar; the centered capture panel includes a prominent themed shutter, latest capture and numbered Review badge, Single/Batch selection, import/native fallback and disabled Coming soon controls. The capture panel moves beside the viewfinder on short landscape screens. The camera-start lifecycle fix remains in place; physical-device visual and orientation checks are still required.

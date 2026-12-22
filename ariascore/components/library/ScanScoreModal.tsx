@@ -43,6 +43,12 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   mode: "single" | "batch"; onMode: (mode: "single" | "batch") => void; retaking: boolean;
   latest?: ReviewPage; onUndo: () => void; onImport: () => void; onNative?: () => void; busyExternal: boolean; error: string;
 }) {
+  const { colors } = useAppTheme();
+  const {width,height} = useWindowDimensions();
+  const landscape = width > height && height < 650 && width >= 600;
+  const compact = height < 700 || landscape;
+  const narrow = width < 365;
+  const shutterSize = compact ? 64 : 76;
   const device = useCameraDevice("back");
   const permission = useCameraPermission();
   const photoOutput = usePhotoOutput({ containerFormat: "jpeg", quality: 0.9, qualityPrioritization: "quality" });
@@ -104,58 +110,104 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
       try { await onPhoto(uri); } catch (e) { await removeTemp(uri); report(e); }
     } finally { lock.current = false; setBusy(false); onBusy(false); }
   }
-  const tool = (icon: IconName, label: string, action: () => void, disabled = false, selected = false) =>
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,selected}} disabled={disabled} onPress={action}
-      style={{alignItems:"center",justifyContent:"center",gap:4,minHeight:46,minWidth:48,opacity:disabled?0.35:1}}>
-      <Ionicons name={icon} size={23} color={selected?"#8acbff":"white"}/>
-      <Text style={{color:"white",fontSize:11}}>{label}</Text>
+  const tool = (icon: IconName, label: string, action: () => void, disabled = false, selected = false, soon = false, shortLabel?: string) =>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={soon?label+", coming soon":label} accessibilityState={{disabled,selected}} disabled={disabled} onPress={action}
+      style={[styles.captureTool,{opacity:disabled&&!soon?0.42:1,backgroundColor:selected?colors.selectedBackground:"transparent"}]}>
+      <Ionicons name={icon} size={23} color={soon?colors.disabledText:selected?colors.accent:colors.text}/>
+      <Text numberOfLines={1} style={{color:soon?colors.disabledText:selected?colors.accent:colors.secondaryText,fontSize:11,fontWeight:selected?"600":"400"}}>{shortLabel??label}</Text>
+      {soon&&<Text style={{color:colors.disabledText,fontSize:9}}>Coming soon</Text>}
     </TouchableOpacity>;
-  return <View style={styles.capture}>
-    <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-around",paddingHorizontal:10,paddingVertical:5,flexShrink:0,backgroundColor:"#111"}}>
-      {tool(flash?"flash":"flash-off-outline","Flash",()=>setFlash(v=>!v),blocked||!ready||!device?.hasFlash,flash)}
-      {tool("remove-circle-outline","Zoom out",()=>void changeZoom(-1),blocked||!active||!ready||!device||zoomValue<=device.minZoom)}
-      <Text style={{color:"white",fontVariant:["tabular-nums"]}}>{ready?zoomValue.toFixed(1)+"×":"—"}</Text>
-      {tool("add-circle-outline","Zoom in",()=>void changeZoom(1),blocked||!active||!ready||!device||zoomValue>=Math.min(device.maxZoom,3))}
-    </View>
-    {permission.hasPermission && device ? <View style={{ flex: 1,minHeight:0,overflow:"hidden",position:"relative" }}>
-      <Camera ref={cameraRef} style={StyleSheet.absoluteFill} device={device} isActive={active&&!busyExternal} outputs={outputs}
-        implementationMode="compatible" onPreviewStarted={markPreviewStarted} onPreviewStopped={markStopped}
-        onStopped={markStopped} onInterruptionStarted={markStopped} onError={handleCameraError} />
-      <View pointerEvents="none" style={styles.frame} />
-      <View pointerEvents="none" style={{position:"absolute",top:10,alignSelf:"center",backgroundColor:"#222d",borderRadius:15,paddingHorizontal:12,paddingVertical:6}}>
-        <Text style={{color:"#ddd",fontSize:12}}>Auto detection · Coming soon</Text>
+  const zoomAction = (direction:-1|1) => {
+    const disabled=blocked||!active||!ready||!device||(direction<0?zoomValue<=device.minZoom:zoomValue>=Math.min(device.maxZoom,3));
+    return <TouchableOpacity accessibilityRole="button" accessibilityLabel={direction<0?"Zoom out":"Zoom in"} accessibilityState={{disabled}} disabled={disabled} onPress={()=>void changeZoom(direction)}
+      style={[styles.zoomAction,{opacity:disabled?0.35:1}]}>
+      <Ionicons name={direction<0?"remove":"add"} size={22} color={colors.accent}/>
+    </TouchableOpacity>;
+  };
+  const shutterDisabled=blocked||!enabled||!device||!permission.hasPermission||!active||!ready;
+  const reviewDisabled=blocked||(!retaking&&!count);
+  return <View style={[styles.capture,{backgroundColor:colors.background}]}>
+    <View style={[styles.captureToolbar,{backgroundColor:colors.background,borderColor:colors.separator}]}>
+      <View style={{flexDirection:"row",alignItems:"center",gap:5}}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={flash?"Turn flash off":"Turn flash on"} accessibilityState={{disabled:blocked||!ready||!device?.hasFlash,selected:flash}}
+          disabled={blocked||!ready||!device?.hasFlash} onPress={()=>setFlash(v=>!v)}
+          style={[styles.flashButton,{backgroundColor:flash?colors.selectedBackground:colors.surfaceSecondary,opacity:blocked||!ready||!device?.hasFlash?0.45:1}]}>
+          <Ionicons name={flash?"flash":"flash-off-outline"} size={20} color={flash?colors.accent:colors.secondaryText}/>
+          {!narrow&&<Text style={{color:flash?colors.accent:colors.secondaryText,fontWeight:"600",fontSize:12}}>Flash</Text>}
+        </TouchableOpacity>
       </View>
-    </View> : <View style={styles.cameraMessage}>
-      <Ionicons name="camera-outline" size={46} color="white" />
-      <Text style={styles.cameraText}>{!permission.hasPermission ? "Allow camera access to photograph music. If previously denied, enable Camera in device settings." : "Rear camera unavailable."}</Text>
-      {permission.canRequestPermission && <TouchableOpacity onPress={() => void permission.requestPermission().catch(report)}>
-        <Text style={{ color: "#8acbff", textAlign: "center", padding: 12 }}>Allow camera</Text>
-      </TouchableOpacity>}
-    </View>}
-    {!!(error||cameraError) && <Text accessibilityRole="alert" style={{color:"#ffd18a",padding:8,textAlign:"center"}}>{error||cameraError}</Text>}
-    <Text style={[styles.cameraText, { paddingTop: 8 }]}>{retaking?"Retake this page":enabled ? "Keep the entire page flat and visible." : "Import limit reached. Review your pages."}</Text>
-    {!retaking && <View style={{flexDirection:"row",alignSelf:"center",backgroundColor:"#333",borderRadius:20,padding:3,marginTop:8}}>
-      {(["single","batch"] as const).map(value=><TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked:mode===value}} disabled={blocked} onPress={()=>onMode(value)} style={{paddingVertical:7,paddingHorizontal:22,borderRadius:18,backgroundColor:mode===value?"#555":"transparent"}}>
-        <Text style={{color:"white",fontWeight:mode===value?"600":"400"}}>{value==="single"?"Single":"Batch"}</Text>
-      </TouchableOpacity>)}
-    </View>}
-    <View style={styles.captureControls}>
-      <View style={{flex:1,alignItems:"center"}}>{tool("arrow-undo-outline","Undo",onUndo,blocked||!latest||retaking)}</View>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Capture page"
-        disabled={blocked || !enabled || !device || !permission.hasPermission || !active || !ready} onPress={() => void capture()}
-        style={[styles.shutter, { opacity: blocked || !enabled || !ready ? 0.5 : 1 }]}>
-        {busy ? <ActivityIndicator color="white" /> : <View style={styles.shutterInner} />}
-      </TouchableOpacity>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={retaking?"Cancel retake":"Review pages"} disabled={blocked||(!retaking&&!count)} onPress={onDone} style={{ flex: 1, alignItems: "center", gap: 4,opacity:blocked||(!retaking&&!count)?0.4:1 }}>
-        {latest&&!retaking?<Image source={{uri:latest.uri}} resizeMode="contain" resizeMethod="resize" style={{width:40,height:46,backgroundColor:"#eee",borderRadius:4}}/>:<Ionicons name={retaking?"close-circle-outline":"checkmark-circle-outline"} size={25} color="white" />}
-        <Text style={{ color: "white", fontSize: 13 }}>{retaking?"Cancel":`Review · ${count}`}</Text>
-      </TouchableOpacity>
+      <View style={[styles.zoomStepper,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border}]}>
+        {zoomAction(-1)}
+        <Text style={{color:colors.text,fontVariant:["tabular-nums"],fontWeight:"600",fontSize:13,minWidth:39,textAlign:"center"}}>{ready?zoomValue.toFixed(1)+"×":"—"}</Text>
+        {zoomAction(1)}
+      </View>
+      <View accessibilityLabel="Automatic detection, coming soon" style={{flexDirection:"row",alignItems:"center",gap:5}}>
+        <Ionicons name="scan-outline" size={20} color={colors.disabledText}/>
+        <View>
+          <Text style={{color:colors.disabledText,fontSize:11,fontWeight:"600"}}>Auto detect</Text>
+          <Text style={{color:colors.disabledText,fontSize:10}}>Coming soon</Text>
+        </View>
+      </View>
     </View>
-    {!retaking && <View style={{flexDirection:"row",justifyContent:"space-evenly",paddingBottom:6}}>
-      {tool("images-outline","Import photos",onImport,blocked||!enabled)}
-      {!!onNative&&tool("scan-outline","Native scanner",onNative,blocked||!enabled)}
-      {tool("timer-outline","Auto capture · Soon",()=>{},true)}
-    </View>}
+    <View style={{flex:1,minHeight:0,flexDirection:landscape?"row":"column"}}>
+      {permission.hasPermission && device ? <View style={[styles.cameraViewport,{backgroundColor:"#151719"}]}>
+        <Camera ref={cameraRef} style={StyleSheet.absoluteFill} device={device} isActive={active&&!busyExternal} outputs={outputs}
+          implementationMode="compatible" resizeMode="contain" onPreviewStarted={markPreviewStarted} onPreviewStopped={markStopped}
+          onStopped={markStopped} onInterruptionStarted={markStopped} onError={handleCameraError} />
+        {ready&&<View pointerEvents="none" style={styles.frame}>
+          {(["tl","tr","bl","br"] as const).map(corner=><View key={corner} style={[styles.frameCorner,
+            corner[0]==="t"?{top:0,borderTopWidth:2}:{bottom:0,borderBottomWidth:2},
+            corner[1]==="l"?{left:0,borderLeftWidth:2}:{right:0,borderRightWidth:2}]}/>)}
+        </View>}
+        {!ready&&active&&!busyExternal&&!cameraError&&<View pointerEvents="none" style={styles.cameraLoading}>
+          <ActivityIndicator color="white"/><Text style={{color:"white",fontSize:12}}>Starting camera…</Text>
+        </View>}
+      </View> : <View style={[styles.cameraMessage,{backgroundColor:colors.surfaceSecondary}]}>
+        <Ionicons name="camera-outline" size={42} color={colors.secondaryText}/>
+        <Text style={[styles.cameraText,{color:colors.text}]}>{!permission.hasPermission ? "Allow camera access to photograph music." : "Rear camera unavailable."}</Text>
+        {!permission.hasPermission&&<Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>If previously denied, enable Camera in device settings.</Text>}
+        {permission.canRequestPermission && <TouchableOpacity accessibilityRole="button" onPress={() => void permission.requestPermission().catch(report)}
+          style={{backgroundColor:colors.accent,borderRadius:10,paddingVertical:10,paddingHorizontal:18}}>
+          <Text style={{color:colors.onAccent,fontWeight:"600"}}>Allow camera</Text>
+        </TouchableOpacity>}
+      </View>}
+      <View style={[styles.capturePanel,{backgroundColor:colors.background,borderColor:colors.separator},
+        landscape?{width:Math.min(300,Math.max(240,width*.31)),borderLeftWidth:StyleSheet.hairlineWidth,justifyContent:"center"}:{borderTopWidth:StyleSheet.hairlineWidth}]}>
+        <View style={[styles.capturePanelInner,{gap:compact?6:10,paddingVertical:compact?8:12}]}>
+          {!!(error||cameraError) && <Text accessibilityRole="alert" style={{color:colors.warning,textAlign:"center",fontSize:12}}>{error||cameraError}</Text>}
+          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{retaking?"Retake this page":enabled?"Keep the whole page in frame.":"Page limit reached. Review your pages."}</Text>
+          {!retaking && <View style={[styles.captureModes,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border}]}>
+            {(["single","batch"] as const).map(value=><TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked:mode===value,disabled:blocked}} disabled={blocked} onPress={()=>onMode(value)}
+              style={[styles.captureMode,{backgroundColor:mode===value?colors.selectedBackground:"transparent"}]}>
+              <Text style={{color:mode===value?colors.accent:colors.secondaryText,fontWeight:mode===value?"600":"400",fontSize:13}}>{value==="single"?"Single":"Batch"}</Text>
+            </TouchableOpacity>)}
+          </View>}
+          <View style={styles.captureControls}>
+            <View style={styles.captureSide}>
+              {!retaking&&tool("arrow-undo-outline","Undo",onUndo,blocked||!latest)}
+            </View>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Capture page" accessibilityState={{disabled:shutterDisabled}} disabled={shutterDisabled} onPress={()=>void capture()}
+              style={[styles.shutter,{width:shutterSize,height:shutterSize,borderRadius:shutterSize/2,borderColor:colors.accent,opacity:shutterDisabled?0.5:1}]}>
+              {busy?<ActivityIndicator color={colors.accent}/>:<View style={{width:shutterSize-13,height:shutterSize-13,borderRadius:(shutterSize-13)/2,backgroundColor:colors.accent,alignItems:"center",justifyContent:"center"}}><Ionicons name="camera-outline" size={27} color={colors.onAccent}/></View>}
+            </TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={retaking?"Cancel retake":`Review ${count} pages`} accessibilityState={{disabled:reviewDisabled}} disabled={reviewDisabled} onPress={onDone}
+              style={[styles.captureSide,{gap:4,opacity:reviewDisabled?0.45:1}]}>
+              <View style={[styles.reviewThumb,{backgroundColor:retaking?colors.surfaceSecondary:colors.selectedBackground,borderColor:colors.border}]}>
+                {latest&&!retaking?<Image source={{uri:latest.uri}} resizeMode="contain" resizeMethod="resize" style={{width:36,height:43,borderRadius:4}}/>:
+                  <Ionicons name={retaking?"close-outline":"documents-outline"} size={23} color={colors.accent}/>}
+                {!retaking&&<View style={[styles.captureCount,{backgroundColor:colors.accent,borderColor:colors.background}]}><Text style={{color:colors.onAccent,fontSize:10,fontWeight:"700",fontVariant:["tabular-nums"]}}>{count}</Text></View>}
+              </View>
+              <Text style={{color:retaking?colors.secondaryText:colors.accent,fontSize:12,fontWeight:"600"}}>{retaking?"Cancel":"Review"}</Text>
+            </TouchableOpacity>
+          </View>
+          {!retaking && <View style={[styles.captureSources,{borderColor:colors.separator}]}>
+            {tool("images-outline","Import photos",onImport,blocked||!enabled,false,false,landscape?"Import":undefined)}
+            {!!onNative&&tool("scan-outline","Native scanner",onNative,blocked||!enabled,false,false,landscape?"Native":undefined)}
+            {tool("timer-outline","Auto capture",()=>{},true,false,true,landscape?"Auto":undefined)}
+          </View>}
+        </View>
+      </View>
+    </View>
   </View>;
 }
 
@@ -425,7 +477,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
     <SafeAreaView edges={["top","bottom","left","right"]} style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={[styles.header, { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.separator }]}>
         <IconAction icon="close" label="Close scanner" disabled={(!!busy && !scannerOpening) || cameraBusy} onPress={close} />
-        <Text style={[styles.headerTitle, { color: colors.text }]}>Scan music</Text>
+        <Text style={[styles.headerTitle, { color: colors.text }]}>{camera&&retakeId?"Retake page":"Scan music"}</Text>
         {!!pages.length && !camera && !scannerOpening && !startingPicker && <View style={{flexDirection:"row",gap:4,backgroundColor:colors.surface,borderRadius:10,padding:3}}>
           {layoutButton("page","document-outline","Single-page review")}
           {layoutButton("grid","grid-outline","Grid review")}
@@ -508,11 +560,26 @@ const styles = StyleSheet.create({
   progress: { flexDirection: "row", gap: 10, alignItems: "center" },
   primary: { minHeight: 50, borderRadius: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   previewControls: { minHeight: 48, paddingHorizontal: 12, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  capture: { flex: 1, minHeight:0, backgroundColor: "#111" },
-  frame: { position: "absolute", top: "8%", bottom: "8%", left: "8%", right: "8%", borderWidth: 2, borderColor: "#fff", borderRadius: 12 },
-  cameraMessage: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 12 },
-  cameraText: { color: "white", textAlign: "center", paddingHorizontal: 16 },
-  captureControls: { flexDirection: "row", justifyContent: "space-around", alignItems: "center", padding: 16 },
-  shutter: { width: 74, height: 74, borderRadius: 37, borderWidth: 3, borderColor: "white", justifyContent: "center", alignItems: "center" },
-  shutterInner: { width: 60, height: 60, borderRadius: 30, backgroundColor: "white" },
+  capture: { flex: 1, minHeight:0 },
+  captureToolbar: { flexDirection:"row", alignItems:"center", justifyContent:"space-between", gap:6, paddingHorizontal:12, paddingVertical:7, flexShrink:0, borderBottomWidth:StyleSheet.hairlineWidth },
+  flashButton: { flexDirection:"row", alignItems:"center", gap:5, minHeight:42, paddingHorizontal:10, borderRadius:10 },
+  zoomStepper: { flexDirection:"row", alignItems:"center", borderWidth:StyleSheet.hairlineWidth, borderRadius:12 },
+  zoomAction: { width:39, height:42, alignItems:"center", justifyContent:"center" },
+  cameraViewport: { flex:1, minHeight:0, overflow:"hidden", position:"relative" },
+  frame: { position:"absolute", top:"10%", bottom:"10%", left:"10%", right:"10%" },
+  frameCorner: { position:"absolute", width:23, height:23, borderColor:"rgba(255,255,255,0.85)" },
+  cameraLoading: { position:"absolute", top:12, alignSelf:"center", backgroundColor:"rgba(0,0,0,0.60)", flexDirection:"row", alignItems:"center", gap:8, paddingHorizontal:12, paddingVertical:8, borderRadius:12 },
+  cameraMessage: { flex:1, justifyContent:"center", alignItems:"center", padding:20, gap:10 },
+  cameraText: { textAlign:"center", fontSize:15, fontWeight:"500" },
+  capturePanel: { flexShrink:0, alignItems:"center" },
+  capturePanelInner: { width:"100%", maxWidth:500, paddingHorizontal:14 },
+  captureModes: { flexDirection:"row", alignSelf:"center", width:"100%", maxWidth:230, padding:3, borderWidth:StyleSheet.hairlineWidth, borderRadius:12 },
+  captureMode: { flex:1, minHeight:36, alignItems:"center", justifyContent:"center", borderRadius:9 },
+  captureControls: { flexDirection:"row", justifyContent:"space-between", alignItems:"center", gap:10 },
+  captureSide: { flex:1, minWidth:0, alignItems:"center", justifyContent:"center" },
+  captureTool: { flex:1, minHeight:48, minWidth:0, borderRadius:10, paddingHorizontal:3, paddingVertical:4, alignItems:"center", justifyContent:"center", gap:3 },
+  captureSources: { flexDirection:"row", alignItems:"center", gap:4, borderTopWidth:StyleSheet.hairlineWidth, paddingTop:5 },
+  reviewThumb: { width:47, height:47, borderRadius:9, borderWidth:StyleSheet.hairlineWidth, alignItems:"center", justifyContent:"center" },
+  captureCount: { position:"absolute", top:-5, right:-9, minWidth:23, height:20, borderRadius:10, paddingHorizontal:4, borderWidth:1.5, alignItems:"center", justifyContent:"center" },
+  shutter: { borderWidth:2, justifyContent:"center", alignItems:"center" },
 });
