@@ -1,6 +1,8 @@
 import { describe, test, expect } from "@jest/globals";
 import {
   getSpreadCount,
+  getAdjacentPageInRange,
+  roundSliderPage,
   physicalPageToSpreadIndex,
   spreadIndexToVisiblePages,
   type ReaderPaginationOptions,
@@ -446,4 +448,53 @@ describe("spread coverage", () => {
       );
     },
   );
+});
+
+describe("reader slider navigation", () => {
+  test.each([
+    [1.1, 1], [1.49, 1], [1.5, 2], [2.8, 3], [-1, 1], [10, 5],
+  ])("rounds position %s to page %s", (value, expected) => {
+    expect(roundSliderPage(value, 1, 5)).toBe(expected);
+  });
+
+  test("clamps scrubbing to setlist excerpts", () => {
+    expect(roundSliderPage(2.2, 3, 7)).toBe(3);
+    expect(roundSliderPage(9, 3, 7)).toBe(7);
+    expect(roundSliderPage(5, 5, 5)).toBe(5);
+  });
+
+  const single: ReaderPaginationOptions = { displayMode: "single", coverOffset: false, totalPages: 6 };
+  const double: ReaderPaginationOptions = { ...single, displayMode: "double" };
+  const cover: ReaderPaginationOptions = { ...double, coverOffset: true };
+
+  test("moves by one page in single-page mode", () => {
+    expect(getAdjacentPageInRange(3, -1, single)).toBe(2);
+    expect(getAdjacentPageInRange(3, 1, single)).toBe(4);
+    expect(getAdjacentPageInRange(1, -1, single)).toBeNull();
+    expect(getAdjacentPageInRange(6, 1, single)).toBeNull();
+  });
+
+  test("moves by one spread in double-page mode, even from its right-hand page", () => {
+    expect(getAdjacentPageInRange(2, 1, double)).toBe(3);
+    expect(getAdjacentPageInRange(3, 1, double)).toBe(5);
+    expect(getAdjacentPageInRange(4, -1, double)).toBe(1);
+    expect(getAdjacentPageInRange(5, 1, double)).toBeNull();
+  });
+
+  test("handles cover offset and an unpaired final page", () => {
+    expect(getAdjacentPageInRange(1, 1, cover)).toBe(2);
+    expect(getAdjacentPageInRange(3, 1, cover)).toBe(4);
+    expect(getAdjacentPageInRange(4, -1, cover)).toBe(2);
+    expect(getAdjacentPageInRange(5, 1, cover)).toBe(6);
+    expect(getAdjacentPageInRange(6, 1, cover)).toBeNull();
+  });
+
+  test("cannot navigate outside an excerpt, including a partial first spread", () => {
+    expect(getAdjacentPageInRange(2, -1, double, 2, 4)).toBeNull();
+    expect(getAdjacentPageInRange(2, 1, double, 2, 4)).toBe(3);
+    expect(getAdjacentPageInRange(3, -1, double, 2, 4)).toBe(2);
+    expect(getAdjacentPageInRange(3, 1, double, 2, 4)).toBeNull();
+    expect(getAdjacentPageInRange(3, 1, single, 3, 3)).toBeNull();
+    expect(getAdjacentPageInRange(1, 1, { ...single, totalPages: 0 })).toBeNull();
+  });
 });
