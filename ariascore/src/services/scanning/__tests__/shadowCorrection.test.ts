@@ -25,3 +25,20 @@ test("levels a smoothly shaded page and caps gain in near-black regions",()=>{
   expect(normalizePaperLuma(.04,.05)).toBeLessThan(.17);
   expect(normalizePaperLuma(.98,.99)).toBeGreaterThanOrEqual(.98);
 });
+
+test("corrects both hard and diagonal shadows while preserving ink and allowing zero strength",()=>{
+ const w=160,h=200,gray=new Uint8Array(w*h);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const paper=x<50+y*.2?70:205;
+   gray[y*w+x]=y%16===5&&x>8&&x<w-8?paper*.24:paper;
+ }
+ const bg=estimatePaperBackground(gray,w,h);
+ for(const x of [20,115]){
+   const p=80*w+x,i=85*w+x;
+   const value=gray[p]/255;
+   expect(normalizePaperLuma(value,bg[p]/255)).toBeCloseTo(.96,1);
+   expect(normalizePaperLuma(gray[i]/255,bg[i]/255)).toBeLessThan(.26);
+   expect(normalizePaperLuma(value,bg[p]/255,0)).toBeCloseTo(value);
+   expect(normalizePaperLuma(value,bg[p]/255,.5)).toBeCloseTo((.96+value)/2,1);
+ }
+});

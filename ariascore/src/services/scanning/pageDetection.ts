@@ -270,7 +270,7 @@ function findBinding(image:GrayImage):Spine|undefined {
 // of every bright pixel. A book gutter is a broad, often shallow shading
 // valley; top/bottom/outer edges must still be supported by real contours.
 type FittedLine={center:number;slope:number;score:number};
-function detectBookLeaf(image:GrayImage):PageDetection|undefined {
+function detectBookLeaf(image:GrayImage,shadowAware=false,looseSheet=false):PageDetection|undefined {
   const {width:w,height:h,pixels}=image;
   const sums=new Int32Array((w+1)*(h+1));
   for(let y=0;y<h;y++){
@@ -278,7 +278,7 @@ function detectBookLeaf(image:GrayImage):PageDetection|undefined {
     for(let x=0;x<w;x++){row+=pixels[y*w+x];sums[(y+1)*(w+1)+x+1]=row+sums[y*(w+1)+x+1];}
   }
   let best:PageDetection|undefined;
-  for(const mirror of [false,true]){
+  for(const mirror of looseSheet?[false]:[false,true]){
     const sample=(x:number,y:number,rx:number,ry:number)=>{
       if(mirror)x=w-1-x;
       const l=Math.max(0,Math.round(x-rx)),r=Math.min(w,Math.round(x+rx)+1);
@@ -286,7 +286,12 @@ function detectBookLeaf(image:GrayImage):PageDetection|undefined {
       if(r<=l||b<=t)return 0;
       return (sums[b*(w+1)+r]-sums[t*(w+1)+r]-sums[b*(w+1)+l]+sums[t*(w+1)+l])/((r-l)*(b-t));
     };
-    const at=(line:FittedLine,v:number,span:number)=>line.center+line.slope*(v-span/2);
+    // Compare relative contrast under the same local illumination. A shadow
+    // scales both paper and desk luminance; its edge contrast is still real.
+    // Never normalize an entire camera frame to white (the desk is not paper).
+    const gain=(level:number)=>shadowAware?Math.min(3,Math.max(1,160/Math.max(45,level))):1;
+    const minPaper=shadowAware?40:110;
+    const contrast=(inside:number,outside:number)=>inside>minPaper&&inside-outside>=(shadowAware?5:0)?(inside-outside)*gain(inside):0;
     // Fit lines from samples spread along the expected border. Cap the
     // contribution of any one strong edge so cables and notation cannot win.
     const fit=(start:number,end:number,span:number,rangeStart:number,rangeEnd:number,maxSlope:number,threshold:number,evidence:(p:number,v:number)=>number):FittedLine|undefined=>{
@@ -315,29 +320,32 @@ function detectBookLeaf(image:GrayImage):PageDetection|undefined {
       return result;
     };
     const d=Math.max(3,Math.round(w*.017)),broad=Math.max(5,Math.round(w*.034));
-    const outer=fit(w*.025,w*.43,h,h*.23,h*.77,.27*w/h,19,(x,y)=>{
+    const outer=fit(w*.025,w*.43,h,h*(looseSheet?.31:.23),h*(looseSheet?.69:.77),.27*w/h,19,(x,y)=>{
       if(x<d+2||x>w-d-2)return 0;
       const inside=sample(x+d,y,1,2),outside=sample(x-d,y,1,2);
-      return inside>110?inside-outside:0;
+      return contrast(inside,outside);
     });
     if(!outer)continue;
-    const gutter=fit(w*.55,w*.94,h,h*.25,h*.75,.24*w/h,7,(x,y)=>{
+    const gutter=looseSheet?fit(w*.57,w*.975,h,h*.31,h*.69,.27*w/h,19,(x,y)=>{
+      if(x<d+2||x>w-d-2)return 0;
+      return contrast(sample(x-d,y,1,2),sample(x+d,y,1,2));
+    }):fit(w*.55,w*.94,h,h*.25,h*.75,.24*w/h,7,(x,y)=>{
       if(x-broad-2<0||x+broad+2>=w)return 0;
       const mid=sample(x,y,1,3),a=sample(x-broad,y,2,3),b=sample(x+broad,y,2,3);
       // A wide valley and light paper on both sides; signed differences
       // in adjacent zones help with an asymmetrically illuminated binding.
-      if(Math.min(a,b)<95||sample(w-4,y,2,3)<100)return 0;
+      if(Math.min(a,b)<(shadowAware?40:95)||sample(w-4,y,2,3)<(shadowAware?40:100))return 0;
       const depth=Math.min(a,b)-mid;
       const widthEvidence=Math.min(a,b)-sample(x,y,Math.max(1,Math.round(broad/2)),3);
-      return depth>=6&&widthEvidence>=3?depth+widthEvidence*.7:0;
+      return depth>=(shadowAware?2.5:6)&&widthEvidence>=(shadowAware?1.5:3)?(depth+widthEvidence*.7)*gain(Math.min(a,b)):0;
     });
-    if(!gutter||gutter.center-outer.center<w*.27)continue;
+    if(!gutter||gutter.center-outer.center<w*(looseSheet?.22:.27))continue;
     const x0=outer.center+(gutter.center-outer.center)*.14,x1=gutter.center-(gutter.center-outer.center)*.14;
     const dy=Math.max(3,Math.round(h*.014));
     const horizontal=(top:boolean)=>fit(top?h*.035:h*.55,top?h*.44:h*.965,w,x0,x1,.23*h/w,20,(y,x)=>{
       if(y<dy+1||y>h-dy-2)return 0;
       const inside=sample(x,y+(top?dy:-dy),2,1),outside=sample(x,y+(top?-dy:dy),2,1);
-      return inside>110?inside-outside:0;
+      return contrast(inside,outside);
     });
     const top=horizontal(true),bottom=horizontal(false);
     if(!top||!bottom||bottom.center-top.center<h*.34)continue;
@@ -355,23 +363,52 @@ function detectBookLeaf(image:GrayImage):PageDetection|undefined {
     const pageWidth=(Math.hypot(b.x-a.x,b.y-a.y)+Math.hypot(c.x-e.x,c.y-e.y))/2;
     const pageHeight=(Math.hypot(e.x-a.x,e.y-a.y)+Math.hypot(c.x-b.x,c.y-b.y))/2;
     if(pageWidth/pageHeight<.42||pageWidth/pageHeight>1.20)continue;
-    let paper=0,bg=0;
-    for(let i=1;i<=9;i++){
-      const t=i/10,x=a.x+(e.x-a.x)*t,y=a.y+(e.y-a.y)*t;
-      if(sample(x+d,y,1,2)>110)paper++;
-      if(sample(x+d,y,1,2)-sample(x-d,y,1,2)>14)bg++;
-    }
-    if(paper<8||bg<6)continue;
+    const edgeSupported=(p:CropPoint,q:CropPoint,axis:"x"|"y",direction:1|-1)=>{
+      let paper=0,bg=0;
+      for(let i=1;i<=9;i++){
+        const t=i/10,x=p.x+(q.x-p.x)*t,y=p.y+(q.y-p.y)*t;
+        const dx=axis==="x"?d*direction:0,dy2=axis==="y"?dy*direction:0;
+        const inside=sample(x+dx,y+dy2,axis==="x"?1:2,axis==="y"?1:2);
+        const outside=sample(x-dx,y-dy2,axis==="x"?1:2,axis==="y"?1:2);
+        if(inside>minPaper)paper++;
+        if(contrast(inside,outside)>14)bg++;
+      }
+      return paper>=7&&bg>=6;
+    };
+    if(!edgeSupported(a,e,"x",1))continue;
+    if(shadowAware&&(!edgeSupported(a,b,"y",1)||!edgeSupported(e,c,"y",-1)))continue;
+    if(looseSheet&&!edgeSupported(b,c,"x",-1))continue;
     // Keep a modest margin for bowed paper boundaries; manual corner edit
     // remains available and perspective correction does not uncurve staves.
     const center={x:corners.reduce((s,p)=>s+p.x,0)/4,y:corners.reduce((s,p)=>s+p.y,0)/4};
     const expanded=corners.map(p=>({x:Math.max(0,Math.min(1,(center.x+(p.x-center.x)*1.035)/(w-1))),y:Math.max(0,Math.min(1,(center.y+(p.y-center.y)*1.035)/(h-1)))}));
     const quad=(mirror?[expanded[1],expanded[0],expanded[3],expanded[2]].map(p=>({x:1-p.x,y:p.y})):expanded) as CropQuad;
     if(!isValidCrop(quad)||!includesCenter(quad))continue;
-    const score=(outer.score+top.score+bottom.score+gutter.score*2)/260;
+    const score=Math.min(1,(outer.score+top.score+bottom.score+gutter.score*2)/260);
     if(!best||score>best.score)best={quad,score};
   }
   return best;
+}
+
+// Estimate illumination from small tile upper quantiles, ignoring dark ink.
+export type CaptureLighting="normal"|"dim"|"uneven";
+export function captureLighting(image:GrayImage,quad?:CropQuad):CaptureLighting {
+  const {width:w,height:h,pixels}=image;
+  const bounds=quad?{l:Math.min(...quad.map(p=>p.x)),r:Math.max(...quad.map(p=>p.x)),t:Math.min(...quad.map(p=>p.y)),b:Math.max(...quad.map(p=>p.y))}:{l:.2,r:.8,t:.2,b:.8};
+  const levels:number[]=[];
+  for(let ty=0;ty<5;ty++)for(let tx=0;tx<5;tx++){
+    const tile:number[]=[];
+    for(let iy=0;iy<5;iy++)for(let ix=0;ix<5;ix++){
+      const x=Math.min(w-1,Math.round((bounds.l+(bounds.r-bounds.l)*(tx+(ix+.5)/5)/5)*(w-1)));
+      const y=Math.min(h-1,Math.round((bounds.t+(bounds.b-bounds.t)*(ty+(iy+.5)/5)/5)*(h-1)));
+      if(!quad||quad.every((p,i)=>cross(p,quad[(i+1)%4],{x:x/(w-1),y:y/(h-1)})>=0))tile.push(pixels[y*w+x]);
+    }
+    if(tile.length>=10){tile.sort((a,b)=>a-b);levels.push(tile[Math.floor(tile.length*.8)]);}
+  }
+  if(levels.length<5)return "normal";
+  levels.sort((a,b)=>a-b);
+  const low=levels[Math.floor(levels.length*.2)],high=levels[Math.floor(levels.length*.8)];
+  return high<125?"dim":high-low>48&&low/high<.65?"uneven":"normal";
 }
 
 /** Detect a single sheet or separate visibly joined leaves at the spine.
@@ -381,7 +418,17 @@ export function detectPage(image:GrayImage):PageDetection|undefined {
   const {width:w,height:h,pixels}=image;
   if(w<32||h<32||w*h>300_000||pixels.length!==w*h)return;
   const whole=detectSinglePage(image);
-  if(!whole){const book=detectBookLeaf(image);if(book)return book;}
+  const book=!whole?detectBookLeaf(image):undefined;
+  const baseline=whole??book;
+  // A hard device shadow may hide half of the page from bright-paper
+  // segmentation. Fit relative edges directly on the original pixels.
+  // A larger candidate must be well supported and contain the view centre
+  // before it replaces a bright fragment.
+  if(captureLighting(image,baseline?.quad)!=="normal"||captureLighting(image)!=="normal"){
+    const shaded=detectBookLeaf(image,true)??detectBookLeaf(image,true,true);
+    if(shaded&&(!baseline||area(shaded.quad)>area(baseline.quad)*1.22))return shaded;
+  }
+  if(book)return book;
   const fold=findSpine(image)??findSoftSpine(image);
   const binding=!fold&&!whole?findBinding(image):undefined;
   const spine=fold??binding;

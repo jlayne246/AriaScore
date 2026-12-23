@@ -6,7 +6,7 @@ import {preserveScanCapture} from "../../src/services/scanning/scanCaptureStorag
 import Svg,{Polygon} from "react-native-svg";
 import {renderCropPreview} from "../../src/services/scanning/scanCropRenderer";
 import {detectPreviewPage,detectCapturedPage} from "../../src/services/scanning/scanPageDetection";
-import {updateLiveOutline,LIVE_OUTLINE_HOLD_MS,type LiveOutline} from "../../src/services/scanning/pageDetection";
+import {updateLiveOutline,LIVE_OUTLINE_HOLD_MS,type LiveOutline,type CaptureLighting} from "../../src/services/scanning/pageDetection";
 import type {CropQuad} from "../../src/services/scanning/cropGeometry";
 import ScanCropEditor from "./ScanCropEditor";
 import ScanGridThumbnail, { type ThumbnailCache } from "./ScanGridThumbnail";
@@ -104,12 +104,14 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   },[ready,active,device?.id,screen.width,screen.height]);
   const viewportRatio=viewport.height?viewport.width/viewport.height:0;
   const [outline,setOutline]=useState<{quad:CropQuad;stable:boolean}>();
+  const [lighting,setLighting]=useState<CaptureLighting>("normal");
   const [snapshotUnavailable,setSnapshotUnavailable]=useState(false);
   const inFlight=useRef(false);
   useEffect(()=>{
-    setOutline(undefined);
+    setOutline(undefined);setLighting("normal");
     if(!autoDetect||Platform.OS!=="android"||!ready||!active||blocked||!viewportRatio||snapshotUnavailable)return;
     let stopped=false,timer:ReturnType<typeof setTimeout>|undefined,expiry:ReturnType<typeof setTimeout>|undefined,tracked:LiveOutline|undefined,failures=0;
+    let previousLighting:CaptureLighting="normal";
     const publish=(found:CropQuad|undefined)=>{
       tracked=updateLiveOutline(tracked,found,Date.now());
       setOutline(tracked);
@@ -127,7 +129,9 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
           const found=await detectPreviewPage(camera,viewportRatio);
           if(stopped)return;
           failures=0;
-          publish(found);
+          if(found.lighting===previousLighting)setLighting(found.lighting);
+          previousLighting=found.lighting;
+          publish(found.quad);
         }catch{
           if(!stopped){publish(undefined);if(++failures>=3)setSnapshotUnavailable(true);}
         }finally{inFlight.current=false;}
@@ -300,7 +304,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         landscape?{width:Math.min(300,Math.max(240,width*.31)),borderLeftWidth:StyleSheet.hairlineWidth,justifyContent:"center"}:{borderTopWidth:StyleSheet.hairlineWidth}]}>
         <View style={[styles.capturePanelInner,{gap:compact?6:10,paddingVertical:compact?8:12}]}>
           {!!(error||cameraError) && <Text accessibilityRole="alert" style={{color:colors.warning,textAlign:"center",fontSize:12}}>{error||cameraError}</Text>}
-          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":liveDetection?(outline?(outline.stable?"Page detected · tap shutter":"Hold steady · checking edges…"):(device?.supportsFocusMetering?"Keep edges visible · tap page to focus.":"Keep all four page edges visible.")):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
+          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":liveDetection?(outline?(outline.stable?(lighting==="normal"?"Page detected · tap shutter":"Page detected · improve lighting if possible"):"Hold steady · checking edges…"):(lighting==="dim"?"Low light · try lighting from the side.":lighting==="uneven"?"Uneven light · move the device shadow.":device?.supportsFocusMetering?"Keep edges visible · tap page to focus.":"Keep all four page edges visible.")):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
           {!retaking && <View style={[styles.captureModes,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border}]}>
             {(["single","batch"] as const).map(value=><TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked:mode===value,disabled:blocked}} disabled={blocked} onPress={()=>onMode(value)}
               style={[styles.captureMode,{backgroundColor:mode===value?colors.selectedBackground:"transparent"}]}>
@@ -444,7 +448,7 @@ function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetak
               <View pointerEvents="none" style={{width:64,height:66,backgroundColor:colors.surfaceSecondary,borderRadius:5,overflow:"hidden"}}>
                 {readyTiles===tileKey?<ScanGridThumbnail page={{...page,filter:option.value,intensity:defaultScanFilterStrength(option.value)}} width={64} height={66} maxEdge={144} cache={filterCache.current}/>:<ActivityIndicator size="small" color={colors.secondaryText} style={{flex:1}}/>}
               </View>
-              <Text numberOfLines={1} style={{color:selected?colors.accent:colors.text,fontSize:11,fontWeight:selected?"700":"500",textAlign:"center"}}>{option.label==="Black & white"?"B&W":option.label}</Text>
+              <Text numberOfLines={1} style={{color:selected?colors.accent:colors.text,fontSize:11,fontWeight:selected?"700":"500",textAlign:"center"}}>{option.label==="Black & white"?"B&W":option.value==="shadows"?"Shadows":option.label}</Text>
             </TouchableOpacity>;
           })}
         </ScrollView>

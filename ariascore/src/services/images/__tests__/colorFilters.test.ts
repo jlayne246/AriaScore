@@ -1,4 +1,4 @@
-import { defaultScanFilterStrength, scanFilterMatrix, readerColorMatrix, readerPaper, invertedInk } from "../colorFilters";
+import { defaultScanFilterStrength, usesShadowCorrection, scanFilterMatrix, readerColorMatrix, readerPaper, invertedInk } from "../colorFilters";
 
 function apply(matrix:number[], rgb:number[]) {
   return [0,1,2].map(i=>Math.max(0,Math.min(1,matrix.slice(i*5,i*5+4).reduce((sum,x,j)=>sum+x*(rgb[j]??1),matrix[i*5+4]))));
@@ -21,7 +21,7 @@ test("reader colours preserve black in sepia and invert paper and ink",()=>{
   expect(invertedInk("#ffff00")).toBe("#ffff00");
 });
 
-test("gentler defaults protect detail and music preset keeps dark ink",()=>{expect(defaultScanFilterStrength("enhanced")).toBe(0.55);expect(defaultScanFilterStrength("blackWhite")).toBe(0.5);expect(apply(scanFilterMatrix("music"),[0.2,0.2,0.2])[0]).toBeCloseTo(0.15);expect(apply(scanFilterMatrix("music"),[0.5,0.5,0.5])[0]).toBeCloseTo(0.555);});
+test("gentler defaults protect detail and music preset keeps dark ink",()=>{expect(defaultScanFilterStrength("enhanced")).toBe(0.55);expect(defaultScanFilterStrength("blackWhite")).toBe(0.5);expect(apply(scanFilterMatrix("music"),[0.2,0.2,0.2])[0]).toBeCloseTo(0);expect(apply(scanFilterMatrix("music"),[0.5,0.5,0.5])[0]).toBeCloseTo(0.385);});
 
 test("monochrome presets never leak source colour at partial or zero strength",()=>{
   for(const filter of ["grayscale","blackWhite","music"] as const) {
@@ -43,4 +43,12 @@ test("black and white preserves midtones at its default and full strength",()=>{
     expect(gray(.85)).toBeLessThan(.94);
     expect(gray(.96)).toBeGreaterThan(.97);
   }
+});
+
+test("shadow removal uses the same correction route as music and B&W, with no color matrix",()=>{
+ expect(usesShadowCorrection("shadows")).toBe(true);
+ expect(usesShadowCorrection("music")).toBe(true);
+ expect(usesShadowCorrection("blackWhite")).toBe(true);
+ expect(usesShadowCorrection("original")).toBe(false);
+ expect(scanFilterMatrix("shadows",.7)).toEqual(scanFilterMatrix("original"));
 });

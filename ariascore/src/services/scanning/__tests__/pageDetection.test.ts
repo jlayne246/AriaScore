@@ -1,4 +1,4 @@
-import {detectPage,rgbaToGray,rotateGray,similarQuads,smoothQuad,updateLiveOutline,type GrayImage} from "../pageDetection";
+import {captureLighting,detectPage,rgbaToGray,rotateGray,similarQuads,smoothQuad,updateLiveOutline,type GrayImage} from "../pageDetection";
 import type {CropQuad} from "../cropGeometry";
 
 const w=200,h=240;
@@ -181,4 +181,44 @@ test("stable tracking smooths moderate edge jitter without resetting confidence"
  const next=updateLiveOutline(stable,jitter,400);
  expect(next?.stable).toBe(true);
  expect(next!.quad[0].x).toBeCloseTo(quad[0].x+.02);
+});
+
+function applyDeviceShadow(image:GrayImage,uniform=false):GrayImage {
+ const {width,height,pixels}=image;
+ const shaded=Uint8Array.from(pixels,(v,i)=>{
+   const x=i%width,y=Math.floor(i/width);
+   return Math.round(v*(uniform?.37:x<width*.48+y*.05?.35:1));
+ });
+ return {width,height,pixels:shaded};
+}
+test.each([false,true])("detects a book leaf under device shadow on either side (mirrored=%s)",mirror=>{
+ const book=curvedBook(mirror);
+ for(const dark of [false,true]){
+   const shaded=applyDeviceShadow(book,dark);
+   const q=detectPage(shaded)?.quad;
+   expect(q).toBeDefined();
+   expect(q![0].x).toBeCloseTo(mirror?.28:.21,1);
+   expect(q![1].x).toBeCloseTo(mirror?.80:.73,1);
+ }
+});
+test("recovers a full loose sheet across a hard device shadow",()=>{
+ const page:CropQuad=[{x:.2,y:.17},{x:.8,y:.17},{x:.8,y:.86},{x:.2,y:.86}];
+ const shaded=applyDeviceShadow(fixture(page,75,190,true));
+ expect(captureLighting(shaded)).toBe("uneven");
+ const result=detectPage(shaded);
+ expect(result).toBeDefined();
+ expect(similarQuads(result!.quad,page,.065)).toBe(true);
+});
+test("does not mistake a device shadow on the desk for a sheet",()=>{
+ const image:GrayImage={width:w,height:h,pixels:new Uint8Array(w*h).fill(160)};
+ expect(detectPage(applyDeviceShadow(image))).toBeUndefined();
+ expect(captureLighting(applyDeviceShadow(image,true))).toBe("dim");
+});
+
+test("detects an A5-sized low-contrast sheet occupying only the centre of a shaded view",()=>{
+ const q:CropQuad=[{x:.33,y:.25},{x:.67,y:.25},{x:.67,y:.75},{x:.33,y:.75}];
+ const photo=applyDeviceShadow(fixture(q,132,171,false));
+ const found=detectPage(photo);
+ expect(found).toBeDefined();
+ expect(similarQuads(found!.quad,q,.055)).toBe(true);
 });

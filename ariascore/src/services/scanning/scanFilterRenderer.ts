@@ -1,5 +1,5 @@
 import { Skia, ImageFormat } from "@shopify/react-native-skia";
-import { scanFilterMatrix, type ScanFilter } from "../images/colorFilters";
+import { scanFilterMatrix, usesShadowCorrection, type ScanFilter } from "../images/colorFilters";
 import {fullCrop} from "./cropGeometry";
 import {renderScanCrop} from "./scanCropRenderer";
 import { neutralizeJpegOrientation } from "./scanImage";
@@ -9,7 +9,7 @@ export async function renderScanFilter(bytes: Uint8Array, jpeg: boolean, filter:
   if (jpeg) neutralizeJpegOrientation(bytes);
   // The uncropped PDF writer retains the original EXIF rotation. Use the same
   // shadow-aware pipeline with neutralized orientation and a full-image crop.
-  if(filter==="blackWhite")return renderScanCrop(bytes,jpeg,fullCrop(),filter,intensity);
+  if(usesShadowCorrection(filter))return renderScanCrop(bytes,jpeg,fullCrop(),filter,intensity);
   const data = Skia.Data.fromBytes(bytes);
   const image = Skia.Image.MakeImageFromEncoded(data);
   try {

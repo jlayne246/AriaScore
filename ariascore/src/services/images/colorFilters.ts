@@ -1,4 +1,4 @@
-export type ScanFilter = "original" | "grayscale" | "enhanced" | "blackWhite" | "music";
+export type ScanFilter = "original" | "grayscale" | "enhanced" | "blackWhite" | "music" | "shadows";
 export type ReaderPageColorMode = "normal" | "sepia" | "inverted";
 export const scanFilters: { value: ScanFilter; label: string }[] = [
   { value: "original", label: "Original" },
@@ -6,6 +6,7 @@ export const scanFilters: { value: ScanFilter; label: string }[] = [
   { value: "enhanced", label: "Enhanced" },
   { value: "blackWhite", label: "Black & white" },
   { value: "music", label: "Music" },
+  { value: "shadows", label: "Remove shadows" },
 ];
 export const readerColorModes: { value: ReaderPageColorMode; label: string; paper: string }[] = [
   { value: "normal", label: "Original", paper: "#ffffff" },
@@ -20,6 +21,7 @@ const mono = (contrast: number, offset: number) => [
   ...luminance.map(v=>v*contrast),0,offset,
   0,0,0,1,0,
 ];
+export const usesShadowCorrection=(filter:ScanFilter)=>filter==="blackWhite"||filter==="music"||filter==="shadows";
 export function defaultScanFilterStrength(filter: ScanFilter): number {
   return filter === "enhanced" ? 0.55 : filter === "blackWhite" ? 0.5 : filter === "music" ? 0.65 : 1;
 }
@@ -27,7 +29,7 @@ export function scanFilterMatrix(filter: ScanFilter = "original", intensity = 1)
   const t = Number.isFinite(intensity) ? Math.max(0,Math.min(1,intensity)) : 1;
   const target = filter === "grayscale" ? mono(1,0)
     : filter === "blackWhite" ? mono(2.2,-0.97)
-    : filter === "music" ? mono(1.35,-0.12)
+    : filter === "music" ? mono(1.35,-0.29)
     : filter === "enhanced" ? [1.65,0,0,0,-0.24, 0,1.65,0,0,-0.24, 0,0,1.65,0,-0.24, 0,0,0,1,0]
     : identity;
   // Monochrome strength adjusts contrast, never saturation. At zero strength

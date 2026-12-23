@@ -12,17 +12,24 @@ uniform float2 outputSize;
 uniform float2 paperSize;
 uniform float minPaper;
 uniform float targetPaper;
+uniform float strength;
+uniform float preserveColor;
 half4 main(float2 p) {
   half4 c = source.eval(p);
   float3 rgb = float3(c.rgb) + float3(1.0 - c.a);
   float y = dot(rgb, float3(0.2126, 0.7152, 0.0722));
   float bg = float(paper.eval(p / outputSize * paperSize).r);
   float corrected = clamp(max(y, y / max(bg, minPaper) * targetPaper), 0.0, 1.0);
-  return half4(half3(corrected), 1.0);
+  float adjusted = mix(y, corrected, strength);
+  if (preserveColor > 0.5) {
+    float gain = y > 0.001 ? adjusted / y : 1.0;
+    return half4(half3(clamp(rgb * gain, 0.0, 1.0)), 1.0);
+  }
+  return half4(half3(adjusted), 1.0);
 }
 `;
 
-export function withShadowCorrection<T>(analysis:SkShader,source:SkShader,aw:number,ah:number,width:number,height:number,draw:(shader:SkShader)=>T):T {
+export function withShadowCorrection<T>(analysis:SkShader,source:SkShader,aw:number,ah:number,width:number,height:number,strength:number,preserveColor:boolean,draw:(shader:SkShader)=>T):T {
   const sample=Skia.Surface.Make(aw,ah);
   if(!sample)throw new Error("Unable to estimate page illumination.");
   let gray:Uint8Array;
@@ -56,7 +63,7 @@ export function withShadowCorrection<T>(analysis:SkShader,source:SkShader,aw:num
         const effect=Skia.RuntimeEffect.Make(sourceCode);
         if(!effect)throw new Error("Shadow correction is unavailable.");
         try{
-          const corrected=effect.makeShaderWithChildren([width,height,aw,ah,PAPER_MIN_LEVEL,PAPER_TARGET_LEVEL],[source,paper]);
+          const corrected=effect.makeShaderWithChildren([width,height,aw,ah,PAPER_MIN_LEVEL,PAPER_TARGET_LEVEL,Math.max(0,Math.min(1,strength)),preserveColor?1:0],[source,paper]);
           try{return draw(corrected);}finally{corrected.dispose();}
         }finally{effect.dispose();}
       }finally{paper.dispose();}

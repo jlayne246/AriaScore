@@ -5,7 +5,7 @@ import {cropDimensions,cropHomography,uprightSize,type CropQuad} from "./cropGeo
 import {withShadowCorrection} from "./scanShadowShader";
 import {SHADOW_ANALYSIS_EDGE} from "./shadowCorrection";
 import type {SkShader} from "@shopify/react-native-skia";
-import {scanFilterMatrix,type ScanFilter} from "../images/colorFilters";
+import {scanFilterMatrix,usesShadowCorrection,type ScanFilter} from "../images/colorFilters";
 
 const sourceUri=(uri:string)=>uri.startsWith("/")?"file://"+uri:uri;
 export async function scanCropImageSize(uri:string) {
@@ -75,10 +75,10 @@ async function withCroppedImage<T>(bytes:Uint8Array,quad:CropQuad,filter:ScanFil
                 } finally {color.dispose();}
               } finally {paint.dispose();}
             };
-            if(filter==="blackWhite"){
+            if(usesShadowCorrection(filter)){
               const analysis=cropDimensions(quad,size.width,size.height,SHADOW_ANALYSIS_EDGE);
               const analysisShader=effect.makeShaderWithChildren([...homography,analysis.width,analysis.height,rw,rh,rotation],[child]);
-              try{return withShadowCorrection(analysisShader,shader,analysis.width,analysis.height,width,height,draw);}
+              try{return withShadowCorrection(analysisShader,shader,analysis.width,analysis.height,width,height,filter==="shadows"?strength:1,filter==="shadows",draw);}
               finally{analysisShader.dispose();}
             }
             return draw(shader);

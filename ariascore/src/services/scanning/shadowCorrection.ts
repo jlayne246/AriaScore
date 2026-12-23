@@ -3,18 +3,24 @@
 // broad changes in illumination, including a relatively sharp shadow boundary.
 function extrema(input:Uint8Array,w:number,h:number,r:number,horizontal:boolean,maximum:boolean){
   const output=new Uint8Array(input.length);
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    let v=maximum?0:255;
-    const center=horizontal?x:y,limit=horizontal?w:h;
-    for(let t=Math.max(0,center-r);t<=Math.min(limit-1,center+r);t++){
-      const value=input[horizontal?y*w+t:t*w+x];
-      v=maximum?Math.max(v,value):Math.min(v,value);
+  const lines=horizontal?h:w,length=horizontal?w:h,deque=new Int32Array(length);
+  const index=(line:number,position:number)=>horizontal?line*w+position:position*w+line;
+  for(let line=0;line<lines;line++){
+    let head=0,tail=0,next=0;
+    for(let center=0;center<length;center++){
+      const end=Math.min(length-1,center+r);
+      while(next<=end){
+        const value=input[index(line,next)];
+        while(tail>head&&(maximum?input[index(line,deque[tail-1])]<=value:input[index(line,deque[tail-1])]>=value))tail--;
+        deque[tail++]=next++;
+      }
+      while(tail>head&&deque[head]<center-r)head++;
+      output[index(line,center)]=input[index(line,deque[head])];
     }
-    output[y*w+x]=v;
   }
   return output;
 }
-export const SHADOW_ANALYSIS_EDGE=320;
+export const SHADOW_ANALYSIS_EDGE=480;
 export const PAPER_MIN_LEVEL=.24;
 export const PAPER_TARGET_LEVEL=.96;
 export function estimatePaperBackground(gray:Uint8Array,width:number,height:number):Uint8Array {
@@ -27,6 +33,7 @@ export function estimatePaperBackground(gray:Uint8Array,width:number,height:numb
 }
 // Same normalization as the shader. Bound the gain to avoid amplifying
 // noise in severely underexposed photos, and never darken a light pixel.
-export function normalizePaperLuma(luma:number,paper:number){
-  return Math.min(1,Math.max(luma,luma/Math.max(paper,PAPER_MIN_LEVEL)*PAPER_TARGET_LEVEL));
+export function normalizePaperLuma(luma:number,paper:number,strength=1){
+  const corrected=Math.min(1,Math.max(luma,luma/Math.max(paper,PAPER_MIN_LEVEL)*PAPER_TARGET_LEVEL));
+  return luma+(corrected-luma)*Math.max(0,Math.min(1,strength));
 }
