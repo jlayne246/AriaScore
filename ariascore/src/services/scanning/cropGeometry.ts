@@ -14,6 +14,27 @@ export function moveCropCorner(q:CropQuad,index:number,p:CropPoint):CropQuad {
   const next=q.map((v,i)=>i===index?{x:Math.max(0,Math.min(1,p.x)),y:Math.max(0,Math.min(1,p.y))}:v) as CropQuad;
   return isValidCrop(next)?next:q;
 }
+// User rotation is a display transform, distinct from the source image's
+// EXIF orientation. Keep persisted crop corners in their original coordinates.
+const quarterTurns=(rotation:number)=>((Math.round(rotation/90)%4)+4)%4;
+function rotateCropPoint(p:CropPoint,turns:number):CropPoint {
+  switch(turns){
+    case 1:return {x:1-p.y,y:p.x};
+    case 2:return {x:1-p.x,y:1-p.y};
+    case 3:return {x:p.y,y:1-p.x};
+    default:return p;
+  }
+}
+export function rotatedCropQuad(q:CropQuad,rotation:number):CropQuad {
+  const turns=quarterTurns(rotation);
+  // The old bottom-left becomes the displayed top-left after a clockwise
+  // quarter turn. Renumber handles clockwise in the displayed orientation.
+  return q.map((_,i)=>rotateCropPoint(q[(i-turns+4)%4],turns)) as CropQuad;
+}
+export function moveRotatedCropCorner(q:CropQuad,rotation:number,index:number,p:CropPoint):CropQuad {
+  const turns=quarterTurns(rotation);
+  return moveCropCorner(q,(index-turns+4)%4,rotateCropPoint(p,(4-turns)%4));
+}
 export function uprightSize(width:number,height:number,rotation:number) {
   return rotation%180===0?{width,height}:{width:height,height:width};
 }

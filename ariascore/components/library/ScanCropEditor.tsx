@@ -3,7 +3,7 @@ import {ActivityIndicator,PanResponder,StyleSheet,Text,TouchableOpacity,View} fr
 import {Image} from "expo-image";
 import Svg,{Path,Polygon} from "react-native-svg";
 import {useAppTheme} from "../../utils/theme/useAppTheme";
-import {fullCrop,isFullCrop,moveCropCorner,type CropQuad,type CropPoint} from "../../src/services/scanning/cropGeometry";
+import {fullCrop,isFullCrop,rotatedCropQuad,moveRotatedCropCorner,uprightSize,type CropQuad,type CropPoint} from "../../src/services/scanning/cropGeometry";
 import {scanCropImageSize,renderCropPreview} from "../../src/services/scanning/scanCropRenderer";
 import {detectCapturedPage} from "../../src/services/scanning/scanPageDetection";
 import type {ScanPage} from "../../src/services/scanning/scanPdf";
@@ -52,11 +52,15 @@ export default function ScanCropEditor({page,onCancel,onApply}:{page:ScanPage;on
     scanCropImageSize(page.uri).then(s=>{if(active.current)setSize(s);}).catch(e=>{if(active.current)setError(e instanceof Error?e.message:"Unable to open photograph.");});
     return ()=>{active.current=false;};
   },[page.uri]);
-  const ratio=size?Math.min(Math.max(0,viewport.width-HANDLE-8)/size.width,Math.max(0,viewport.height-HANDLE-8)/size.height):0;
-  const width=size?size.width*ratio:0,height=size?size.height*ratio:0;
-  const polygon=quad.map(p=>`${p.x*width},${p.y*height}`).join(" ");
+  const rotation=page.rotation;
+  const displaySize=size?uprightSize(size.width,size.height,rotation):undefined;
+  const ratio=displaySize?Math.min(Math.max(0,viewport.width-HANDLE-8)/displaySize.width,Math.max(0,viewport.height-HANDLE-8)/displaySize.height):0;
+  const width=displaySize?displaySize.width*ratio:0,height=displaySize?displaySize.height*ratio:0;
+  const imageWidth=size?size.width*ratio:0,imageHeight=size?size.height*ratio:0;
+  const displayQuad=rotatedCropQuad(quad,rotation);
+  const polygon=displayQuad.map(p=>`${p.x*width},${p.y*height}`).join(" ");
   const cutout=`M0 0 H${width} V${height} H0 Z M${polygon.replace(/ /g," L")} Z`;
-  const move=(i:number,p:CropPoint)=>setQuad(q=>moveCropCorner(q,i,p));
+  const move=(i:number,p:CropPoint)=>setQuad(q=>moveRotatedCropCorner(q,rotation,i,p));
   const autoCrop=async()=>{
     if(busy||!loaded)return;
     setDetecting(true);setError("");
@@ -83,7 +87,7 @@ export default function ScanCropEditor({page,onCancel,onApply}:{page:ScanPage;on
     <Text style={{color:colors.secondaryText,padding:12,textAlign:"center"}}>Drag the four corners to the edges of the sheet.</Text>
     <View onLayout={e=>setViewport(e.nativeEvent.layout)} style={{flex:1,minHeight:0,backgroundColor:colors.surfaceSecondary,alignItems:"center",justifyContent:"center"}}>
       {size&&width>0&&height>0?<View style={{width,height}}>
-        <Image source={{uri:page.uri}} style={StyleSheet.absoluteFill} contentFit="contain" cachePolicy="none" transition={0}
+        <Image source={{uri:page.uri}} style={{position:"absolute",width:imageWidth,height:imageHeight,left:(width-imageWidth)/2,top:(height-imageHeight)/2,transform:[{rotate:rotation+"deg"}]}} contentFit="contain" cachePolicy="none" transition={0}
           onLoad={()=>setLoaded(true)} onError={()=>{setLoaded(false);setError("Unable to display this photograph.");}}/>
         {loaded&&<>
           <Svg pointerEvents="none" width={width} height={height} style={StyleSheet.absoluteFill}>
@@ -91,7 +95,7 @@ export default function ScanCropEditor({page,onCancel,onApply}:{page:ScanPage;on
             <Polygon points={polygon} fill="transparent" stroke="#fff" strokeWidth={3}/>
             <Polygon points={polygon} fill="transparent" stroke={colors.accent} strokeWidth={1.5}/>
           </Svg>
-          {!busy&&quad.map((point,index)=><Corner key={index} point={point} index={index} width={width} height={height} onMove={move}/>)}
+          {!busy&&displayQuad.map((point,index)=><Corner key={index} point={point} index={index} width={width} height={height} onMove={move}/>)}
         </>}
       </View>:!error&&<ActivityIndicator color={colors.accent}/>}
       {!!error&&<View style={{position:"absolute",bottom:8,left:12,right:12,padding:12,borderRadius:10,backgroundColor:colors.background}}>
