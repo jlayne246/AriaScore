@@ -51,7 +51,12 @@ export default function PdfPageSelectionModal({file,initialSelection,onClose,onA
     if(all){setAll(false);setRange(formatPageSelection(pageList.filter(p=>p!==page)));return;}
     const next=new Set(selection.pages);
     if(next.has(page))next.delete(page);else next.add(page);
-    setRange(formatPageSelection([...next]));
+    if(next.size===total){
+      setAll(true);
+      setRange("");
+    }else{
+      setRange(formatPageSelection([...next]));
+    }
   };
   const confirm=()=>{
     if(total===null||(!all&&(!selected.size||selection.error)))return;
@@ -65,9 +70,19 @@ export default function PdfPageSelectionModal({file,initialSelection,onClose,onA
         <View style={{flex:1}}><Text style={{color:colors.text,fontWeight:"700",fontSize:21}}>Select pages</Text><Text numberOfLines={1} style={{color:colors.secondaryText}}>{file.originalFilename}{total? " · "+total+" pages":""}</Text></View>
       </View>
       <View style={{paddingHorizontal:16,gap:10,paddingBottom:8}}>
-        <View style={{flexDirection:"row",gap:8}}>
-          {[true,false].map(option=><TouchableOpacity key={String(option)} disabled={!option&&!total} accessibilityRole="radio" accessibilityState={{checked:all===option}} onPress={()=>setAll(option)} style={{flex:1,padding:12,borderWidth:1,borderRadius:10,borderColor:all===option?colors.accent:colors.border,backgroundColor:all===option?colors.selectedBackground:colors.surface}}><Text style={{textAlign:"center",color:all===option?colors.accent:colors.text,fontWeight:"600"}}>{option?"All pages":"Selected pages"}</Text></TouchableOpacity>)}
-        </View>
+        <TouchableOpacity
+          disabled={!total}
+          accessibilityRole="checkbox"
+          accessibilityState={{checked:all,disabled:!total}}
+          accessibilityLabel="All pages"
+          onPress={()=>{
+            setAll(value=>!value);
+            setRange("");
+          }}
+          style={{alignSelf:"flex-start",flexDirection:"row",alignItems:"center",gap:8,paddingVertical:10,paddingHorizontal:14,borderWidth:1,borderRadius:10,borderColor:all?colors.accent:colors.border,backgroundColor:all?colors.selectedBackground:colors.surface,opacity:total?1:0.6}}>
+          <Ionicons name={all?"checkmark-circle":"ellipse-outline"} size={21} color={all?colors.accent:colors.secondaryText}/>
+          <Text style={{color:all?colors.accent:colors.text,fontWeight:"600"}}>All pages</Text>
+        </TouchableOpacity>
         {!all&&<><TextInput value={range} onChangeText={setRange} placeholder="e.g. 2, 5–8, 12" placeholderTextColor={colors.tertiaryText} style={{borderWidth:1,borderRadius:10,borderColor:selection.error?colors.warning:colors.border,color:colors.text,padding:12,fontSize:16}}/>
         <Text style={{color:selection.error?colors.warning:colors.secondaryText}}>{selection.error||"Tap thumbnails or enter numbers and ranges."}</Text></>}
         {!!failure&&<Text accessibilityRole="alert" style={{color:colors.warning}}>{failure}</Text>}
