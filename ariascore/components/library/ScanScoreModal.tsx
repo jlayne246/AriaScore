@@ -7,6 +7,7 @@ import Svg,{Polygon} from "react-native-svg";
 import {renderCropPreview} from "../../src/services/scanning/scanCropRenderer";
 import {detectPreviewPage,detectCapturedPage} from "../../src/services/scanning/scanPageDetection";
 import {updateLiveOutline,LIVE_OUTLINE_HOLD_MS,type LiveOutline,type CaptureLighting} from "../../src/services/scanning/pageDetection";
+import {emptyAutoCapture,observeAutoCapture,recordCapture,type PageSignature} from "../../src/services/scanning/autoCapture";
 import type {CropQuad} from "../../src/services/scanning/cropGeometry";
 import ScanCropEditor from "./ScanCropEditor";
 import ScanGridThumbnail, { type ThumbnailCache } from "./ScanGridThumbnail";
@@ -107,8 +108,20 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   const [lighting,setLighting]=useState<CaptureLighting>("normal");
   const [snapshotUnavailable,setSnapshotUnavailable]=useState(false);
   const inFlight=useRef(false);
+  const [autoCapture,setAutoCapture]=useState(false);
+  const autoCaptureRef=useRef(false);
+  const autoState=useRef(emptyAutoCapture());
+  const latestSignature=useRef<PageSignature|undefined>(undefined);
+  const captureRef=useRef<(automatic?:boolean)=>Promise<void>>(async()=>{});
+  const toggleAutoCapture=()=>{
+    const next=!autoCaptureRef.current;
+    autoCaptureRef.current=next;
+    autoState.current=emptyAutoCapture();
+    setAutoCapture(next);
+  };
+  const stopAutoCapture=()=>{autoCaptureRef.current=false;setAutoCapture(false);};
   useEffect(()=>{
-    setOutline(undefined);setLighting("normal");
+    setOutline(undefined);setLighting("normal");latestSignature.current=undefined;
     if(!autoDetect||Platform.OS!=="android"||!ready||!active||blocked||!viewportRatio||snapshotUnavailable)return;
     let stopped=false,timer:ReturnType<typeof setTimeout>|undefined,expiry:ReturnType<typeof setTimeout>|undefined,tracked:LiveOutline|undefined,failures=0;
     let previousLighting:CaptureLighting="normal";
@@ -125,23 +138,37 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
       if(stopped)return;
       if(camera&&readyRef.current&&!lock.current&&!zoomLock.current&&!inFlight.current){
         inFlight.current=true;
+        let shouldCapture=false;
         try{
-          const found=await detectPreviewPage(camera,viewportRatio);
+          const found=await detectPreviewPage(camera,viewportRatio,autoCaptureRef.current);
           if(stopped)return;
           failures=0;
           if(found.lighting===previousLighting)setLighting(found.lighting);
           previousLighting=found.lighting;
           publish(found.quad);
+          latestSignature.current=found.signature;
+          if(autoCaptureRef.current&&enabled&&!retaking){
+            const decision=observeAutoCapture(autoState.current,!!found.quad&&!!tracked?.stable,found.signature);
+            autoState.current=decision.state;
+            shouldCapture=decision.capture;
+          }
         }catch{
-          if(!stopped){publish(undefined);if(++failures>=3)setSnapshotUnavailable(true);}
+          if(!stopped){
+            publish(undefined);latestSignature.current=undefined;
+            autoState.current={...autoState.current,pending:undefined};
+            if(++failures>=3){setSnapshotUnavailable(true);stopAutoCapture();}
+          }
         }finally{inFlight.current=false;}
+        // Never overlap a still capture with the snapshot used to detect it.
+        if(shouldCapture&&!stopped&&autoCaptureRef.current&&readyRef.current&&!lock.current&&!zoomLock.current)
+          void captureRef.current(true);
       }
       // Wait after each completed analysis to avoid overlapping snapshots.
       if(!stopped)timer=setTimeout(()=>void tick(),180);
     };
     timer=setTimeout(()=>void tick(),80);
     return ()=>{stopped=true;if(timer)clearTimeout(timer);if(expiry)clearTimeout(expiry);};
-  },[autoDetect,ready,active,blocked,viewportRatio,snapshotUnavailable,zoom]);
+  },[autoDetect,ready,active,blocked,viewportRatio,snapshotUnavailable,zoom,enabled,retaking]);
   const liveDetection=autoDetect&&Platform.OS==="android"&&!snapshotUnavailable;
   const shutterFlash=useRef(new Animated.Value(0)).current;
   const reviewPulse=useRef(new Animated.Value(1)).current;
@@ -203,8 +230,13 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
       if (!isCameraTransitionError(e)) handleCameraError(e);
     } finally { zoomLock.current=false; setZooming(false); }
   }
-  async function capture() {
+  async function capture(automatic=false) {
     if (lock.current || zoomLock.current || !enabled || !active || !readyRef.current || busyExternal) return;
+    if(automatic&&(!autoCaptureRef.current||inFlight.current||retaking))return;
+    if(!automatic&&autoCaptureRef.current){
+      autoState.current=recordCapture(latestSignature.current);
+      if(!latestSignature.current)stopAutoCapture();
+    }
     lock.current = true; setBusy(true); onBusy(true); setCameraError("");
     if(noticeTimer.current)clearTimeout(noticeTimer.current);
     setCaptureNotice(false);
@@ -215,6 +247,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         uri = photo.filePath.startsWith("file://") ? photo.filePath : "file://" + photo.filePath;
         if(captureMounted.current)flashCapturedPhoto();
       } catch(e) {
+        if(automatic)stopAutoCapture();
         if(isCameraTransitionError(e)) setCameraError("Camera is not ready. Wait for the preview and try again.");
         else handleCameraError(e);
         return;
@@ -223,9 +256,10 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         await onPhoto(uri,autoDetect);
         // Only show the saved-page confirmation once validation and insertion succeed.
         if(mode==="batch"&&!retaking)confirmCapturedPage();
-      } catch (e) { await removeTemp(uri); report(e); }
+      } catch (e) { if(automatic)stopAutoCapture(); await removeTemp(uri); report(e); }
     } finally { lock.current = false; setBusy(false); onBusy(false); }
   }
+  useEffect(()=>{captureRef.current=capture;});
   const tool = (icon: IconName, label: string, action: () => void, disabled = false, selected = false, soon = false, shortLabel?: string) =>
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={soon?label+", coming soon":label} accessibilityState={{disabled,selected}} disabled={disabled} onPress={action}
       style={[styles.captureTool,{opacity:disabled&&!soon?0.42:1,backgroundColor:selected?colors.selectedBackground:"transparent"}]}>
@@ -258,7 +292,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         {zoomAction(1)}
       </View>
       <TouchableOpacity accessibilityRole="switch" accessibilityLabel="Automatic page detection" accessibilityState={{checked:autoDetect,disabled:blocked}}
-        disabled={blocked} onPress={()=>{setSnapshotUnavailable(false);onAutoDetect(!autoDetect);}}
+        disabled={blocked} onPress={()=>{setSnapshotUnavailable(false);if(autoDetect)stopAutoCapture();onAutoDetect(!autoDetect);}}
         style={{flexDirection:"row",alignItems:"center",gap:5,minHeight:42,paddingHorizontal:8,borderRadius:10,backgroundColor:autoDetect?colors.selectedBackground:colors.surfaceSecondary}}>
         <Ionicons style={orientedIcon} name="scan-outline" size={20} color={autoDetect?colors.accent:colors.secondaryText}/>
         <View>
@@ -304,7 +338,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         landscape?{width:Math.min(300,Math.max(240,width*.31)),borderLeftWidth:StyleSheet.hairlineWidth,justifyContent:"center"}:{borderTopWidth:StyleSheet.hairlineWidth}]}>
         <View style={[styles.capturePanelInner,{gap:compact?6:10,paddingVertical:compact?8:12}]}>
           {!!(error||cameraError) && <Text accessibilityRole="alert" style={{color:colors.warning,textAlign:"center",fontSize:12}}>{error||cameraError}</Text>}
-          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":liveDetection?(outline?(outline.stable?(lighting==="normal"?"Page detected · tap shutter":"Page detected · improve lighting if possible"):"Hold steady · checking edges…"):(lighting==="dim"?"Low light · try lighting from the side.":lighting==="uneven"?"Uneven light · move the device shadow.":device?.supportsFocusMetering?"Keep edges visible · tap page to focus.":"Keep all four page edges visible.")):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
+          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":autoCapture&&liveDetection?(outline?.stable?"Auto capture · turn page after capture":"Hold steady · waiting for page…"):liveDetection?(outline?(outline.stable?(lighting==="normal"?"Page detected · tap shutter":"Page detected · improve lighting if possible"):"Hold steady · checking edges…"):(lighting==="dim"?"Low light · try lighting from the side.":lighting==="uneven"?"Uneven light · move the device shadow.":device?.supportsFocusMetering?"Keep edges visible · tap page to focus.":"Keep all four page edges visible.")):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
           {!retaking && <View style={[styles.captureModes,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border}]}>
             {(["single","batch"] as const).map(value=><TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked:mode===value,disabled:blocked}} disabled={blocked} onPress={()=>onMode(value)}
               style={[styles.captureMode,{backgroundColor:mode===value?colors.selectedBackground:"transparent"}]}>
@@ -319,7 +353,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
               style={[styles.shutter,{width:shutterSize,height:shutterSize,borderRadius:shutterSize/2,borderColor:colors.accent,opacity:shutterDisabled?0.5:1}]}>
               {busy?<ActivityIndicator color={colors.accent}/>:<View style={{width:shutterSize-13,height:shutterSize-13,borderRadius:(shutterSize-13)/2,backgroundColor:colors.accent,alignItems:"center",justifyContent:"center"}}><Ionicons style={orientedIcon} name="camera-outline" size={27} color={colors.onAccent}/></View>}
             </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={retaking?"Cancel retake":`Review ${count} pages`} accessibilityState={{disabled:reviewDisabled}} disabled={reviewDisabled} onPress={onDone}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={retaking?"Cancel retake":`Review ${count} pages`} accessibilityState={{disabled:reviewDisabled}} disabled={reviewDisabled} onPress={()=>{stopAutoCapture();onDone();}}
               style={[styles.captureSide,{gap:4,opacity:reviewDisabled?0.45:1}]}>
               <Animated.View style={[styles.reviewThumb,{backgroundColor:retaking?colors.surfaceSecondary:colors.selectedBackground,borderColor:colors.border,transform:[{scale:reviewPulse}]}]}>
                 {latest&&!retaking?<Image source={{uri:latest.uri}} resizeMode="contain" resizeMethod="resize" style={{width:36,height:43,borderRadius:4}}/>:
@@ -330,8 +364,9 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
             </TouchableOpacity>
           </View>
           {!retaking && <View style={[styles.captureSources,{borderColor:colors.separator}]}>
-            {tool("images-outline","Import photos",onImport,blocked||!enabled,false,false,landscape?"Import":undefined)}
-            {!!onNative&&tool("scan-outline","Native scanner",onNative,blocked||!enabled,false,false,landscape?"Native":undefined)}
+            {tool("images-outline","Import photos",()=>{stopAutoCapture();onImport();},blocked||!enabled,false,false,landscape?"Import":undefined)}
+            {!!onNative&&tool("scan-outline","Native scanner",()=>{stopAutoCapture();onNative();},blocked||!enabled,false,false,landscape?"Native":undefined)}
+            {tool("timer-outline",autoCapture?"Auto capture on":"Auto capture",toggleAutoCapture,blocked||!enabled||!liveDetection,autoCapture,false,autoCapture?"Auto · On":landscape?"Auto":"Auto capture")}
           </View>}
         </View>
       </View>
@@ -822,3 +857,4 @@ const styles = StyleSheet.create({
   captureCount: { position:"absolute", top:-5, right:-9, minWidth:23, height:20, borderRadius:10, paddingHorizontal:4, borderWidth:1.5, alignItems:"center", justifyContent:"center" },
   shutter: { borderWidth:2, justifyContent:"center", alignItems:"center" },
 });
+

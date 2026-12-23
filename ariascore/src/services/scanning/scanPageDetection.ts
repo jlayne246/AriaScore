@@ -3,6 +3,7 @@ import type {CameraRef} from "react-native-vision-camera";
 import {File} from "expo-file-system";
 import {detectPage,DETECTION_EDGE,rgbaToGray,rotateGray,captureLighting,type CaptureLighting} from "./pageDetection";
 import {neutralizeJpegOrientation,pageRotation} from "./scanImage";
+import {pageSignature,type PageSignature} from "./autoCapture";
 import type {CropQuad} from "./cropGeometry";
 
 function sizes(w:number,h:number,max:number) {
@@ -11,7 +12,7 @@ function sizes(w:number,h:number,max:number) {
 }
 // PreviewView.bitmap is the rendered view, including its contain transform.
 // Never reuse this quad as photo coordinates: still capture may differ in FOV.
-export async function detectPreviewPage(camera:CameraRef,viewportRatio:number):Promise<{quad?:CropQuad;lighting:CaptureLighting}> {
+export async function detectPreviewPage(camera:CameraRef,viewportRatio:number,includeSignature=false):Promise<{quad?:CropQuad;lighting:CaptureLighting;signature?:PageSignature}> {
   const image=await camera.takeSnapshot();
   try {
     if(Math.abs(Math.log((image.width/image.height)/viewportRatio))>.10)throw new Error("Preview snapshot is not aligned with the view.");
@@ -23,7 +24,7 @@ export async function detectPreviewPage(camera:CameraRef,viewportRatio:number):P
       const gray=rgbaToGray(new Uint8Array(raw.buffer),raw.width,raw.height,raw.pixelFormat);
       if(!gray)throw new Error("Unsupported preview pixel format.");
       const quad=detectPage(gray)?.quad;
-      return {quad,lighting:captureLighting(gray,quad)};
+      return {quad,lighting:captureLighting(gray,quad),signature:quad&&includeSignature?pageSignature(gray,quad):undefined};
     } finally {if(resized)small.dispose();}
   } finally {image.dispose();}
 }
@@ -59,3 +60,4 @@ export async function detectCapturedPage(uri:string):Promise<CropQuad|undefined>
     }finally{surface.dispose();}
   }finally{image?.dispose();data.dispose();}
 }
+
