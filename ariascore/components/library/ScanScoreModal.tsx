@@ -238,8 +238,8 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
       </TouchableOpacity>
     </View>
     <View style={{flex:1,minHeight:0,flexDirection:landscape?"row":"column"}}>
-      {permission.hasPermission && device ? <View onLayout={e=>setViewport(e.nativeEvent.layout)} style={[styles.cameraViewport,{backgroundColor:"#151719"}]}>
-        <Camera ref={cameraRef} style={StyleSheet.absoluteFill} device={device} isActive={active&&!busyExternal} outputs={outputs}
+      {permission.hasPermission && device ? <View onLayout={e=>setViewport(e.nativeEvent.layout)} style={[styles.cameraViewport,{backgroundColor:colors.background}]}>
+        <Camera ref={cameraRef} style={[StyleSheet.absoluteFill,{backgroundColor:colors.background}]} device={device} isActive={active&&!busyExternal} outputs={outputs}
           implementationMode="compatible" resizeMode="contain" onPreviewStarted={markPreviewStarted} onPreviewStopped={markStopped}
           onStopped={markStopped} onInterruptionStarted={markStopped} onError={handleCameraError} />
         {ready&&liveDetection&&outline&&!blocked&&<Svg pointerEvents="none" width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
