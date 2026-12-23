@@ -77,6 +77,7 @@ type Props = {
   | { onDelete?: never; practiceHeader?: never; pickerAction: ScorePickerAction & {
       embedded?: boolean;
       secondary?: ScorePickerAction;
+      tertiary?: ScorePickerAction;
     } }
   | { onDelete?: never; pickerAction?: never; practiceHeader: true }
 );
@@ -384,14 +385,15 @@ const MusicItemCard: React.FC<Props> = ({
     );
   }
 
-  // Two independent actions keep the whole-score and excerpt paths on one card.
+  // Independent actions keep the whole-score, excerpt and named-section paths on one card.
   if (pickerAction?.secondary) {
+    const threeActions=!!pickerAction.tertiary;
     const renderAction = (action: ScorePickerAction, key: string) => (
       <TouchableOpacity key={key} accessibilityRole="button"
         accessibilityLabel={[action.accessibilityLabel ?? action.label, resolvedTitle].join(", ")}
         accessibilityState={{disabled: !!action.disabled}} disabled={action.disabled}
         onPress={action.onPress} activeOpacity={0.75}
-        style={{flex:1,minHeight:44,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6,paddingHorizontal:6,paddingVertical:9,borderWidth:1,borderColor:colors.border,borderRadius:8,opacity:action.disabled?0.5:1}}>
+        style={{flex:1,minWidth:0,minHeight:threeActions?60:44,flexDirection:threeActions?"column":"row",alignItems:"center",justifyContent:"center",gap:threeActions?4:6,paddingHorizontal:6,paddingVertical:9,borderWidth:1,borderColor:colors.border,borderRadius:8,opacity:action.disabled?0.5:1}}>
         <Ionicons name={action.icon} size={20} color={colors.accent}/>
         <Text numberOfLines={2} style={{flexShrink:1,fontSize:13,fontWeight:"600",color:colors.accent,textAlign:"center"}}>{action.label}</Text>
       </TouchableOpacity>
@@ -402,6 +404,7 @@ const MusicItemCard: React.FC<Props> = ({
         <View style={{flexDirection:"row",gap:8}}>
           {renderAction(pickerAction,"primary")}
           {renderAction(pickerAction.secondary,"secondary")}
+          {!!pickerAction.tertiary&&renderAction(pickerAction.tertiary,"tertiary")}
         </View>
       </View>
     );
