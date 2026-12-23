@@ -499,7 +499,7 @@ const ReaderScoreInfo = ({
                   <Text style={[styles.actionLabel,{color:colors.accent}]}>Contents</Text>
                   <Ionicons name="chevron-forward" size={17} color={colors.tertiaryText}/>
                 </View>
-              </MenuOption>
+              </MenuOption>}
               <MenuOption
                 value="edit-metadata"
                 customStyles={{
