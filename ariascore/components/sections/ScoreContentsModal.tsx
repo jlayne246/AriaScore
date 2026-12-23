@@ -126,7 +126,7 @@ export default function ScoreContentsModal({visible,musicId,pageCount,onClose,on
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={draft?'Back to contents':'Close contents'} disabled={busy} onPress={close} style={{width:44,height:44,borderRadius:10,alignItems:'center',justifyContent:'center',opacity:busy ? .45 : 1}}>
             <Ionicons name="chevron-back" size={26} color={colors.accent}/>
           </TouchableOpacity>
-          <Text accessibilityRole="header" numberOfLines={1} style={{flex:1,fontSize:24,fontWeight:'600',color:colors.text,marginLeft:4,marginRight:8}}>{draft?(editingExisting?'Edit section':'Add section'):'Contents'}</Text>
+          <Text accessibilityRole="header" numberOfLines={1} style={{flex:1,fontSize:24,fontWeight:'600',color:colors.text,marginLeft:4,marginRight:8}}>{draft?(editingExisting?'Edit section':'Add Section'):'Contents'}</Text>
           {draft?<TouchableOpacity accessibilityRole="button" accessibilityLabel="Save section" disabled={blocked} onPress={()=>commit()} style={{minHeight:44,minWidth:44,paddingHorizontal:12,alignItems:'center',justifyContent:'center',opacity:blocked ? .45 : 1}}>
             <Text style={{color:colors.accent,fontSize:16,fontWeight:'600'}}>{busy?'Saving…':'Save'}</Text>
           </TouchableOpacity>:<TouchableOpacity accessibilityRole="button" accessibilityLabel="Add section" disabled={busy||loading||!!error||pageCount<1} onPress={openNew} style={{minHeight:44,minWidth:44,paddingHorizontal:compactHeader?10:14,borderRadius:10,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6,backgroundColor:colors.accent,opacity:busy||loading||!!error||pageCount<1 ? .45 : 1}}>
