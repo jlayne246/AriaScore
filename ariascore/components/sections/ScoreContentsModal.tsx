@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, KeyboardAvoidingView, Platform, Keyboard } from 'react-native';
+import { Modal, View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, KeyboardAvoidingView, Platform, Keyboard, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { randomUUID } from 'expo-crypto';
 import { MenuProvider, Menu, MenuTrigger, MenuOptions, MenuOption } from 'react-native-popup-menu';
@@ -31,6 +31,8 @@ function draftPages(draft:Draft,pageCount:number):number[] {
 export default function ScoreContentsModal({visible,musicId,pageCount,onClose,onSelect,minimumPage=1,maximumPage=pageCount,pdfUri,scoreTitle,collectionMetadata={},currentPage,startNew=false}: Props) {
   const {colors}=useAppTheme();
   const insets=useSafeAreaInsets();
+  const {width}=useWindowDimensions();
+  const compactHeader=width<440;
   const [sections,setSections]=useState<ScoreSection[]>([]);
   const [draft,setDraft]=useState<Draft|null>(null);
   const [busy,setBusy]=useState(false);
@@ -120,15 +122,24 @@ export default function ScoreContentsModal({visible,musicId,pageCount,onClose,on
   return <Modal visible={visible} animationType="slide" onRequestClose={close}>
     <MenuProvider>
       <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={{flex:1,backgroundColor:colors.background,paddingTop:insets.top,paddingBottom:insets.bottom}}>
-        <View style={{flexDirection:'row',alignItems:'center',paddingHorizontal:16,paddingVertical:12,borderBottomWidth:1,borderColor:colors.separator,gap:12,backgroundColor:colors.surface}}>
-          {draft&&<TouchableOpacity accessibilityLabel="Back to contents" disabled={busy} onPress={cancelDraft} style={{padding:5}}><Ionicons name="chevron-back" size={26} color={colors.accent}/></TouchableOpacity>}
-          <View style={{flex:1}}><Text style={{fontSize:20,fontWeight:'700',color:colors.text}}>{draft?(editingExisting?'Edit section':'Add section'):'Contents'}</Text>{!!scoreTitle&&<Text numberOfLines={1} style={{fontSize:13,color:colors.secondaryText,marginTop:2}}>{scoreTitle}</Text>}</View>
-          <TouchableOpacity accessibilityLabel="Close contents" disabled={busy} onPress={onClose} style={{padding:8}}><Ionicons name="close" size={26} color={colors.text}/></TouchableOpacity>
+        <View style={{minHeight:56,flexDirection:'row',alignItems:'center',paddingLeft:8+insets.left,paddingRight:12+insets.right,backgroundColor:colors.background}}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={draft?'Back to contents':'Close contents'} disabled={busy} onPress={close} style={{width:44,height:44,borderRadius:10,alignItems:'center',justifyContent:'center',opacity:busy ? .45 : 1}}>
+            <Ionicons name="chevron-back" size={26} color={colors.accent}/>
+          </TouchableOpacity>
+          <Text accessibilityRole="header" numberOfLines={1} style={{flex:1,fontSize:24,fontWeight:'600',color:colors.text,marginLeft:4,marginRight:8}}>{draft?(editingExisting?'Edit section':'Add section'):'Contents'}</Text>
+          {draft?<TouchableOpacity accessibilityRole="button" accessibilityLabel="Save section" disabled={blocked} onPress={()=>commit()} style={{minHeight:44,minWidth:44,paddingHorizontal:12,alignItems:'center',justifyContent:'center',opacity:blocked ? .45 : 1}}>
+            <Text style={{color:colors.accent,fontSize:16,fontWeight:'600'}}>{busy?'Saving…':'Save'}</Text>
+          </TouchableOpacity>:<TouchableOpacity accessibilityRole="button" accessibilityLabel="Add section" disabled={busy||loading||!!error||pageCount<1} onPress={openNew} style={{minHeight:44,minWidth:44,paddingHorizontal:compactHeader?10:14,borderRadius:10,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6,backgroundColor:colors.accent,opacity:busy||loading||!!error||pageCount<1 ? .45 : 1}}>
+            <Ionicons name="add" size={22} color={colors.onAccent}/>
+            {!compactHeader&&<Text style={{fontSize:15,fontWeight:'600',color:colors.onAccent}}>Add section</Text>}
+          </TouchableOpacity>}
         </View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:16,gap:16,width:'100%',maxWidth:800,alignSelf:'center',paddingBottom:32}}>
+        <View style={{height:1,backgroundColor:colors.separator}}/>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:20,paddingTop:20,gap:16,width:'100%',maxWidth:800,alignSelf:'center',paddingBottom:32}}>
           {!!formError&&<Text accessibilityLiveRegion="polite" style={{color:colors.danger,backgroundColor:colors.dangerBackground,padding:12,borderRadius:10}}>{formError}</Text>}
           {!!notice&&<Text accessibilityLiveRegion="polite" style={{color:colors.success}}>{notice}</Text>}
           {loading?<ActivityIndicator color={colors.accent}/>:error?<Text style={{color:colors.danger}}>{error}</Text>:draft?<>
+            {!!scoreTitle&&<Text style={{color:colors.secondaryText,fontSize:15}} numberOfLines={2}>{scoreTitle}</Text>}
             <View style={{padding:14,gap:12,backgroundColor:colors.surface,borderRadius:14,borderWidth:1,borderColor:colors.border}}>
               {field('Section title','title',false,'e.g. The Vesper Bell')}
               <Text style={{fontSize:16,fontWeight:'700',color:colors.text}}>Pages</Text>
@@ -181,9 +192,9 @@ export default function ScoreContentsModal({visible,musicId,pageCount,onClose,on
             {!editingExisting&&action('Save and add another',()=>commit(true),{disabled:blocked,icon:'add-circle-outline'})}
             {action('Cancel',cancelDraft,{disabled:busy})}
           </>:<>
-            <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10}}>
-              <View style={{flex:1}}><Text style={{color:colors.text,fontSize:17,fontWeight:'700'}}>{sections.length} {sections.length===1?'section':'sections'}</Text><Text style={{color:colors.secondaryText,marginTop:3}}>{onSelect?'Tap a section to jump to its pages.':'Organise works, movements and passages.'}</Text></View>
-              {action('Add section',openNew,{primary:true,disabled:busy||pageCount<1,icon:'add-outline'})}
+            <View style={{gap:5,paddingBottom:2}}>
+              {!!scoreTitle&&<Text accessibilityRole="header" style={{color:colors.text,fontSize:22,fontWeight:'600'}}>{scoreTitle}</Text>}
+              <Text style={{color:colors.secondaryText,fontSize:14}}>{sections.length} {sections.length===1?'section':'sections'}{pageCount>0?' · '+pageCount+' '+(pageCount===1?'page':'pages'):''}</Text>
             </View>
             {groupParent&&possibleChildren.length>0&&<View style={{backgroundColor:colors.selectedBackground,padding:14,borderRadius:12,gap:10}}>
               <Text style={{fontSize:16,fontWeight:'700',color:colors.text}}>Group sections under {groupParent.title}?</Text>
@@ -198,19 +209,19 @@ export default function ScoreContentsModal({visible,musicId,pageCount,onClose,on
             </View>}
             {rows.length===0&&<View style={{padding:24,alignItems:'center',gap:8,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:14}}><Ionicons name="list-outline" size={32} color={colors.secondaryText}/><Text style={{color:colors.text,fontWeight:'600'}}>No contents yet</Text><Text style={{color:colors.secondaryText,textAlign:'center'}}>Add a work, movement or passage to build your own table of contents.</Text></View>}
             {deleteId&&<View style={{padding:14,borderWidth:1,borderColor:colors.dangerBorder,borderRadius:12,gap:10,backgroundColor:colors.dangerBackground}}><Text style={{color:colors.text,fontWeight:'600'}}>Delete {sections.find(s=>s.id===deleteId)?.title}?</Text><Text style={{color:colors.secondaryText}}>Subsections will be retained. Existing practice targets and setlist excerpts will not change.</Text>{action('Delete section',()=>void persist(removeSection(sections,deleteId)),{disabled:busy,danger:true})}{action('Cancel',()=>setDeleteId(null),{disabled:busy})}</View>}
-            {rows.length>0&&<View style={{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:14,paddingHorizontal:12}}>
+            {rows.length>0&&<View style={{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:14,paddingHorizontal:10}}>
               {visibleRows.map(({section,depth},index)=>{
                 const canJump=section.startPage<=maximumPage&&section.endPage>=minimumPage;
                 const effective=effectiveSectionMetadata(section,sections,collectionMetadata);
-                return <View key={section.id} style={{marginLeft:Math.min(depth,5)*14,borderLeftWidth:depth?2:0,borderLeftColor:colors.separator,paddingLeft:depth?9:0,flexDirection:'row',alignItems:'center',gap:6,borderBottomWidth:index===visibleRows.length-1?0:1,borderBottomColor:colors.separator,paddingVertical:9}}>
-                  {branches.has(section.id)?<TouchableOpacity accessibilityRole="button" accessibilityLabel={(collapsed.has(section.id)?'Expand ':'Collapse ')+section.title} accessibilityState={{expanded:!collapsed.has(section.id)}} onPress={()=>toggleCollapsed(section.id)} style={{padding:7}}><Ionicons name={collapsed.has(section.id)?'chevron-forward':'chevron-down'} size={20} color={colors.accent}/></TouchableOpacity>:<View style={{width:34,alignItems:'center'}}><Ionicons name="document-text-outline" size={18} color={colors.secondaryText}/></View>}
+                return <View key={section.id} style={{marginLeft:Math.min(depth,5)*14,borderLeftWidth:depth?2:0,borderLeftColor:colors.separator,paddingLeft:depth?9:0,flexDirection:'row',alignItems:'center',gap:6,borderBottomWidth:index===visibleRows.length-1?0:1,borderBottomColor:colors.separator,paddingVertical:6,minHeight:64}}>
+                  {branches.has(section.id)?<TouchableOpacity accessibilityRole="button" accessibilityLabel={(collapsed.has(section.id)?'Expand ':'Collapse ')+section.title} accessibilityState={{expanded:!collapsed.has(section.id)}} onPress={()=>toggleCollapsed(section.id)} style={{width:36,minHeight:44,alignItems:'center',justifyContent:'center'}}><Ionicons name={collapsed.has(section.id)?'chevron-forward':'chevron-down'} size={20} color={colors.accent}/></TouchableOpacity>:<View style={{width:36,alignItems:'center'}}><Ionicons name="document-text-outline" size={18} color={colors.secondaryText}/></View>}
                   <TouchableOpacity accessibilityRole="button" disabled={busy||!!onSelect&&!canJump} onPress={()=>onSelect?onSelect(Math.max(section.startPage,minimumPage)):openEdit(section)} style={{flex:1,paddingVertical:8,gap:3,opacity:onSelect&&!canJump ? .5 : 1}}>
                     <Text style={{color:colors.text,fontWeight:'600',fontSize:16}}>{section.title}</Text>
                     <Text style={{color:colors.secondaryText}}>{[sectionPages(section),effective.composer,effective.keySignature,effective.timeSignature,branches.has(section.id)?sections.filter(s=>s.parentId===section.id).length+' subsections':null].filter(Boolean).join(' · ')}</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Edit '+section.title} disabled={busy} onPress={()=>openEdit(section)} style={{padding:10}}><Ionicons name="create-outline" size={22} color={colors.accent}/></TouchableOpacity>
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Edit '+section.title} disabled={busy} onPress={()=>openEdit(section)} style={{width:44,height:44,alignItems:'center',justifyContent:'center'}}><Ionicons name="create-outline" size={22} color={colors.accent}/></TouchableOpacity>
                   <Menu onSelect={(value:string)=>{if(value==='child')openChild(section);else if(value==='move'){openEdit(section);setParentRequested(true);setParentOpen(true);}else if(value==='delete'){setDeleteId(section.id);setFormError('');}}}>
-                    <MenuTrigger disabled={busy} customStyles={{triggerTouchable:{accessibilityLabel:'More options for '+section.title}}}><View style={{padding:8}}><Ionicons name="ellipsis-vertical" size={22} color={colors.secondaryText}/></View></MenuTrigger>
+                    <MenuTrigger disabled={busy} customStyles={{triggerTouchable:{accessibilityLabel:'More options for '+section.title}}}><View style={{width:44,height:44,alignItems:'center',justifyContent:'center'}}><Ionicons name="ellipsis-vertical" size={22} color={colors.secondaryText}/></View></MenuTrigger>
                     <MenuOptions customStyles={{optionsContainer:{backgroundColor:colors.surface,borderRadius:10}}}>
                       <MenuOption value="child"><Text style={{padding:10,color:colors.text}}>Add subsection</Text></MenuOption>
                       <MenuOption value="move"><Text style={{padding:10,color:colors.text}}>Change parent</Text></MenuOption>
