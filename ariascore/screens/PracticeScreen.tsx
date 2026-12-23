@@ -13,7 +13,7 @@ import type { MusicItem, MusicItemWithAllData, RootStackParamList } from '../typ
 import MusicItemCard from '../components/MusicItemCard';
 import SavedSectionsPicker from '../components/sections/SavedSectionsPicker';
 import { loadSectionIndex } from '../src/services/sections/repository';
-import { orderedSections, sectionPages } from '../src/services/sections/model';
+import { orderedSections, sectionPages, visibleSectionRows, sectionBranchIds } from '../src/services/sections/model';
 import type { ScoreSection } from '../src/services/sections/model';
 import { getMusicWithAllData, getMusicWithMetadata, initDB, openDatabase } from '../utils/database';
 import { getScoreTitle, getScoreContributors } from '../utils/library/attribution';
@@ -270,6 +270,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const [excerptScore,setExcerptScore]=useState<MusicItemWithAllData|null>(null);
   const [sectionScore,setSectionScore]=useState<MusicItemWithAllData|null>(null);
   const [sectionQuery,setSectionQuery]=useState('');
+  const [collapsedSections,setCollapsedSections]=useState<Set<string>>(()=>new Set());
   const [sectionIndex,setSectionIndex]=useState<Map<number,ScoreSection[]>>(()=>new Map());
   useEffect(()=>{
     if(!adding)return;
@@ -280,8 +281,10 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const [excerptName,setExcerptName]=useState(''),[excerptFrom,setExcerptFrom]=useState(''),[excerptTo,setExcerptTo]=useState(''),[excerptPart,setExcerptPart]=useState(0);
   const openLibraryPicker=()=>{setSearch('');setExcerptScore(null);setSectionScore(null);setSectionIndex(new Map());setAdding(true);};
   const chooseExcerpt=(score:MusicItemWithAllData,section?:ScoreSection,path?:string)=>{Keyboard.dismiss();setSectionScore(null);setExcerptName(path??section?.title??'');setExcerptFrom(section?String(section.startPage):'');setExcerptTo(section?String(section.endPage):'');setExcerptPart(0);setExcerptScore(score);};
-  const chooseSections=(score:MusicItemWithAllData)=>{Keyboard.dismiss();setExcerptScore(null);setSectionQuery('');setSectionScore(score);};
+  const chooseSections=(score:MusicItemWithAllData)=>{Keyboard.dismiss();setExcerptScore(null);setSectionQuery('');setCollapsedSections(new Set());setSectionScore(score);};
   const sectionRows=useMemo(()=>orderedSections(sectionScore?.id!=null?sectionIndex.get(sectionScore.id)??[]:[]),[sectionScore,sectionIndex]);
+  const sectionBranches=useMemo(()=>sectionBranchIds(sectionRows.map(r=>r.section)),[sectionRows]);
+  const toggleSectionBranch=(id:string)=>setCollapsedSections(old=>{const next=new Set(old);if(next.has(id))next.delete(id);else next.add(id);return next;});
   const [planOpen,setPlanOpen]=useState(false),[plan,setPlan]=useState<{day:string;repertoireId?:string;mode?:string;items:{targetId:string;entryLabel?:string;minutes:string;sessionId?:string;skipped?:boolean}[]}|null>(null);
   const [calendarDay,setCalendarDay]=useState(practice.localToday),[calendarMonth,setCalendarMonth]=useState(()=>monthOf(practice.localToday())),[upcomingCount,setUpcomingCount]=useState(7);
   const [preferences,setPreferences]=useState(defaultPracticePreferences);
@@ -514,13 +517,20 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       </PracticeFormScroll>:sectionScore?<View style={{gap:12}}>
         <MusicItemCard item={sectionScore} practiceHeader/>
         <Field label="Search sections" value={sectionQuery} onChange={setSectionQuery} placeholder="Work, movement or passage"/>
+        {sectionBranches.size>0&&!sectionQuery.trim()&&<View style={{flexDirection:'row',justifyContent:'flex-end',gap:14}}>
+          <TouchableOpacity accessibilityRole="button" onPress={()=>setCollapsedSections(new Set())}><Text style={{color:colors.accent,fontWeight:'600'}}>Expand all</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={()=>setCollapsedSections(new Set(sectionBranches))}><Text style={{color:colors.accent,fontWeight:'600'}}>Collapse all</Text></TouchableOpacity>
+        </View>}
         <FlatList style={{maxHeight:Math.min(440,height*.46),flexShrink:1}} keyboardShouldPersistTaps="handled"
-          data={sectionRows.filter(({path,section})=>[path,section.composer,sectionPages(section)].filter(Boolean).join(' ').toLowerCase().includes(sectionQuery.trim().toLowerCase()))}
+          data={sectionQuery.trim()?sectionRows.filter(({path,section})=>[path,section.composer,sectionPages(section)].filter(Boolean).join(' ').toLowerCase().includes(sectionQuery.trim().toLowerCase())):visibleSectionRows(sectionRows,collapsedSections)}
           keyExtractor={item=>item.section.id}
           ListEmptyComponent={<Body muted>{sectionRows.length?'No matching sections.':'No saved sections available.'}</Body>}
-          renderItem={({item:{section,path}})=><TouchableOpacity accessibilityRole="button" accessibilityLabel={path+', '+sectionPages(section)} disabled={action.busy} onPress={()=>chooseExcerpt(sectionScore,section,path)} style={{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:12,paddingHorizontal:12,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}}>
-            <Ionicons name="list-outline" size={22} color={colors.accent}/><View style={{flex:1}}><Text style={{color:colors.text,fontSize:16,fontWeight:'600'}}>{path}</Text><Body muted>{[sectionPages(section),section.composer].filter(Boolean).join(' · ')}</Body></View><Ionicons name="chevron-forward" size={20} color={colors.secondaryText}/>
-          </TouchableOpacity>}/>
+          renderItem={({item:{section,path,depth}})=><View style={{marginLeft:sectionQuery.trim()?0:Math.min(depth,5)*14,borderLeftWidth:!sectionQuery.trim()&&depth?2:0,borderLeftColor:colors.separator,flexDirection:'row',alignItems:'center',gap:6,paddingVertical:8,paddingHorizontal:8,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}}>
+            {sectionBranches.has(section.id)&&!sectionQuery.trim()?<TouchableOpacity accessibilityRole="button" accessibilityState={{expanded:!collapsedSections.has(section.id)}} accessibilityLabel={(collapsedSections.has(section.id)?'Expand ':'Collapse ')+section.title} onPress={()=>toggleSectionBranch(section.id)} style={{padding:8}}><Ionicons name={collapsedSections.has(section.id)?'chevron-forward':'chevron-down'} size={21} color={colors.accent}/></TouchableOpacity>:<Ionicons name="document-text-outline" size={22} color={colors.secondaryText}/>}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={path+', '+sectionPages(section)} disabled={action.busy} onPress={()=>chooseExcerpt(sectionScore,section,path)} style={{flex:1,flexDirection:'row',alignItems:'center',gap:8,paddingVertical:8}}>
+              <View style={{flex:1}}><Text style={{color:colors.text,fontSize:16,fontWeight:'600'}}>{sectionQuery.trim()?path:section.title}</Text><Body muted>{[sectionPages(section),section.composer].filter(Boolean).join(' · ')}</Body></View><Ionicons name="chevron-forward" size={20} color={colors.secondaryText}/>
+            </TouchableOpacity>
+          </View>}/>
         <Button label="Back to library" disabled={action.busy} onPress={()=>{Keyboard.dismiss();setSectionScore(null);}}/>
       </View>:<>
       <Field label="Search scores" value={search} onChange={setSearch} placeholder="Title, composer or arranger"/>

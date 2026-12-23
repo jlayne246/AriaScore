@@ -596,3 +596,7 @@ In the Reader, tap the score information menu and choose Contents to jump to a s
 ### Contents editor refinement
 
 Reader Score Info offers both Contents (navigate, edit or add) and Add section (opens the editor with the current PDF page preselected). The editor supports a visual contiguous range picker, searchable parent selection, shared key/time signature controls, explicit edit/delete actions and Save and add another for anthology cataloguing. Composer and signature overrides are optional; blank fields inherit independently from the nearest ancestor and then the collection. Effective values appear in the Contents list without altering score metadata or stored occurrences.
+
+### Natural hierarchy and nesting
+
+New sections default to top level. A unique smallest strictly containing page range is offered as a parent suggestion; equal ranges or equally small candidates are not guessed. The user must accept the suggestion or enable Add as a subsection and choose an eligible parent. Explicit parent choices may share page ranges, but must contain the child and cannot cause cycles. Adding a subsection from a row assigns that parent directly. Saving a newly created enclosing section can offer other strictly contained siblings for explicit grouping; no existing hierarchy is rearranged automatically. Contents, Reader and Practice/Setlists section pickers support expandable branches, and parents remain selectable as targets or navigation entries.

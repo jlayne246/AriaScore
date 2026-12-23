@@ -95,3 +95,66 @@ export function effectiveSectionMetadata(section: ScoreSection, sections: ScoreS
     timeSignature:section.timeSignature?.trim()||inherited.timeSignature,
   };
 }
+
+export type SectionRange = Pick<ScoreSection,'startPage'|'endPage'>;
+export type SectionTreeRow = ReturnType<typeof orderedSections>[number];
+
+export function rangeContains(parent:SectionRange,child:SectionRange,strict=false):boolean {
+  return parent.startPage<=child.startPage&&parent.endPage>=child.endPage&&
+    (!strict||parent.startPage<child.startPage||parent.endPage>child.endPage);
+}
+
+/** Excludes the edited node and its descendants; an explicit parent can share its exact range. */
+export function eligibleSectionParents(sections:ScoreSection[],sectionId:string,range?:SectionRange):ScoreSection[] {
+  const byId=new Map(sections.map(s=>[s.id,s]));
+  return sections.filter(s=>{
+    if(range&&!rangeContains(s,range))return false;
+    let ancestor:ScoreSection|undefined=s;
+    const seen=new Set<string>();
+    while(ancestor){
+      if(ancestor.id===sectionId||seen.has(ancestor.id))return false;
+      seen.add(ancestor.id);
+      ancestor=ancestor.parentId===null?undefined:byId.get(ancestor.parentId);
+    }
+    return true;
+  });
+}
+
+/** A unique smallest strictly containing interval is a suggestion, never an automatic move. */
+export function suggestSectionParent(sections:ScoreSection[],sectionId:string,range:SectionRange):ScoreSection|null {
+  const candidates=eligibleSectionParents(sections,sectionId,range).filter(s=>rangeContains(s,range,true));
+  candidates.sort((a,b)=>(a.endPage-a.startPage)-(b.endPage-b.startPage));
+  if(!candidates.length)return null;
+  if(candidates.length>1&&candidates[0].endPage-candidates[0].startPage===candidates[1].endPage-candidates[1].startPage)return null;
+  return candidates[0];
+}
+
+/** Only siblings strictly enclosed by the new parent may be offered for grouping. */
+export function groupingCandidates(sections:ScoreSection[],parentId:string):ScoreSection[] {
+  const parent=sections.find(s=>s.id===parentId);
+  if(!parent)return [];
+  return sections.filter(s=>s.id!==parent.id&&s.parentId===parent.parentId&&rangeContains(parent,s,true));
+}
+
+export function groupSectionChildren(sections:ScoreSection[],parentId:string,childIds:ReadonlySet<string>):ScoreSection[] {
+  const allowed=new Set(groupingCandidates(sections,parentId).map(s=>s.id));
+  const next=sections.map(s=>allowed.has(s.id)&&childIds.has(s.id)?{...s,parentId}:s);
+  validateSections(next);
+  return next;
+}
+
+export function sectionBranchIds(sections:ScoreSection[]):Set<string> {
+  return new Set(sections.flatMap(s=>s.parentId===null?[]:[s.parentId]));
+}
+
+export function visibleSectionRows(rows:SectionTreeRow[],collapsed:ReadonlySet<string>):SectionTreeRow[] {
+  const result:SectionTreeRow[]=[];
+  let hiddenDepth:number|null=null;
+  for(const row of rows){
+    if(hiddenDepth!==null&&row.depth>hiddenDepth)continue;
+    hiddenDepth=null;
+    result.push(row);
+    if(collapsed.has(row.section.id))hiddenDepth=row.depth;
+  }
+  return result;
+}
