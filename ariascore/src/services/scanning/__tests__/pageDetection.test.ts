@@ -91,15 +91,15 @@ test("does not invent a shallow fold from contour changes alone",()=>{
  expect(detectPage(softFoldFixture("right",false,true))).toBeUndefined();
 });
 
-test("holds confirmed live boundaries through brief misses and clears them after 750ms",()=>{
+test("holds confirmed live boundaries through brief misses and clears them after 1000ms",()=>{
  const tentative=updateLiveOutline(undefined,quad,0);
  expect(tentative?.stable).toBe(false);
  expect(updateLiveOutline(tentative,undefined,100)).toBeUndefined();
  const stable=updateLiveOutline(tentative,quad,180);
  expect(stable?.stable).toBe(true);
  expect(updateLiveOutline(stable,undefined,800)).toBe(stable);
- expect(updateLiveOutline(stable,undefined,930)).toBeUndefined();
- expect(updateLiveOutline(stable,quad,940)?.stable).toBe(false);
+ expect(updateLiveOutline(stable,undefined,1180)).toBeUndefined();
+ expect(updateLiveOutline(stable,quad,1190)?.stable).toBe(false);
 });
 test("replaces an old stable outline immediately when a different page is found",()=>{
  const stable=updateLiveOutline(updateLiveOutline(undefined,quad,0),quad,180);
@@ -138,4 +138,47 @@ test.each([false,true])("finds an interrupted off-centre spiral binding (mirrore
 });
 test("does not invent an off-centre binding on an uninterrupted clipped sheet",()=>{
  expect(detectPage(spiralFixture(false,false))).toBeUndefined();
+});
+
+// Curved, open music book: the inner edge is a broad shallow shadow,
+ // while the three outer edges remain sharply contrasted against the desk.
+function curvedBook(mirror:boolean,hasGutter=true):GrayImage {
+ const width=192,height=256,pixels=new Uint8Array(width*height);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+   const px=mirror?width-1-x:x;
+   const gutter=138+(y-height/2)*.012;
+   const outside=42-(y-height/2)*.025;
+   const top=45+Math.round(4*Math.cos((px-42)/96*Math.PI));
+   const bottom=205-Math.round(3*Math.cos((px-42)/96*Math.PI));
+   let v=68+(px*7+y*3)%28;
+   // irregular objects beside the book; not a part of the page contour
+   if(px<outside-5&&y>65&&y<100&&px>12)v=130;
+   if(px>=outside&&y>=top&&y<=bottom){
+     const lighting=176-22*y/height+(px>gutter?-4:8);
+     const shadow=hasGutter?26*Math.exp(-((px-gutter)**2)/28):0;
+     v=lighting-shadow;
+     if(Math.abs(px-gutter)>13&&px>outside+10&&y>top+18&&y<bottom-12&&y%13===2)v-=55;
+   }
+   pixels[y*width+x]=v;
+ }
+ return {width,height,pixels};
+}
+test.each([false,true])("finds a curved book leaf with a broad gutter (mirrored=%s)",mirror=>{
+ const result=detectPage(curvedBook(mirror));
+ expect(result).toBeDefined();
+ const q=result!.quad;
+ if(mirror){expect(q[0].x).toBeCloseTo(.28,1);expect(q[1].x).toBeCloseTo(.80,1);}
+ else{expect(q[0].x).toBeCloseTo(.21,1);expect(q[1].x).toBeCloseTo(.73,1);}
+ expect(q[0].y).toBeCloseTo(.17,1);
+ expect(q[2].y).toBeCloseTo(.81,1);
+});
+test("rejects a similarly lit clipped sheet without a gutter",()=>{
+ expect(detectPage(curvedBook(false,false))).toBeUndefined();
+});
+test("stable tracking smooths moderate edge jitter without resetting confidence",()=>{
+ const stable=updateLiveOutline(updateLiveOutline(undefined,quad,0),quad,180);
+ const jitter=quad.map(p=>({x:p.x+.05,y:p.y})) as CropQuad;
+ const next=updateLiveOutline(stable,jitter,400);
+ expect(next?.stable).toBe(true);
+ expect(next!.quad[0].x).toBeCloseTo(quad[0].x+.02);
 });

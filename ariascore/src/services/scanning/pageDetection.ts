@@ -266,6 +266,114 @@ function findBinding(image:GrayImage):Spine|undefined {
   return best;
 }
 
+// Fit a leaf from independent edge evidence instead of the convex hull
+// of every bright pixel. A book gutter is a broad, often shallow shading
+// valley; top/bottom/outer edges must still be supported by real contours.
+type FittedLine={center:number;slope:number;score:number};
+function detectBookLeaf(image:GrayImage):PageDetection|undefined {
+  const {width:w,height:h,pixels}=image;
+  const sums=new Int32Array((w+1)*(h+1));
+  for(let y=0;y<h;y++){
+    let row=0;
+    for(let x=0;x<w;x++){row+=pixels[y*w+x];sums[(y+1)*(w+1)+x+1]=row+sums[y*(w+1)+x+1];}
+  }
+  let best:PageDetection|undefined;
+  for(const mirror of [false,true]){
+    const sample=(x:number,y:number,rx:number,ry:number)=>{
+      if(mirror)x=w-1-x;
+      const l=Math.max(0,Math.round(x-rx)),r=Math.min(w,Math.round(x+rx)+1);
+      const t=Math.max(0,Math.round(y-ry)),b=Math.min(h,Math.round(y+ry)+1);
+      if(r<=l||b<=t)return 0;
+      return (sums[b*(w+1)+r]-sums[t*(w+1)+r]-sums[b*(w+1)+l]+sums[t*(w+1)+l])/((r-l)*(b-t));
+    };
+    const at=(line:FittedLine,v:number,span:number)=>line.center+line.slope*(v-span/2);
+    // Fit lines from samples spread along the expected border. Cap the
+    // contribution of any one strong edge so cables and notation cannot win.
+    const fit=(start:number,end:number,span:number,rangeStart:number,rangeEnd:number,maxSlope:number,threshold:number,evidence:(p:number,v:number)=>number):FittedLine|undefined=>{
+      let result:FittedLine|undefined;
+      const n=24,step=Math.max(1,Math.round((end-start)/100));
+      // Each sampled row/column is shared by all candidate lines. Cache
+      // its gradient evidence instead of repeating integral-image reads.
+      const axisLimit=span===h?w:h,values=new Float32Array(n*axisLimit);
+      for(let j=0;j<n;j++){
+        const v=rangeStart+(rangeEnd-rangeStart)*j/(n-1);
+        for(let p=0;p<axisLimit;p++)values[j*axisLimit+p]=evidence(p,v);
+      }
+      for(let center=Math.ceil(start);center<=end;center+=step){
+        for(let slope=-maxSlope;slope<=maxSlope+.0001;slope+=maxSlope/8){
+          let count=0,total=0,first=-1,last=-1;
+          for(let j=0;j<n;j++){
+            const v=rangeStart+(rangeEnd-rangeStart)*j/(n-1),p=center+slope*(v-span/2);
+            const px=Math.round(p),e=px>=0&&px<axisLimit?values[j*axisLimit+px]:0;
+            if(e>=threshold){count++;total+=Math.min(e,threshold*3);if(first<0)first=j;last=j;}
+          }
+          if(count<n*.58||last-first<n*.70)continue;
+          const score=total/n;
+          if(!result||score>result.score)result={center,slope,score};
+        }
+      }
+      return result;
+    };
+    const d=Math.max(3,Math.round(w*.017)),broad=Math.max(5,Math.round(w*.034));
+    const outer=fit(w*.025,w*.43,h,h*.23,h*.77,.27*w/h,19,(x,y)=>{
+      if(x<d+2||x>w-d-2)return 0;
+      const inside=sample(x+d,y,1,2),outside=sample(x-d,y,1,2);
+      return inside>110?inside-outside:0;
+    });
+    if(!outer)continue;
+    const gutter=fit(w*.55,w*.94,h,h*.25,h*.75,.24*w/h,7,(x,y)=>{
+      if(x-broad-2<0||x+broad+2>=w)return 0;
+      const mid=sample(x,y,1,3),a=sample(x-broad,y,2,3),b=sample(x+broad,y,2,3);
+      // A wide valley and light paper on both sides; signed differences
+      // in adjacent zones help with an asymmetrically illuminated binding.
+      if(Math.min(a,b)<95||sample(w-4,y,2,3)<100)return 0;
+      const depth=Math.min(a,b)-mid;
+      const widthEvidence=Math.min(a,b)-sample(x,y,Math.max(1,Math.round(broad/2)),3);
+      return depth>=6&&widthEvidence>=3?depth+widthEvidence*.7:0;
+    });
+    if(!gutter||gutter.center-outer.center<w*.27)continue;
+    const x0=outer.center+(gutter.center-outer.center)*.14,x1=gutter.center-(gutter.center-outer.center)*.14;
+    const dy=Math.max(3,Math.round(h*.014));
+    const horizontal=(top:boolean)=>fit(top?h*.035:h*.55,top?h*.44:h*.965,w,x0,x1,.23*h/w,20,(y,x)=>{
+      if(y<dy+1||y>h-dy-2)return 0;
+      const inside=sample(x,y+(top?dy:-dy),2,1),outside=sample(x,y+(top?-dy:dy),2,1);
+      return inside>110?inside-outside:0;
+    });
+    const top=horizontal(true),bottom=horizontal(false);
+    if(!top||!bottom||bottom.center-top.center<h*.34)continue;
+    // Intersect x(vertical) and y(horizontal) in their respective axes.
+    const intersection=(v:FittedLine,u:FittedLine)=>{
+      const a=v.center-v.slope*h/2,c=u.center-u.slope*w/2;
+      const x=(a+v.slope*c)/(1-v.slope*u.slope);
+      return {x,y:c+u.slope*x};
+    };
+    const corners=[intersection(outer,top),intersection(gutter,top),intersection(gutter,bottom),intersection(outer,bottom)];
+    if(corners.some(p=>p.x<2||p.x>w-3||p.y<2||p.y>h-3))continue;
+    // Reject unlikely page shapes and a clipped target. Check the exterior
+    // contour again over its actual extent, not only the central samples.
+    const [a,b,c,e]=corners;
+    const pageWidth=(Math.hypot(b.x-a.x,b.y-a.y)+Math.hypot(c.x-e.x,c.y-e.y))/2;
+    const pageHeight=(Math.hypot(e.x-a.x,e.y-a.y)+Math.hypot(c.x-b.x,c.y-b.y))/2;
+    if(pageWidth/pageHeight<.42||pageWidth/pageHeight>1.20)continue;
+    let paper=0,bg=0;
+    for(let i=1;i<=9;i++){
+      const t=i/10,x=a.x+(e.x-a.x)*t,y=a.y+(e.y-a.y)*t;
+      if(sample(x+d,y,1,2)>110)paper++;
+      if(sample(x+d,y,1,2)-sample(x-d,y,1,2)>14)bg++;
+    }
+    if(paper<8||bg<6)continue;
+    // Keep a modest margin for bowed paper boundaries; manual corner edit
+    // remains available and perspective correction does not uncurve staves.
+    const center={x:corners.reduce((s,p)=>s+p.x,0)/4,y:corners.reduce((s,p)=>s+p.y,0)/4};
+    const expanded=corners.map(p=>({x:Math.max(0,Math.min(1,(center.x+(p.x-center.x)*1.035)/(w-1))),y:Math.max(0,Math.min(1,(center.y+(p.y-center.y)*1.035)/(h-1)))}));
+    const quad=(mirror?[expanded[1],expanded[0],expanded[3],expanded[2]].map(p=>({x:1-p.x,y:p.y})):expanded) as CropQuad;
+    if(!isValidCrop(quad)||!includesCenter(quad))continue;
+    const score=(outer.score+top.score+bottom.score+gutter.score*2)/260;
+    if(!best||score>best.score)best={quad,score};
+  }
+  return best;
+}
+
 /** Detect a single sheet or separate visibly joined leaves at the spine.
  * If the view is centred on the spine itself, leave both pages alone rather
  * than guessing which leaf the musician intended. */
@@ -273,6 +381,7 @@ export function detectPage(image:GrayImage):PageDetection|undefined {
   const {width:w,height:h,pixels}=image;
   if(w<32||h<32||w*h>300_000||pixels.length!==w*h)return;
   const whole=detectSinglePage(image);
+  if(!whole){const book=detectBookLeaf(image);if(book)return book;}
   const fold=findSpine(image)??findSoftSpine(image);
   const binding=!fold&&!whole?findBinding(image):undefined;
   const spine=fold??binding;
@@ -311,13 +420,13 @@ export function smoothQuad(a:CropQuad,b:CropQuad):CropQuad {
 
 // Keep a confirmed outline through short losses of contrast, but never
 // carry it over a different page or use it as still-photo crop coordinates.
-export const LIVE_OUTLINE_HOLD_MS=750;
+export const LIVE_OUTLINE_HOLD_MS=1000;
 export type LiveOutline={quad:CropQuad;stable:boolean;observed:CropQuad;lastSeen:number};
 export function updateLiveOutline(current:LiveOutline|undefined,found:CropQuad|undefined,now:number):LiveOutline|undefined {
   const recent=current&&now-current.lastSeen<LIVE_OUTLINE_HOLD_MS?current:undefined;
   if(!found)return recent?.stable?recent:undefined;
-  if(recent&&similarQuads(recent.observed,found)){
-    const quad=recent.stable&&similarQuads(recent.quad,found)?smoothQuad(recent.quad,found):found;
+  if(recent&&similarQuads(recent.observed,found,recent.stable?.06:.04)){
+    const quad=recent.stable&&similarQuads(recent.quad,found,.06)?recent.quad.map((p,i)=>({x:p.x*.6+found[i].x*.4,y:p.y*.6+found[i].y*.4})) as CropQuad:found;
     return {quad,stable:true,observed:found,lastSeen:now};
   }
   return {quad:found,stable:false,observed:found,lastSeen:now};

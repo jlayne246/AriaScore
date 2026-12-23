@@ -36,7 +36,10 @@ export async function detectCapturedPage(uri:string):Promise<CropQuad|undefined>
   try{
     image=Skia.Image.MakeImageFromEncoded(data);
     if(!image||image.width()*image.height()>20_000_000)return;
-    const {width,height}=sizes(image.width(),image.height(),480);
+    // Refine the captured page independently at higher resolution; cap the
+    // analysis surface to the detector’s fixed pixel budget.
+    const edge=Math.min(640,Math.floor(Math.sqrt(280_000*Math.max(image.width(),image.height())/Math.min(image.width(),image.height()))));
+    const {width,height}=sizes(image.width(),image.height(),edge);
     const surface=Skia.Surface.Make(width,height);
     if(!surface)return;
     try {
