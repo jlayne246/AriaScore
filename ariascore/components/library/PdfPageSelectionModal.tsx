@@ -28,26 +28,28 @@ const Thumbnail=React.memo(function Thumbnail({uri,page,selected,onPress}:{uri:s
 });
 
 // The modal edits a page selection only. It never copies or deletes a PDF.
-export default function PdfPageSelectionModal({file,initialSelection,onClose,onApply}:{file:ImportedPdf;initialSelection:number[]|null;onClose:()=>void;onApply:(pages:number[]|null)=>void}){
+export default function PdfPageSelectionModal({file,initialSelection,onClose,onApply,rangeOnly=false}:{file:ImportedPdf;initialSelection:number[]|null;onClose:()=>void;onApply:(pages:number[]|null)=>void;rangeOnly?:boolean}){
   const {colors}=useAppTheme();
   const {width}=useWindowDimensions();
   const columns=width>=900?6:width>=600?4:3;
   const [total,setTotal]=useState<number|null>(null);
-  const [all,setAll]=useState(initialSelection===null);
+  const [all,setAll]=useState(!rangeOnly&&initialSelection===null);
+  const [anchor,setAnchor]=useState<number|null>(null);
   const [range,setRange]=useState(()=>formatPageSelection(initialSelection??[]));
   const [failure,setFailure]=useState("");
   useEffect(()=>{
     let active=true;
-    Renderer.getPageCount(file.uri).then(n=>{if(active)setTotal(n);}).catch(()=>{if(active){setTotal(0);setFailure("Preview unavailable. You can still import the entire PDF.");}});
+    Renderer.getPageCount(file.uri).then(n=>{if(active)setTotal(n);}).catch(()=>{if(active){setTotal(0);setFailure(rangeOnly?"Preview unavailable. Return to enter the page numbers manually.":"Preview unavailable. You can still import the entire PDF.");}});
     return ()=>{active=false;};
-  },[file.uri]);
+  },[file.uri,rangeOnly]);
   const selection=useMemo(()=>{
-    try{return {pages:parsePageSelection(range,total??0),error:""};}
+    try{const pages=parsePageSelection(range,total??0);if(rangeOnly&&pages.length&&pages[pages.length-1]-pages[0]+1!==pages.length)return {pages,error:"Select a single continuous page range."};return {pages,error:""};}
     catch(e){return {pages:[],error:(e as Error).message};}
-  },[range,total]);
+  },[range,total,rangeOnly]);
   const selected=useMemo(()=>new Set(selection.pages),[selection.pages]);
   const pageList=useMemo(()=>Array.from({length:total??0},(_,i)=>i+1),[total]);
   const toggle=(page:number)=>{
+    if(rangeOnly){if(anchor===null){setRange(String(page));setAnchor(page);}else{setRange(String(Math.min(anchor,page))+(anchor===page?'':'–'+Math.max(anchor,page)));setAnchor(null);}return;}
     if(all){setAll(false);setRange(formatPageSelection(pageList.filter(p=>p!==page)));return;}
     const next=new Set(selection.pages);
     if(next.has(page))next.delete(page);else next.add(page);
@@ -60,6 +62,7 @@ export default function PdfPageSelectionModal({file,initialSelection,onClose,onA
   };
   const confirm=()=>{
     if(total===null||(!all&&(!selected.size||selection.error)))return;
+    if(rangeOnly){onApply(selection.pages);return;}
     onApply(all||selected.size===total?null:selection.pages);
   };
   const count=all?total:selected.size;
@@ -67,10 +70,10 @@ export default function PdfPageSelectionModal({file,initialSelection,onClose,onA
     <SafeAreaView style={{flex:1,backgroundColor:colors.background}}>
       <View style={{flexDirection:"row",alignItems:"center",gap:12,padding:16}}>
         <TouchableOpacity accessibilityLabel="Cancel page selection" onPress={onClose}><Ionicons name="close" size={26} color={colors.text}/></TouchableOpacity>
-        <View style={{flex:1}}><Text style={{color:colors.text,fontWeight:"700",fontSize:21}}>Select pages</Text><Text numberOfLines={1} style={{color:colors.secondaryText}}>{file.originalFilename}{total? " · "+total+" pages":""}</Text></View>
+        <View style={{flex:1}}><Text style={{color:colors.text,fontWeight:"700",fontSize:21}}>{rangeOnly?"Select section pages":"Select pages"}</Text><Text numberOfLines={1} style={{color:colors.secondaryText}}>{file.originalFilename}{total? " · "+total+" pages":""}</Text></View>
       </View>
       <View style={{paddingHorizontal:16,gap:10,paddingBottom:8}}>
-        <TouchableOpacity
+        {!rangeOnly&&<TouchableOpacity
           disabled={!total}
           accessibilityRole="checkbox"
           accessibilityState={{checked:all,disabled:!total}}
@@ -82,9 +85,9 @@ export default function PdfPageSelectionModal({file,initialSelection,onClose,onA
           style={{alignSelf:"flex-start",flexDirection:"row",alignItems:"center",gap:8,paddingVertical:10,paddingHorizontal:14,borderWidth:1,borderRadius:10,borderColor:all?colors.accent:colors.border,backgroundColor:all?colors.selectedBackground:colors.surface,opacity:total?1:0.6}}>
           <Ionicons name={all?"checkmark-circle":"ellipse-outline"} size={21} color={all?colors.accent:colors.secondaryText}/>
           <Text style={{color:all?colors.accent:colors.text,fontWeight:"600"}}>All pages</Text>
-        </TouchableOpacity>
-        {!all&&<><TextInput value={range} onChangeText={setRange} placeholder="e.g. 2, 5–8, 12" placeholderTextColor={colors.tertiaryText} style={{borderWidth:1,borderRadius:10,borderColor:selection.error?colors.warning:colors.border,color:colors.text,padding:12,fontSize:16}}/>
-        <Text style={{color:selection.error?colors.warning:colors.secondaryText}}>{selection.error||"Tap thumbnails or enter numbers and ranges."}</Text></>}
+        </TouchableOpacity>}
+        {!all&&<><TextInput value={range} onChangeText={v=>{setRange(v);setAnchor(null);}} placeholder={rangeOnly?'e.g. 5–7':'e.g. 2, 5–8, 12'} placeholderTextColor={colors.tertiaryText} style={{borderWidth:1,borderRadius:10,borderColor:selection.error?colors.warning:colors.border,color:colors.text,padding:12,fontSize:16}}/>
+        <Text style={{color:selection.error?colors.warning:colors.secondaryText}}>{selection.error||(rangeOnly?(anchor===null?"Tap the first page, then the last page. For a single page, tap it and confirm.":"Now tap the final page."):"Tap thumbnails or enter numbers and ranges.")}</Text></>}
         {!!failure&&<Text accessibilityRole="alert" style={{color:colors.warning}}>{failure}</Text>}
       </View>
       {total===null?<View style={{flex:1,justifyContent:"center"}}><ActivityIndicator color={colors.accent}/></View>:

@@ -582,7 +582,7 @@ export default function MetadataScreen({
         onApply={pages=>{setSelectedPages(pages);setPagePickerVisible(false);}}
       />}
 
-      {musicId != null && <ScoreContentsModal visible={contentsVisible} musicId={musicId} pageCount={formData.page_count || 0} onClose={()=>setContentsVisible(false)}/>}
+      {musicId != null && <ScoreContentsModal visible={contentsVisible} musicId={musicId} pageCount={formData.page_count || 0} pdfUri={pdfUri} scoreTitle={formData.title} collectionMetadata={{composer:formData.composer,keySignature:formData.key_signature,timeSignature:formData.time_signature}} onClose={()=>setContentsVisible(false)}/>}
 
       <GenrePickerModal
         visible={genreModalVisible}

@@ -1,4 +1,4 @@
-import {decodeSections,orderedSections,removeSection,validateSections} from '../model';
+import {decodeSections,orderedSections,removeSection,validateSections,inheritedSectionMetadata,effectiveSectionMetadata} from '../model';
 import type {ScoreSection} from '../model';
 const root:ScoreSection={id:'a',parentId:null,title:'Suite',startPage:2,endPage:10};
 const child:ScoreSection={id:'b',parentId:'a',title:'Fugue',startPage:4,endPage:8};
@@ -22,4 +22,14 @@ test('decodes backup settings without silently discarding corrupted data',()=>{
   expect(decodeSections(JSON.stringify([root,child]))).toEqual([root,child]);
   expect(()=>decodeSections('{}')).toThrow();
   expect(()=>decodeSections('[null]')).toThrow();
+});
+
+test('section overrides inherit per field from parent and then collection',()=>{
+  const collection={composer:'Various',keySignature:'G major',timeSignature:'3/4'};
+  const parent={...root,composer:'Bach',timeSignature:'4/4'};
+  const leaf={...child,keySignature:'D minor',composer:' '};
+  expect(inheritedSectionMetadata([parent,leaf],leaf.parentId,collection)).toEqual({composer:'Bach',keySignature:'G major',timeSignature:'4/4'});
+  expect(effectiveSectionMetadata(leaf,[parent,leaf],collection)).toEqual({composer:'Bach',keySignature:'D minor',timeSignature:'4/4'});
+  expect(effectiveSectionMetadata({...leaf,composer:'Mendelssohn'},[parent,leaf],collection).composer).toBe('Mendelssohn');
+  expect(effectiveSectionMetadata(other,[parent,leaf,other],collection)).toEqual(collection);
 });

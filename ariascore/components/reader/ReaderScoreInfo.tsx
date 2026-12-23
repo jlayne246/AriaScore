@@ -61,6 +61,7 @@ interface ReaderScoreInfoProps {
 
   onEditMetadata: () => void;
   onOpenContents?: () => void;
+  onAddSection?: () => void;
 }
 
 const InfoSection = ({
@@ -126,6 +127,7 @@ const ReaderScoreInfo = ({
   onClose,
   onEditMetadata,
   onOpenContents,
+  onAddSection,
 }: ReaderScoreInfoProps) => {
   const { width, height } =
     useWindowDimensions();
@@ -207,12 +209,14 @@ const ReaderScoreInfo = ({
   ].some((value) => Boolean(value?.trim()));
 
   const handleSelect = (
-    action: "edit-metadata" | "contents"
+    action: "edit-metadata" | "contents" | "add-section"
   ) => {
     if (action === "edit-metadata") {
       onEditMetadata();
     } else if (action === 'contents') {
       onOpenContents?.();
+    } else if(action === 'add-section') {
+      onAddSection?.();
     }
   };
 
@@ -503,6 +507,13 @@ const ReaderScoreInfo = ({
                 <View style={styles.actionRow}>
                   <Ionicons name="list-outline" size={23} color={colors.accent}/>
                   <Text style={[styles.actionLabel,{color:colors.accent}]}>Contents</Text>
+                  <Ionicons name="chevron-forward" size={17} color={colors.tertiaryText}/>
+                </View>
+              </MenuOption>}
+              {!!onAddSection&&<MenuOption value="add-section" customStyles={{optionWrapper:{padding:0}}}>
+                <View style={styles.actionRow}>
+                  <Ionicons name="add-circle-outline" size={23} color={colors.accent}/>
+                  <Text style={[styles.actionLabel,{color:colors.accent}]}>Add section</Text>
                   <Ionicons name="chevron-forward" size={17} color={colors.tertiaryText}/>
                 </View>
               </MenuOption>}

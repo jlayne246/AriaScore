@@ -65,3 +65,33 @@ export function decodeSections(raw: string | null): ScoreSection[] {
 export function sectionPages(s: ScoreSection): string {
   return s.startPage === s.endPage ? 'p. '+s.startPage : 'pp. '+s.startPage+'–'+s.endPage;
 }
+
+export type SectionMetadata = Pick<ScoreSection,'composer'|'keySignature'|'timeSignature'>;
+
+/** Blank overrides inherit from the nearest ancestor, then the collection. */
+export function inheritedSectionMetadata(sections: ScoreSection[], parentId: string | null, collection: SectionMetadata = {}): SectionMetadata {
+  const byId = new Map(sections.map(s => [s.id,s]));
+  const result: SectionMetadata = {};
+  const seen = new Set<string>();
+  let parent = parentId === null ? undefined : byId.get(parentId);
+  while (parent && !seen.has(parent.id)) {
+    seen.add(parent.id);
+    for (const key of ['composer','keySignature','timeSignature'] as const) {
+      if (!result[key]?.trim() && parent[key]?.trim()) result[key] = parent[key];
+    }
+    parent = parent.parentId === null ? undefined : byId.get(parent.parentId);
+  }
+  for (const key of ['composer','keySignature','timeSignature'] as const) {
+    if (!result[key]?.trim() && collection[key]?.trim()) result[key] = collection[key];
+  }
+  return result;
+}
+
+export function effectiveSectionMetadata(section: ScoreSection, sections: ScoreSection[], collection: SectionMetadata = {}): SectionMetadata {
+  const inherited = inheritedSectionMetadata(sections,section.parentId,collection);
+  return {
+    composer:section.composer?.trim()||inherited.composer,
+    keySignature:section.keySignature?.trim()||inherited.keySignature,
+    timeSignature:section.timeSignature?.trim()||inherited.timeSignature,
+  };
+}

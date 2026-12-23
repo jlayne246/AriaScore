@@ -1270,6 +1270,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [scoreInfoVisible, setScoreInfoVisible] = useState(false);
   const [manageSetlistsVisible, setManageSetlistsVisible] = useState(false);
   const [contentsVisible,setContentsVisible]=useState(false);
+  const [contentsStartNew,setContentsStartNew]=useState(false);
 
   const pageTurnInProgressRef = useRef(false);
 
@@ -4529,7 +4530,8 @@ const handleDeleteBookmark = async (
                 onOpen={handleReaderMenuOpen}
                 onClose={handleReaderMenuClose}
 
-                onOpenContents={()=>setContentsVisible(true)}
+                onOpenContents={()=>{setContentsStartNew(false);setContentsVisible(true);}}
+                onAddSection={()=>{setContentsStartNew(true);setContentsVisible(true);}}
                 onEditMetadata={
                   handleEditScoreMetadata
                 }
@@ -5202,6 +5204,7 @@ const handleDeleteBookmark = async (
 
 
       <ScoreContentsModal visible={contentsVisible} musicId={musicId} pageCount={totalPages} minimumPage={minimumPage} maximumPage={maximumPage}
+        pdfUri={uri} scoreTitle={score.title} collectionMetadata={{composer:score.composer,keySignature:score.key_signature,timeSignature:score.time_signature}} currentPage={currentPage} startNew={contentsStartNew}
         onClose={()=>{setContentsVisible(false);showChromeTemporarily();}}
         onSelect={page=>{setContentsVisible(false);goToPage(page);}}/>
       <ManageSetlistsModal
