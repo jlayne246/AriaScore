@@ -1,5 +1,4 @@
 import {Skia,AlphaType,ColorType,TileMode,FilterMode,MipmapMode,type SkShader} from "@shopify/react-native-skia";
-import {rgbaToGray} from "./pageDetection";
 import {estimatePaperBackground,PAPER_MIN_LEVEL,PAPER_TARGET_LEVEL} from "./shadowCorrection";
 
 // The low-resolution background is generated in the final page's coordinates
@@ -14,11 +13,20 @@ uniform float minPaper;
 uniform float targetPaper;
 uniform float strength;
 uniform float preserveColor;
+uniform float blackWhiteStrength;
 half4 main(float2 p) {
   half4 c = source.eval(p);
   float3 rgb = float3(c.rgb) + float3(1.0 - c.a);
   float y = dot(rgb, float3(0.2126, 0.7152, 0.0722));
   float bg = float(paper.eval(p / outputSize * paperSize).r);
+  if (blackWhiteStrength >= 0.0) {
+    float t = clamp(blackWhiteStrength, 0.0, 1.0);
+    float relative = y / max(bg, minPaper);
+    float black = 0.10 + 0.25 * t;
+    float white = 1.0 - 0.23 * t;
+    float clean = pow(clamp((relative - black) / (white - black), 0.0, 1.0), 1.0 + 1.6 * t);
+    return half4(half3(mix(y, clean, min(1.0, t * 4.0))), 1.0);
+  }
   float corrected = clamp(max(y, y / max(bg, minPaper) * targetPaper), 0.0, 1.0);
   float adjusted = mix(y, corrected, strength);
   if (preserveColor > 0.5) {
@@ -29,7 +37,7 @@ half4 main(float2 p) {
 }
 `;
 
-export function withShadowCorrection<T>(analysis:SkShader,source:SkShader,aw:number,ah:number,width:number,height:number,strength:number,preserveColor:boolean,draw:(shader:SkShader)=>T):T {
+export function withShadowCorrection<T>(analysis:SkShader,source:SkShader,aw:number,ah:number,width:number,height:number,strength:number,preserveColor:boolean,blackWhiteStrength:number|undefined,draw:(shader:SkShader)=>T):T {
   const sample=Skia.Surface.Make(aw,ah);
   if(!sample)throw new Error("Unable to estimate page illumination.");
   let gray:Uint8Array;
@@ -44,9 +52,14 @@ export function withShadowCorrection<T>(analysis:SkShader,source:SkShader,aw:num
       try{
         const pixels=snapshot.readPixels(0,0,{width:aw,height:ah,colorType:ColorType.RGBA_8888,alphaType:AlphaType.Unpremul});
         if(!(pixels instanceof Uint8Array))throw new Error("Unable to read page illumination.");
-        const image=rgbaToGray(pixels,aw,ah,"RGBA");
-        if(!image)throw new Error("Invalid illumination analysis.");
-        gray=image.pixels;
+        if(pixels.length!==aw*ah*4)throw new Error("Invalid illumination analysis.");
+        // Match the shader's luminance coefficients, especially for aged
+        // yellow paper and photographs with a warm lighting cast.
+        gray=new Uint8Array(aw*ah);
+        for(let i=0;i<gray.length;i++){
+          const j=i*4;
+          gray[i]=Math.round(.2126*pixels[j]+.7152*pixels[j+1]+.0722*pixels[j+2]);
+        }
       }finally{snapshot.dispose();}
     }finally{paint.dispose();}
   }finally{sample.dispose();}
@@ -63,7 +76,7 @@ export function withShadowCorrection<T>(analysis:SkShader,source:SkShader,aw:num
         const effect=Skia.RuntimeEffect.Make(sourceCode);
         if(!effect)throw new Error("Shadow correction is unavailable.");
         try{
-          const corrected=effect.makeShaderWithChildren([width,height,aw,ah,PAPER_MIN_LEVEL,PAPER_TARGET_LEVEL,Math.max(0,Math.min(1,strength)),preserveColor?1:0],[source,paper]);
+          const corrected=effect.makeShaderWithChildren([width,height,aw,ah,PAPER_MIN_LEVEL,PAPER_TARGET_LEVEL,Math.max(0,Math.min(1,strength)),preserveColor?1:0,blackWhiteStrength===undefined?-1:Number.isFinite(blackWhiteStrength)?Math.max(0,Math.min(1,blackWhiteStrength)):1],[source,paper]);
           try{return draw(corrected);}finally{corrected.dispose();}
         }finally{effect.dispose();}
       }finally{paper.dispose();}

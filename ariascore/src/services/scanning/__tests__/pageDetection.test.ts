@@ -250,3 +250,35 @@ test.each([false,true])("recovers a partly hidden loose-sheet corner (mirrored=%
  expect(found).toBeDefined();
  expect(similarQuads(found!,page,.045)).toBe(true);
 });
+
+// A facing page with a narrow shaded binding, plus a pale note protruding
+// behind the target leaf. The note obscures the central part of the top edge.
+function overlappingBook(mirror:boolean):GrayImage{
+ const width=192,height=256,pixels=new Uint8Array(width*height);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+   const px=mirror?width-1-x:x;
+   const seam=35,outer=157,top=43,bottom=220;
+   let v=100+(px*5+y*7)%15;
+   if(px>=49&&px<=134&&y>=16&&y<top)v=205;
+   if(px<outer&&y>=top&&y<=bottom){
+     const paper=px<seam?190:211;
+     v=paper;
+     if(px===seam-1)v-=13;
+     if(px===seam)v-=25;
+     if(Math.abs(px-seam)>10&&px<outer-9&&y%13===2&&y>top+12&&y<bottom-10)v=55;
+   }
+   pixels[y*width+x]=Math.round(v*(y>110?.55:1));
+ }
+ return {width,height,pixels};
+}
+test.each([false,true])("keeps a protruding loose sheet out of the book crop (mirrored=%s)",mirror=>{
+ const q=detectPage(overlappingBook(mirror))?.quad;
+ expect(q).toBeDefined();
+ expect(q![0].y).toBeGreaterThan(.105);
+ expect(q![1].y).toBeGreaterThan(.105);
+ expect(q![0].y).toBeLessThan(.23);
+ expect(q![1].y).toBeLessThan(.23);
+ expect(q![2].y).toBeCloseTo(.86,1);
+ expect(q![0].x).toBeCloseTo(.18,1);
+ expect(q![1].x).toBeCloseTo(.82,1);
+});

@@ -270,7 +270,7 @@ function findBinding(image:GrayImage):Spine|undefined {
 // of every bright pixel. A book gutter is a broad, often shallow shading
 // valley; top/bottom/outer edges must still be supported by real contours.
 type FittedLine={center:number;slope:number;score:number};
-function detectBookLeaf(image:GrayImage,shadowAware=false,looseSheet=false):PageDetection|undefined {
+function detectBookLeaf(image:GrayImage,shadowAware=false,looseSheet=false,overlap=false):PageDetection|undefined {
   const {width:w,height:h,pixels}=image;
   const sums=new Int32Array((w+1)*(h+1));
   for(let y=0;y<h;y++){
@@ -294,7 +294,7 @@ function detectBookLeaf(image:GrayImage,shadowAware=false,looseSheet=false):Page
     const contrast=(inside:number,outside:number)=>inside>minPaper&&inside-outside>=(shadowAware?5:0)?(inside-outside)*gain(inside):0;
     // Fit lines from samples spread along the expected border. Cap the
     // contribution of any one strong edge so cables and notation cannot win.
-    const fit=(start:number,end:number,span:number,rangeStart:number,rangeEnd:number,maxSlope:number,threshold:number,evidence:(p:number,v:number)=>number):FittedLine|undefined=>{
+    const fit=(start:number,end:number,span:number,rangeStart:number,rangeEnd:number,maxSlope:number,threshold:number,evidence:(p:number,v:number)=>number,partial=false,acceptLine?:(center:number,slope:number)=>boolean):FittedLine|undefined=>{
       let result:FittedLine|undefined;
       const n=24,step=Math.max(1,Math.round((end-start)/100));
       // Each sampled row/column is shared by all candidate lines. Cache
@@ -306,15 +306,20 @@ function detectBookLeaf(image:GrayImage,shadowAware=false,looseSheet=false):Page
       }
       for(let center=Math.ceil(start);center<=end;center+=step){
         for(let slope=-maxSlope;slope<=maxSlope+.0001;slope+=maxSlope/8){
-          let count=0,total=0,first=-1,last=-1;
+          if(acceptLine&&!acceptLine(center,slope))continue;
+          let count=0,total=0,first=-1,last=-1,leftSupport=0,rightSupport=0;
           for(let j=0;j<n;j++){
             const v=rangeStart+(rangeEnd-rangeStart)*j/(n-1),p=center+slope*(v-span/2);
             const px=Math.round(p),e=px>=0&&px<axisLimit?values[j*axisLimit+px]:0;
-            if(e>=threshold){count++;total+=Math.min(e,threshold*3);if(first<0)first=j;last=j;}
+            if(e>=threshold){count++;total+=Math.min(e,threshold*3);if(first<0)first=j;last=j;if(j<n*.25)leftSupport++;if(j>=n*.75)rightSupport++;}
           }
           // A cable can mask one end of an otherwise well-supported edge.
           // Require a substantial span, not observations at both corners.
-          if(count<n*(looseSheet?.50:.58)||last-first<n*(looseSheet?.50:.60))continue;
+          if(partial){
+            // An overlapping sheet may hide the middle of this border.
+            // Only accept a line with independently visible ends.
+            if(count<n*.25||leftSupport<2||rightSupport<2||last-first<n*.64)continue;
+          }else if(count<n*(looseSheet?.50:.58)||last-first<n*(looseSheet?.50:.60))continue;
           const score=total/n - Math.abs(slope) * 2;
           if(!result||score>result.score)result={center,slope,score};
         }
@@ -339,17 +344,47 @@ function detectBookLeaf(image:GrayImage,shadowAware=false,looseSheet=false):Page
       if(Math.min(a,b)<(shadowAware?40:95)||sample(w-4,y,2,3)<(shadowAware?40:100))return 0;
       const depth=Math.min(a,b)-mid;
       const widthEvidence=Math.min(a,b)-sample(x,y,Math.max(1,Math.round(broad/2)),3);
-      return depth>=(shadowAware?2.5:6)&&widthEvidence>=(shadowAware?1.5:3)?(depth+widthEvidence*.7)*gain(Math.min(a,b)):0;
+      const valley=depth>=(shadowAware?2.5:6)&&widthEvidence>=(shadowAware?1.5:3)?(depth+widthEvidence*.7)*gain(Math.min(a,b)):0;
+      if(!overlap)return valley;
+      // The facing page can meet the target in a narrow step, with a
+      // darker seam immediately next to the lighter leaf. A mere broad
+      // change in brightness is not enough to qualify as a gutter.
+      const l=sample(x-2,y,0,3),r=sample(x+2,y,0,3);
+      const crease=Math.min(l,r)-sample(x,y,0,2);
+      const step=Math.abs(l-r);
+      return Math.max(valley,step>=5&&crease>=1.5?(step+crease)*gain(Math.min(a,b)):0);
     });
     if(!gutter||gutter.center-outer.center<w*(looseSheet?.22:.27))continue;
-    const x0=outer.center+(gutter.center-outer.center)*.14,x1=gutter.center-(gutter.center-outer.center)*.14;
+    const margin=overlap?.025:.14;
+    const x0=outer.center+(gutter.center-outer.center)*margin,x1=gutter.center-(gutter.center-outer.center)*margin;
     const dy=Math.max(3,Math.round(h*.014));
-    const horizontal=(top:boolean)=>fit(top?h*.035:h*.55,top?h*.44:h*.965,w,x0,x1,.23*h/w,20,(y,x)=>{
+    // Locate the onset of the sustained outer edge. This disambiguates a
+    // loose paper's top border from the score's top, even if a cable and
+    // overlapping paper hide much of the latter.
+    let outerStart:number|undefined;
+    if(overlap){
+      const evidence=new Uint8Array(h);
+      for(let y=2;y<h-2;y++){
+        const x=outer.center+outer.slope*(y-h/2);
+        if(x>=d+2&&x<=w-d-2)evidence[y]=contrast(sample(x+d,y,1,2),sample(x-d,y,1,2))>=19?1:0;
+      }
+      const run=Math.max(10,Math.round(h*.14));
+      for(let y=Math.round(h*.035);y<h*.44;y++){
+        let count=0,near=0;
+        for(let j=0;j<run;j++){count+=evidence[y+j];if(j<run*.30)near+=evidence[y+j];}
+        if(count>=run*.85&&near>=run*.23){outerStart=y;break;}
+      }
+      if(outerStart===undefined)continue;
+    }
+    const horizontal=(top:boolean,opposite?:FittedLine)=>fit(top?h*.035:h*.55,top?h*.44:h*.965,w,x0,x1,.23*h/w,overlap&&top?12:20,(y,x)=>{
       if(y<dy+1||y>h-dy-2)return 0;
       const inside=sample(x,y+(top?dy:-dy),2,1),outside=sample(x,y+(top?-dy:dy),2,1);
       return contrast(inside,outside);
-    });
-    const top=horizontal(true),bottom=horizontal(false);
+    },overlap&&top,overlap&&top?(center,slope)=>{
+      const y=(center+slope*(outer.center-outer.slope*h/2-w/2))/(1-slope*outer.slope);
+      return Math.abs(y-outerStart!)<h*.025&&(!opposite||Math.abs(slope-opposite.slope)<.065*h/w);
+    }:undefined);
+    const bottom=horizontal(false),top=bottom?horizontal(true,bottom):undefined;
     if(!top||!bottom||bottom.center-top.center<h*.34)continue;
     // Intersect x(vertical) and y(horizontal) in their respective axes.
     const intersection=(v:FittedLine,u:FittedLine)=>{
@@ -378,7 +413,7 @@ function detectBookLeaf(image:GrayImage,shadowAware=false,looseSheet=false):Page
       return paper>=9&&bg>=8;
     };
     if(!edgeSupported(a,e,"x",1))continue;
-    if(shadowAware&&(!edgeSupported(a,b,"y",1)||!edgeSupported(e,c,"y",-1)))continue;
+    if(shadowAware&&((!overlap&&!edgeSupported(a,b,"y",1))||!edgeSupported(e,c,"y",-1)))continue;
     if(looseSheet&&!edgeSupported(b,c,"x",-1))continue;
     // Keep a modest margin for bowed paper boundaries; manual corner edit
     // remains available and perspective correction does not uncurve staves.
@@ -440,15 +475,17 @@ export function detectPage(image:GrayImage):PageDetection|undefined {
   // segmentation. Fit relative edges directly on the original pixels.
   // A larger candidate must be well supported and contain the view centre
   // before it replaces a bright fragment.
-  if(captureLighting(image,baseline?.quad)!=="normal"||captureLighting(image)!=="normal"){
-    const shaded=detectBookLeaf(image,true)??detectBookLeaf(image,true,true);
+  const uneven=captureLighting(image,baseline?.quad)!=="normal"||captureLighting(image)!=="normal";
+  const recoverOverlap=()=>!uneven?detectBookLeaf(image,true,false,true):undefined;
+  if(uneven){
+    const shaded=detectBookLeaf(image,true)??(!baseline?detectBookLeaf(image,true,false,true):undefined)??detectBookLeaf(image,true,true);
     if(shaded&&(!baseline||area(shaded.quad)>area(baseline.quad)*1.22))return shaded;
   }
   if(book)return book;
   const fold=findSpine(image)??findSoftSpine(image);
   const binding=!fold&&!whole?findBinding(image):undefined;
   const spine=fold??binding;
-  if(!spine||Math.abs(spine.center-w/2)<w*.045)return whole;
+  if(!spine||Math.abs(spine.center-w/2)<w*.045)return whole??recoverOverlap();
   const left=w/2<spine.center;
   // The real crease has already been verified; mask the adjoining leaf to
   // let the existing four-edge detector validate the remaining three edges.
@@ -459,11 +496,11 @@ export function detectPage(image:GrayImage):PageDetection|undefined {
     else separated.fill(0,y*w,y*w+x);
   }
   const leaf=detectSinglePage({width:w,height:h,pixels:separated});
-  if(!leaf||!includesCenter(leaf.quad))return whole;
+  if(!leaf||!includesCenter(leaf.quad))return whole??recoverOverlap();
   // Do not mistake a barline within a previously valid single sheet for
   // a spine: look for a quadrilateral whose inner edge tracks the crease.
   const edge=left?[leaf.quad[1],leaf.quad[2]]:[leaf.quad[0],leaf.quad[3]];
-  if(edge.some(p=>Math.abs(p.x*w-(spine.center+spine.slope*(p.y*h-h/2)))>w*.045))return whole;
+  if(edge.some(p=>Math.abs(p.x*w-(spine.center+spine.slope*(p.y*h-h/2)))>w*.045))return whole??recoverOverlap();
   // A little extra paper is preferable to losing the footer or staff ends
   // on curved bound pages, especially at the lower-resolution live preview.
   if(binding){

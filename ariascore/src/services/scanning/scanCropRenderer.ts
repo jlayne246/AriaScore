@@ -64,7 +64,7 @@ async function withCroppedImage<T>(bytes:Uint8Array,quad:CropQuad,filter:ScanFil
               const paint=Skia.Paint();
               try {
                 paint.setShader(source);
-                const color=Skia.ColorFilter.MakeMatrix(scanFilterMatrix(filter,strength));
+                const color=Skia.ColorFilter.MakeMatrix(scanFilterMatrix(filter==="blackWhite"?"original":filter,strength));
                 try {
                   paint.setColorFilter(color);
                   const canvas=surface.getCanvas();
@@ -78,7 +78,7 @@ async function withCroppedImage<T>(bytes:Uint8Array,quad:CropQuad,filter:ScanFil
             if(usesShadowCorrection(filter)){
               const analysis=cropDimensions(quad,size.width,size.height,SHADOW_ANALYSIS_EDGE);
               const analysisShader=effect.makeShaderWithChildren([...homography,analysis.width,analysis.height,rw,rh,rotation],[child]);
-              try{return withShadowCorrection(analysisShader,shader,analysis.width,analysis.height,width,height,filter==="shadows"?strength:1,filter==="shadows",draw);}
+              try{return withShadowCorrection(analysisShader,shader,analysis.width,analysis.height,width,height,filter==="shadows"?strength:1,filter==="shadows",filter==="blackWhite"?strength:undefined,draw);}
               finally{analysisShader.dispose();}
             }
             return draw(shader);
@@ -103,3 +103,4 @@ export async function renderCropPreview(uri:string,quad:CropQuad,filter:ScanFilt
     return {uri:"data:image/jpeg;base64,"+encoded,rotation:0};
   });
 }
+

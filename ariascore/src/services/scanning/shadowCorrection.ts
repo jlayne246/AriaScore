@@ -68,3 +68,15 @@ export function normalizePaperLuma(luma:number,paper:number,strength=1){
   const corrected=Math.min(1,Math.max(luma,luma/Math.max(paper,PAPER_MIN_LEVEL)*PAPER_TARGET_LEVEL));
   return luma+(corrected-luma)*Math.max(0,Math.min(1,strength));
 }
+
+// Relative ink darkness is more useful than absolute luminance on a
+// shadowed score. A soft white point and toe retain anti-aliased edges
+// rather than abruptly thresholding small notes and thin staff lines.
+// Keep in sync with the black-white branch in scanShadowShader.
+export function normalizeBlackWhiteLuma(luma:number,paper:number,strength:number){
+  const t=Number.isFinite(strength)?Math.max(0,Math.min(1,strength)):1;
+  const relative=luma/Math.max(paper,PAPER_MIN_LEVEL);
+  const black=.10+.25*t,white=1-.23*t;
+  const clean=Math.pow(Math.max(0,Math.min(1,(relative-black)/(white-black))),1+1.6*t);
+  return luma+(clean-luma)*Math.min(1,t*4);
+}

@@ -1,4 +1,4 @@
-import {estimatePaperBackground,normalizePaperLuma} from "../shadowCorrection";
+import {estimatePaperBackground,normalizePaperLuma,normalizeBlackWhiteLuma} from "../shadowCorrection";
 
 test("removes a hard shadow from paper without treating staff lines as illumination",()=>{
   const w=120,h=160,pixels=new Uint8Array(w*h);
@@ -62,4 +62,17 @@ test("does not introduce rectangular illumination steps around dense notation on
   expect(maxError).toBeLessThanOrEqual(8);
   const denseInk=65*w+75;
   expect(normalizePaperLuma(pixels[denseInk]/255,bg[denseInk]/255)).toBeLessThan(.3);
+});
+
+test("cleans uneven paper to white without discarding moderate and thin ink",()=>{
+  for(const paper of [.36,.52,.86]){
+    expect(normalizeBlackWhiteLuma(paper*.92,paper,.5)).toBeCloseTo(1,5);
+    expect(normalizeBlackWhiteLuma(paper*.20,paper,.5)).toBeCloseTo(0,5);
+    const fine=normalizeBlackWhiteLuma(paper*.75,paper,.5);
+    expect(fine).toBeGreaterThan(.25);
+    expect(fine).toBeLessThan(.85);
+    expect(normalizeBlackWhiteLuma(paper*.75,paper,0)).toBeCloseTo(paper*.75,5);
+    expect(normalizeBlackWhiteLuma(paper*.80,paper,1)).toBeCloseTo(1,5);
+    expect(normalizeBlackWhiteLuma(paper*.35,paper,1)).toBeCloseTo(0,5);
+  }
 });
