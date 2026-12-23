@@ -583,6 +583,12 @@ Navigation, grouped settings and initial persisted custom schemes are implemente
 
 ## 18. Direct excerpt targets (2026-12-23)
 
-The Practice Library picker supports Whole score and Excerpt modes. A musician can select a local score, enter inclusive PDF page numbers (blank end means a single page), optionally name the excerpt and choose parts. The actual PDF page count is verified before saving. The excerpt is created directly as a scheduled target without creating a whole-score target or copying the PDF. Identical score/range/part identities reuse or restore their existing target rather than duplicating its history. Custom or imported repertoires can include individual excerpts; linked setlists retain their source-based membership. The existing profile-based Add sub-target workflow remains available.
+The Practice Library picker has one Add from library option, with independent Whole score and Excerpt actions on each local score card. A musician can choose Excerpt, enter inclusive PDF page numbers (blank end means a single page), optionally name the excerpt and choose parts. The actual PDF page count is verified before saving. The excerpt is created directly as a scheduled target without creating a whole-score target or copying the PDF. Identical score/range/part identities reuse or restore their existing target rather than duplicating its history. Custom or imported repertoires can include individual excerpts; linked setlists retain their source-based membership. The existing profile-based Add sub-target workflow remains available.
 
 Device validation is pending.
+
+## 19. Named score contents (2026-12-23)
+
+For a saved score, open its metadata and choose Organisation → Contents → Manage contents. Define named works, movements or passages using inclusive PDF page ranges, optional parent sections and section-specific composer, key signature and time signature information. Siblings can overlap; children must be within the parent's range. Contents are independent of bookmarks, stored locally with the score and preserved in local portable backups.
+
+In the Reader, tap the score information menu and choose Contents to jump to a section. In Practice, choose Add from library → Excerpt → Choose from contents when the selected score has saved sections. In Setlists, the excerpt editor offers the same picker. Both editors copy the section name/path and range into their existing occurrence/target model; edits to contents do not rewrite saved practice history or setlist entries. Measure-level anchors, PDF outline import and Google Drive sync are deferred.

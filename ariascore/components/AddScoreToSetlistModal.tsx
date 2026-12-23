@@ -1,4 +1,5 @@
 import { AppAlert } from "../utils/appAlert";
+import SavedSectionsPicker from "./sections/SavedSectionsPicker";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import {
   FlatList,
@@ -763,6 +764,7 @@ const AddScoreToSetlistModal = ({
                 </TouchableOpacity>
               </View>
 
+              <SavedSectionsPicker key={excerptEditor.musicId} musicId={excerptEditor.musicId} disabled={busy} onSelect={(section,path)=>setExcerptEditor(current=>current?{...current,entryTitle:path,startPage:String(section.startPage),endPage:String(section.endPage)}:current)}/>
               {/* Optional title */}
               <View
                 style={{

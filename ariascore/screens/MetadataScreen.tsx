@@ -30,6 +30,7 @@ import {
 } from "../types";
 
 import MetadataEditor from "../components/MetadataEditor";
+import ScoreContentsModal from "../components/sections/ScoreContentsModal";
 import PdfPageSelectionModal from "../components/library/PdfPageSelectionModal";
 import { extractPdfPages } from "../src/services/import/pdfPages";
 import { File,Paths } from "expo-file-system";
@@ -117,6 +118,7 @@ export default function MetadataScreen({
     useState<Label[]>([]);
 
   const [isLoading, setIsLoading] = useState(false);
+  const [contentsVisible,setContentsVisible]=useState(false);
   const saveLock = useRef(false);
   const [pagePickerVisible,setPagePickerVisible]=useState(false);
   // null means the entire original PDF. Keep the source intact until Save.
@@ -566,6 +568,7 @@ export default function MetadataScreen({
         onManageSetlists={() =>
           setManageSetlistsVisible(true)
         }
+        onManageContents={mode !== 'add' && musicId != null ? ()=>setContentsVisible(true) : undefined}
         canManageSetlists={
           mode !== "add" &&
           musicId != null
@@ -578,6 +581,8 @@ export default function MetadataScreen({
         onClose={()=>setPagePickerVisible(false)}
         onApply={pages=>{setSelectedPages(pages);setPagePickerVisible(false);}}
       />}
+
+      {musicId != null && <ScoreContentsModal visible={contentsVisible} musicId={musicId} pageCount={formData.page_count || 0} onClose={()=>setContentsVisible(false)}/>}
 
       <GenrePickerModal
         visible={genreModalVisible}

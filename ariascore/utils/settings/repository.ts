@@ -1,5 +1,9 @@
 import { openDatabase } from "../database";
 import { ReaderSettings } from "./types";
+import { DEFAULT_SETTINGS } from "./defaults";
+
+// music_settings also stores non-reader score data (e.g. audio and named contents).
+const readerKeys = Object.keys(DEFAULT_SETTINGS);
 
 type SettingRow = {
   key: keyof ReaderSettings;
@@ -41,6 +45,7 @@ const rowsToSettings = (
   const settings: Partial<ReaderSettings> = {};
 
   for (const row of rows) {
+    if (!Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, row.key)) continue;
     settings[row.key] = parseSettingValue(row.key, row.value) as any;
   }
 
@@ -210,8 +215,8 @@ export const clearMusicReaderSettings = async (
     await db.runAsync(
         `
         DELETE FROM music_settings
-        WHERE music_id = ?
+        WHERE music_id = ? AND key IN (${readerKeys.map(() => '?').join(',')})
         `,
-        [musicId]
+        [musicId, ...readerKeys]
     );
 };

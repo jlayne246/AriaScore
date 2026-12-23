@@ -36,6 +36,14 @@ import AriaScorePdfRenderer
 
 import DeleteModal from "./DeleteModal";
 
+type ScorePickerAction = {
+  label: string;
+  accessibilityLabel?: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress: () => void;
+  disabled?: boolean;
+};
+
 type Props = {
   item: MusicItemWithAllData;
 
@@ -66,13 +74,9 @@ type Props = {
   onToggleSelection?:()=>void;
 } & (
   | { onDelete: (id: number | undefined) => void; pickerAction?: never; practiceHeader?: never }
-  | { onDelete?: never; practiceHeader?: never; pickerAction: {
-      label: string;
-      accessibilityLabel?: string;
-      icon: keyof typeof Ionicons.glyphMap;
-      onPress: () => void;
-      disabled?: boolean;
+  | { onDelete?: never; practiceHeader?: never; pickerAction: ScorePickerAction & {
       embedded?: boolean;
+      secondary?: ScorePickerAction;
     } }
   | { onDelete?: never; pickerAction?: never; practiceHeader: true }
 );
@@ -235,7 +239,7 @@ const MusicItemCard: React.FC<Props> = ({
 
   const isFavourite =
     item.is_favourite === 1;
-  const compact = !!practiceHeader || !!pickerAction?.embedded;
+  const compact = !!practiceHeader || !!pickerAction?.embedded || !!pickerAction?.secondary;
   const libraryLayout = libraryHeight !== undefined || !!pickerAction || !!practiceHeader;
   const cardStyle: ViewStyle = {
     flexDirection: "row",
@@ -376,6 +380,29 @@ const MusicItemCard: React.FC<Props> = ({
     return (
       <View style={[cardStyle, { backgroundColor: "transparent", borderBottomWidth: 0, paddingVertical: 0, minHeight: 80 }]}>
         {scoreContent}
+      </View>
+    );
+  }
+
+  // Two independent actions keep the whole-score and excerpt paths on one card.
+  if (pickerAction?.secondary) {
+    const renderAction = (action: ScorePickerAction, key: string) => (
+      <TouchableOpacity key={key} accessibilityRole="button"
+        accessibilityLabel={[action.accessibilityLabel ?? action.label, resolvedTitle].join(", ")}
+        accessibilityState={{disabled: !!action.disabled}} disabled={action.disabled}
+        onPress={action.onPress} activeOpacity={0.75}
+        style={{flex:1,minHeight:44,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6,paddingHorizontal:6,paddingVertical:9,borderWidth:1,borderColor:colors.border,borderRadius:8,opacity:action.disabled?0.5:1}}>
+        <Ionicons name={action.icon} size={20} color={colors.accent}/>
+        <Text numberOfLines={2} style={{flexShrink:1,fontSize:13,fontWeight:"600",color:colors.accent,textAlign:"center"}}>{action.label}</Text>
+      </TouchableOpacity>
+    );
+    return (
+      <View style={[cardStyle,{height:undefined,flexDirection:"column",alignItems:"stretch",borderWidth:1,borderColor:colors.separator,paddingHorizontal:10,paddingVertical:10,gap:10}]}>
+        <View style={{flexDirection:"row",alignItems:"center"}}>{scoreContent}</View>
+        <View style={{flexDirection:"row",gap:8}}>
+          {renderAction(pickerAction,"primary")}
+          {renderAction(pickerAction.secondary,"secondary")}
+        </View>
       </View>
     );
   }

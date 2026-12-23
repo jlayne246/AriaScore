@@ -11,6 +11,7 @@ import { useAppTheme } from '../utils/theme/useAppTheme';
 import { AppAlert } from '../utils/appAlert';
 import type { MusicItem, MusicItemWithAllData, RootStackParamList } from '../types';
 import MusicItemCard from '../components/MusicItemCard';
+import SavedSectionsPicker from '../components/sections/SavedSectionsPicker';
 import { getMusicWithAllData, getMusicWithMetadata, initDB, openDatabase } from '../utils/database';
 import { getScoreTitle, getScoreContributors } from '../utils/library/attribution';
 import { partitionScoreTargets, targetKey, parsePracticeExcerptRange } from '../src/services/practice/target';
@@ -263,10 +264,9 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const [repDeadline,setRepDeadline]=useState(''),[repPriority,setRepPriority]=useState<Priority>('normal'),[repMinutes,setRepMinutes]=useState('30');
   const [pending,setPending]=useState<Session|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState<string|null>(null);
   const [adding,setAdding]=useState(false),[search,setSearch]=useState(''),[query,setQuery]=useState(''),[filter,setFilter]=useState<'Active'|'Archived'>('Active');
-  const [addMode,setAddMode]=useState<'Whole score'|'Excerpt'>('Whole score');
   const [excerptScore,setExcerptScore]=useState<MusicItemWithAllData|null>(null);
   const [excerptName,setExcerptName]=useState(''),[excerptFrom,setExcerptFrom]=useState(''),[excerptTo,setExcerptTo]=useState(''),[excerptPart,setExcerptPart]=useState(0);
-  const openLibraryPicker=(mode:'Whole score'|'Excerpt'='Whole score')=>{setSearch('');setAddMode(mode);setExcerptScore(null);setAdding(true);};
+  const openLibraryPicker=()=>{setSearch('');setExcerptScore(null);setAdding(true);};
   const chooseExcerpt=(score:MusicItemWithAllData)=>{Keyboard.dismiss();setExcerptName('');setExcerptFrom('');setExcerptTo('');setExcerptPart(0);setExcerptScore(score);};
   const [planOpen,setPlanOpen]=useState(false),[plan,setPlan]=useState<{day:string;repertoireId?:string;mode?:string;items:{targetId:string;entryLabel?:string;minutes:string;sessionId?:string;skipped?:boolean}[]}|null>(null);
   const [calendarDay,setCalendarDay]=useState(practice.localToday),[calendarMonth,setCalendarMonth]=useState(()=>monthOf(practice.localToday())),[upcomingCount,setUpcomingCount]=useState(7);
@@ -454,8 +454,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       </>}
     </>}
     {addMenu&&<Sheet title={collection?'Add to repertoire':'Add to practice'} onClose={()=>setAddMenu(false)}>
-      <Button label="Add whole score from library" onPress={()=>{setAddMenu(false);openLibraryPicker();}}/>
-      <Button label="Add excerpt from library" onPress={()=>{setAddMenu(false);openLibraryPicker('Excerpt');}}/>
+      <Button label="Add from library" onPress={()=>{setAddMenu(false);openLibraryPicker();}}/>
       {collection?<Button label="Add existing practice targets" onPress={()=>{setAddMenu(false);setMemberQuery('');setMemberPicker(true);}}/>:<>
         <Button label="Link or import a setlist" onPress={()=>{setAddMenu(false);setKind('linked');setSource(null);setRepName('');setCreateRep(true);}}/>
         <Button label="Create custom repertoire" onPress={()=>{setAddMenu(false);setKind('custom');setSource(null);setRepName('');setCreateRep(true);}}/>
@@ -492,13 +491,13 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       {excerptScore?<PracticeFormScroll style={{maxHeight:480,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:16}}>
         <MusicItemCard item={excerptScore} practiceHeader/>
         <Body muted>Choose the pages to practise. Leave the end page blank for a single-page excerpt. This creates a separate target, not a copy of the score.</Body>
+        {excerptScore.id!=null&&<SavedSectionsPicker key={excerptScore.id} musicId={excerptScore.id} disabled={action.busy} onSelect={(section,path)=>{setExcerptName(path);setExcerptFrom(String(section.startPage));setExcerptTo(String(section.endPage));}}/>}
         <Field label="Excerpt name" value={excerptName} onChange={setExcerptName} placeholder="Optional, e.g. Fugue exposition"/>
         <View style={styles.row}><View style={{flex:1,minWidth:120}}><Field label="Start page" value={excerptFrom} onChange={setExcerptFrom} number/></View><View style={{flex:1,minWidth:120}}><Field label="End page" value={excerptTo} onChange={setExcerptTo} number placeholder="Same as start"/></View></View>
         <Body>Parts</Body><View style={styles.row}>{PARTS.map((p,i)=><Button key={p.label} label={p.label} selected={excerptPart===i} onPress={()=>setExcerptPart(i)}/>)}</View>
         <Button label="Create excerpt target" selected disabled={action.busy||!excerptFrom.trim()} onPress={addExcerpt}/>
         <Button label="Choose another score" disabled={action.busy} onPress={()=>{Keyboard.dismiss();setExcerptScore(null);}}/>
       </PracticeFormScroll>:<>
-      <Options values={['Whole score','Excerpt'] as ('Whole score'|'Excerpt')[]} value={addMode} onChange={setAddMode}/>
       <Field label="Search scores" value={search} onChange={setSearch} placeholder="Title, composer or arranger"/>
       <FlatList
         style={{maxHeight:Math.min(640,height*.62),flexShrink:1}}
@@ -508,14 +507,14 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
         ItemSeparatorComponent={()=> <View style={{height:8}}/>}
         ListEmptyComponent={<Body muted>{scores.length?'No matching local scores.':'No local scores in your library.'}</Body>}
         renderItem={({item:s})=>{
-          if(addMode==='Excerpt')return <MusicItemCard item={s} pickerAction={{label:'Excerpt',icon:'copy-outline',accessibilityLabel:'Create excerpt from '+getScoreTitle(s),onPress:()=>chooseExcerpt(s),disabled:action.busy}}/>;
           const existing=s.id==null?undefined:wholeTargets.get(targetKey({musicId:s.id,segmentId:null,partIds:null}));
           const added=existing&&!existing.archived&&(!collection||collection.members.some(m=>m.target_id===existing.id));
           return <MusicItemCard item={s} pickerAction={{
-            label:added?'Added':existing?.archived?'Restore':'Add',
+            label:added?(collection?'Whole score added':'Open whole score'):existing?.archived?'Restore whole score':'Whole score',
             icon:added?'checkmark-circle-outline':existing?.archived?'refresh-circle-outline':'add-circle-outline',
             accessibilityLabel:added?(collection?'Already in repertoire':'Open practice profile'):existing?.archived?'Restore to repertoire':'Add to repertoire',
-            onPress:()=>add(s),disabled:action.busy||!!(collection&&added),
+            onPress:()=>add(s),disabled:action.busy||s.id==null||!!(collection&&added),
+            secondary:{label:'Excerpt',icon:'copy-outline',accessibilityLabel:'Create excerpt from',onPress:()=>chooseExcerpt(s),disabled:action.busy||s.id==null},
           }}/>;
         }}
       />
