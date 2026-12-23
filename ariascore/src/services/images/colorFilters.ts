@@ -26,7 +26,7 @@ export function defaultScanFilterStrength(filter: ScanFilter): number {
 export function scanFilterMatrix(filter: ScanFilter = "original", intensity = 1): number[] {
   const t = Number.isFinite(intensity) ? Math.max(0,Math.min(1,intensity)) : 1;
   const target = filter === "grayscale" ? mono(1,0)
-    : filter === "blackWhite" ? mono(5,-1.6)
+    : filter === "blackWhite" ? mono(2.2,-0.97)
     : filter === "music" ? mono(1.35,-0.12)
     : filter === "enhanced" ? [1.65,0,0,0,-0.24, 0,1.65,0,0,-0.24, 0,0,1.65,0,-0.24, 0,0,0,1,0]
     : identity;

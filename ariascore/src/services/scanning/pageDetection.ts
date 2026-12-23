@@ -227,6 +227,45 @@ function findSoftSpine(image:GrayImage):Spine|undefined {
   return best;
 }
 
+// Spiral bindings interrupt the dark gutter with bright metal loops, and
+// the adjacent leaf can be clipped. Require both repeated dark gutter
+// evidence and a directional illumination step towards the centred leaf.
+// Only used when no complete sheet or conventional fold was found.
+function findBinding(image:GrayImage):Spine|undefined {
+  const {width:w,height:h,pixels}=image;
+  const offset=Math.max(4,Math.round(w*.028)),samples=58;
+  let best:Spine|undefined;
+  for(let center=Math.round(w*.08);center<w*.92;center+=Math.max(1,Math.round(w/360))){
+    if(Math.abs(center-w/2)<w*.065)continue;
+    const rightLeaf=center<w/2;
+    for(let tilt=-.12;tilt<=.121;tilt+=.02){
+      const slope=tilt*w/h;
+      let support=0,dark=0,step=0,total=0,first=-1,last=-1;
+      for(let j=1;j<=samples;j++){
+        const y=Math.round(j*h/(samples+1)),x=Math.round(center+slope*(y-h/2));
+        if(x-offset-1<0||x+offset+1>=w)continue;
+        const row=y*w;
+        const mid=Math.min(pixels[row+x-1],pixels[row+x],pixels[row+x+1]);
+        const l=(pixels[row+x-offset-1]+pixels[row+x-offset]+pixels[row+x-offset+1])/3;
+        const r=(pixels[row+x+offset-1]+pixels[row+x+offset]+pixels[row+x+offset+1])/3;
+        if(Math.min(l,r)<85)continue;
+        const depth=Math.min(l,r)-mid,change=rightLeaf?r-l:l-r;
+        if(depth>=18)dark++;
+        if(change>=16)step++;
+        if(depth>=18||change>=16){
+          if(first<0)first=j;
+          last=j; support++;
+          total+=Math.min(65,Math.max(0,depth))+Math.min(35,Math.max(0,change));
+        }
+      }
+      if(support<samples*.50||dark<samples*.20||step<samples*.25||last-first<samples*.52)continue;
+      const score=total/samples;
+      if(!best||score>best.score)best={center,slope,score};
+    }
+  }
+  return best;
+}
+
 /** Detect a single sheet or separate visibly joined leaves at the spine.
  * If the view is centred on the spine itself, leave both pages alone rather
  * than guessing which leaf the musician intended. */
@@ -234,7 +273,9 @@ export function detectPage(image:GrayImage):PageDetection|undefined {
   const {width:w,height:h,pixels}=image;
   if(w<32||h<32||w*h>300_000||pixels.length!==w*h)return;
   const whole=detectSinglePage(image);
-  const spine=findSpine(image)??findSoftSpine(image);
+  const fold=findSpine(image)??findSoftSpine(image);
+  const binding=!fold&&!whole?findBinding(image):undefined;
+  const spine=fold??binding;
   if(!spine||Math.abs(spine.center-w/2)<w*.045)return whole;
   const left=w/2<spine.center;
   // The real crease has already been verified; mask the adjoining leaf to
@@ -251,6 +292,13 @@ export function detectPage(image:GrayImage):PageDetection|undefined {
   // a spine: look for a quadrilateral whose inner edge tracks the crease.
   const edge=left?[leaf.quad[1],leaf.quad[2]]:[leaf.quad[0],leaf.quad[3]];
   if(edge.some(p=>Math.abs(p.x*w-(spine.center+spine.slope*(p.y*h-h/2)))>w*.045))return whole;
+  // A little extra paper is preferable to losing the footer or staff ends
+  // on curved bound pages, especially at the lower-resolution live preview.
+  if(binding){
+    const center={x:leaf.quad.reduce((a,p)=>a+p.x,0)/4,y:leaf.quad.reduce((a,p)=>a+p.y,0)/4};
+    const quad=leaf.quad.map(p=>({x:Math.max(0,Math.min(1,center.x+(p.x-center.x)*1.04)),y:Math.max(0,Math.min(1,center.y+(p.y-center.y)*1.04))})) as CropQuad;
+    if(isValidCrop(quad))return {...leaf,quad};
+  }
   return leaf;
 }
 

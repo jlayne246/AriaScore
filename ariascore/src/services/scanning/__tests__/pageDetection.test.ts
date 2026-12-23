@@ -109,3 +109,33 @@ test("replaces an old stable outline immediately when a different page is found"
  expect(next?.stable).toBe(false);
  expect(updateLiveOutline(next,different,480)?.stable).toBe(true);
 });
+
+// Spiral-bound leaf near the camera's edge. Bright metal loops repeatedly
+// interrupt the dark gutter; the book's other leaf runs out of the frame.
+function spiralFixture(mirror:boolean, binding=true):GrayImage {
+ const pixels=new Uint8Array(w*h);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const px=mirror?w-1-x:x,seam=27+Math.round((y-h/2)*.015);
+   const top=24+Math.round(px*.015),bottom=215-Math.round(px*.025);
+   const end=179-Math.round((y-h/2)*.025);
+   let v=42+(px*7+y*3)%43;
+   if(y>=top&&y<=bottom&&px<end){
+     v=px<seam?142:174;
+     if(!binding)v=174;
+     if(binding&&Math.abs(px-seam)<=2&&y%12<7)v=74;
+     if(binding&&Math.abs(px-seam)<=5&&y%12===7)v=205;
+     if(px>seam+15&&px<end-10&&y%19<2)v=78;
+   }
+   pixels[y*w+x]=v;
+ }
+ return {width:w,height:h,pixels};
+}
+test.each([false,true])("finds an interrupted off-centre spiral binding (mirrored=%s)",mirror=>{
+ const result=detectPage(spiralFixture(mirror));
+ expect(result).toBeDefined();
+ const edge=mirror?result!.quad[1].x:result!.quad[0].x;
+ expect(edge).toBeCloseTo(mirror?.865:.135,1);
+});
+test("does not invent an off-centre binding on an uninterrupted clipped sheet",()=>{
+ expect(detectPage(spiralFixture(false,false))).toBeUndefined();
+});

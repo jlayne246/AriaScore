@@ -65,6 +65,8 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(false);
+  const [uiRotation,setUiRotation]=useState(0);
+  const orientedIcon={transform:[{rotate:uiRotation+"deg"}]};
   const [zoom, setZoom] = useState(1);
   const [zooming,setZooming] = useState(false);
   const [cameraError,setCameraError] = useState("");
@@ -223,7 +225,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   const tool = (icon: IconName, label: string, action: () => void, disabled = false, selected = false, soon = false, shortLabel?: string) =>
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={soon?label+", coming soon":label} accessibilityState={{disabled,selected}} disabled={disabled} onPress={action}
       style={[styles.captureTool,{opacity:disabled&&!soon?0.42:1,backgroundColor:selected?colors.selectedBackground:"transparent"}]}>
-      <Ionicons name={icon} size={23} color={soon?colors.disabledText:selected?colors.accent:colors.text}/>
+      <Ionicons style={orientedIcon} name={icon} size={23} color={soon?colors.disabledText:selected?colors.accent:colors.text}/>
       <Text numberOfLines={1} style={{color:soon?colors.disabledText:selected?colors.accent:colors.secondaryText,fontSize:11,fontWeight:selected?"600":"400"}}>{shortLabel??label}</Text>
       {soon&&<Text style={{color:colors.disabledText,fontSize:9}}>Coming soon</Text>}
     </TouchableOpacity>;
@@ -231,7 +233,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
     const disabled=blocked||!active||!ready||!device||(direction<0?zoomValue<=device.minZoom:zoomValue>=Math.min(device.maxZoom,3));
     return <TouchableOpacity accessibilityRole="button" accessibilityLabel={direction<0?"Zoom out":"Zoom in"} accessibilityState={{disabled}} disabled={disabled} onPress={()=>void changeZoom(direction)}
       style={[styles.zoomAction,{opacity:disabled?0.35:1}]}>
-      <Ionicons name={direction<0?"remove":"add"} size={22} color={colors.accent}/>
+      <Ionicons style={orientedIcon} name={direction<0?"remove":"add"} size={22} color={colors.accent}/>
     </TouchableOpacity>;
   };
   const shutterDisabled=blocked||!enabled||!device||!permission.hasPermission||!active||!ready;
@@ -242,7 +244,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={flash?"Turn flash off":"Turn flash on"} accessibilityState={{disabled:blocked||!ready||!device?.hasFlash,selected:flash}}
           disabled={blocked||!ready||!device?.hasFlash} onPress={()=>setFlash(v=>!v)}
           style={[styles.flashButton,{backgroundColor:flash?colors.selectedBackground:colors.surfaceSecondary,opacity:blocked||!ready||!device?.hasFlash?0.45:1}]}>
-          <Ionicons name={flash?"flash":"flash-off-outline"} size={20} color={flash?colors.accent:colors.secondaryText}/>
+          <Ionicons style={orientedIcon} name={flash?"flash":"flash-off-outline"} size={20} color={flash?colors.accent:colors.secondaryText}/>
           {!narrow&&<Text style={{color:flash?colors.accent:colors.secondaryText,fontWeight:"600",fontSize:12}}>Flash</Text>}
         </TouchableOpacity>
       </View>
@@ -254,7 +256,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
       <TouchableOpacity accessibilityRole="switch" accessibilityLabel="Automatic page detection" accessibilityState={{checked:autoDetect,disabled:blocked}}
         disabled={blocked} onPress={()=>{setSnapshotUnavailable(false);onAutoDetect(!autoDetect);}}
         style={{flexDirection:"row",alignItems:"center",gap:5,minHeight:42,paddingHorizontal:8,borderRadius:10,backgroundColor:autoDetect?colors.selectedBackground:colors.surfaceSecondary}}>
-        <Ionicons name="scan-outline" size={20} color={autoDetect?colors.accent:colors.secondaryText}/>
+        <Ionicons style={orientedIcon} name="scan-outline" size={20} color={autoDetect?colors.accent:colors.secondaryText}/>
         <View>
           <Text style={{color:autoDetect?colors.accent:colors.secondaryText,fontSize:11,fontWeight:"600"}}>Auto detect</Text>
           <Text style={{color:autoDetect?colors.accent:colors.secondaryText,fontSize:10}}>{autoDetect?(liveDetection?"On":"On · after shot"):"Off"}</Text>
@@ -265,7 +267,8 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
       {permission.hasPermission && device ? <View onLayout={e=>setCameraBounds(e.nativeEvent.layout)} style={[styles.cameraViewport,{backgroundColor:colors.background,alignItems:"center",justifyContent:"center"}]}>
         <View onLayout={e=>setViewport(e.nativeEvent.layout)} style={{position:"relative",overflow:"hidden",width:fitted.width||"100%",height:fitted.height||"100%",backgroundColor:colors.background}}>
         <Camera ref={cameraRef} style={[StyleSheet.absoluteFill,{backgroundColor:colors.background}]} device={device} isActive={active&&!busyExternal} outputs={outputs}
-          implementationMode="compatible" resizeMode="contain" onPreviewStarted={markPreviewStarted} onPreviewStopped={markStopped}
+          implementationMode="compatible" resizeMode="contain" onUIRotationChanged={setUiRotation}
+          enableNativeTapToFocusGesture={!!device.supportsFocusMetering&&ready&&!blocked} onPreviewStarted={markPreviewStarted} onPreviewStopped={markStopped}
           onStopped={markStopped} onInterruptionStarted={markStopped} onError={handleCameraError} />
         {ready&&liveDetection&&outline&&!blocked&&<Svg pointerEvents="none" width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
           <Polygon points={outline.quad.map(p=>`${p.x*1000},${p.y*1000}`).join(" ")} fill={outline.stable?"rgba(43,194,120,0.12)":"rgba(255,209,102,0.07)"} stroke={outline.stable?"#38da8d":"#ffd166"} strokeWidth={3} strokeDasharray={outline.stable?undefined:"9 5"}/>
@@ -297,7 +300,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         landscape?{width:Math.min(300,Math.max(240,width*.31)),borderLeftWidth:StyleSheet.hairlineWidth,justifyContent:"center"}:{borderTopWidth:StyleSheet.hairlineWidth}]}>
         <View style={[styles.capturePanelInner,{gap:compact?6:10,paddingVertical:compact?8:12}]}>
           {!!(error||cameraError) && <Text accessibilityRole="alert" style={{color:colors.warning,textAlign:"center",fontSize:12}}>{error||cameraError}</Text>}
-          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":liveDetection?(outline?(outline.stable?"Page detected · tap shutter":"Hold steady · checking edges…"):"Keep all four page edges visible."):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
+          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":liveDetection?(outline?(outline.stable?"Page detected · tap shutter":"Hold steady · checking edges…"):(device?.supportsFocusMetering?"Keep edges visible · tap page to focus.":"Keep all four page edges visible.")):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
           {!retaking && <View style={[styles.captureModes,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border}]}>
             {(["single","batch"] as const).map(value=><TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked:mode===value,disabled:blocked}} disabled={blocked} onPress={()=>onMode(value)}
               style={[styles.captureMode,{backgroundColor:mode===value?colors.selectedBackground:"transparent"}]}>
@@ -310,13 +313,13 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
             </View>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Capture page" accessibilityState={{disabled:shutterDisabled}} disabled={shutterDisabled} onPress={()=>void capture()}
               style={[styles.shutter,{width:shutterSize,height:shutterSize,borderRadius:shutterSize/2,borderColor:colors.accent,opacity:shutterDisabled?0.5:1}]}>
-              {busy?<ActivityIndicator color={colors.accent}/>:<View style={{width:shutterSize-13,height:shutterSize-13,borderRadius:(shutterSize-13)/2,backgroundColor:colors.accent,alignItems:"center",justifyContent:"center"}}><Ionicons name="camera-outline" size={27} color={colors.onAccent}/></View>}
+              {busy?<ActivityIndicator color={colors.accent}/>:<View style={{width:shutterSize-13,height:shutterSize-13,borderRadius:(shutterSize-13)/2,backgroundColor:colors.accent,alignItems:"center",justifyContent:"center"}}><Ionicons style={orientedIcon} name="camera-outline" size={27} color={colors.onAccent}/></View>}
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel={retaking?"Cancel retake":`Review ${count} pages`} accessibilityState={{disabled:reviewDisabled}} disabled={reviewDisabled} onPress={onDone}
               style={[styles.captureSide,{gap:4,opacity:reviewDisabled?0.45:1}]}>
               <Animated.View style={[styles.reviewThumb,{backgroundColor:retaking?colors.surfaceSecondary:colors.selectedBackground,borderColor:colors.border,transform:[{scale:reviewPulse}]}]}>
                 {latest&&!retaking?<Image source={{uri:latest.uri}} resizeMode="contain" resizeMethod="resize" style={{width:36,height:43,borderRadius:4}}/>:
-                  <Ionicons name={retaking?"close-outline":"documents-outline"} size={23} color={colors.accent}/>}
+                  <Ionicons style={orientedIcon} name={retaking?"close-outline":"documents-outline"} size={23} color={colors.accent}/>}
                 {!retaking&&<View style={[styles.captureCount,{backgroundColor:colors.accent,borderColor:colors.background}]}><Text style={{color:colors.onAccent,fontSize:10,fontWeight:"700",fontVariant:["tabular-nums"]}}>{count}</Text></View>}
               </Animated.View>
               <Text style={{color:retaking?colors.secondaryText:colors.accent,fontSize:12,fontWeight:"600"}}>{retaking?"Cancel":"Review"}</Text>

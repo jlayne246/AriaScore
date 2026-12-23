@@ -31,3 +31,16 @@ test("monochrome presets never leak source colour at partial or zero strength",(
     }
   }
 });
+
+// Defocused ink and antialiased staff lines retain contrast even after
+// illumination correction raises their luminance close to the paper.
+test("black and white preserves midtones at its default and full strength",()=>{
+  for(const strength of [.5,1]){
+    const m=scanFilterMatrix("blackWhite",strength);
+    const gray=(luma:number)=>apply(m,[luma,luma,luma])[0];
+    expect(gray(.7)).toBeLessThan(.7);
+    expect(gray(.8)).toBeLessThan(.85);
+    expect(gray(.85)).toBeLessThan(.94);
+    expect(gray(.96)).toBeGreaterThan(.97);
+  }
+});
