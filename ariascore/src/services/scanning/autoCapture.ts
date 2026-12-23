@@ -2,7 +2,7 @@ import type {CropQuad} from "./cropGeometry";
 import type {GrayImage} from "./pageDetection";
 
 export type PageSignature=number[];
-export type AutoCaptureState={last?:PageSignature;pending?:PageSignature;waitingForManualReset?:boolean};
+export type AutoCaptureState={last?:PageSignature;pending?:PageSignature;missed?:number;waitingForManualReset?:boolean};
 export const emptyAutoCapture=():AutoCaptureState=>({});
 
 // Compare local ink density in a coarse, page-relative grid. Normalizing
@@ -59,14 +59,21 @@ export function recordCapture(signature?:PageSignature):AutoCaptureState{
   return signature?{last:signature}:{waitingForManualReset:true};
 }
 
-// Called only on actual observations, not a green outline held across a
-// missed frame. Capture the first confirmed outline immediately; after
-// that, require two matching observations of substantially new content.
+// Preview detail is much softer than the final photo. A coarse-grid
+// distance of .045 can reject distinct score pages with similar staff layouts.
+// Keep two fresh matching observations, but tolerate one briefly lost outline.
+const NEW_PAGE_DISTANCE=.034;
+const MATCHING_PAGE_DISTANCE=.032;
 export function observeAutoCapture(state:AutoCaptureState,stable:boolean,signature?:PageSignature):{state:AutoCaptureState;capture:boolean}{
-  if(!stable||!signature||state.waitingForManualReset)return {state:{...state,pending:undefined},capture:false};
+  if(state.waitingForManualReset)return {state,capture:false};
+  if(!stable||!signature){
+    const missed=Math.min(2,(state.missed??0)+1);
+    return {state:{...state,missed,pending:missed<2?state.pending:undefined},capture:false};
+  }
   if(!state.last)return {state:recordCapture(signature),capture:true};
-  if(signatureDistance(state.last,signature)<.045)return {state:{...state,pending:undefined},capture:false};
-  if(state.pending&&signatureDistance(state.pending,signature)<.025)
+  if(signatureDistance(state.last,signature)<NEW_PAGE_DISTANCE)
+    return {state:{...state,missed:0,pending:undefined},capture:false};
+  if(state.pending&&signatureDistance(state.pending,signature)<MATCHING_PAGE_DISTANCE)
     return {state:recordCapture(signature),capture:true};
-  return {state:{...state,pending:signature},capture:false};
+  return {state:{...state,missed:0,pending:signature},capture:false};
 }

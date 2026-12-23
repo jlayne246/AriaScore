@@ -17,7 +17,9 @@ test("requires a second fresh matching observation after a page turn",()=>{
   const tentative=observeAutoCapture(captured,true,b);
   expect(tentative.capture).toBe(false);
   const missed=observeAutoCapture(tentative.state,false);
-  expect(observeAutoCapture(missed.state,true,b).capture).toBe(false);
+  expect(observeAutoCapture(missed.state,true,b).capture).toBe(true);
+  const lost=observeAutoCapture(missed.state,false);
+  expect(observeAutoCapture(lost.state,true,b).capture).toBe(false);
   const next=observeAutoCapture(tentative.state,true,b);
   expect(next.capture).toBe(true);
   expect(observeAutoCapture(next.state,true,b).capture).toBe(false);
@@ -44,4 +46,26 @@ test("page signatures tolerate broad lighting changes and distinguish printed co
   const shifted=q.map(p=>({...p,y:p.y+.02})) as CropQuad;
   expect(signatureDistance(first,sample(0,false,shifted))).toBeLessThan(.045);
   expect(signatureDistance(first,sample(1,false))).toBeGreaterThan(.045);
+});
+
+
+test("re-arms for moderately different low-contrast score signatures",()=>{
+  const last=Array.from({length:192},()=>.1);
+  const next=Array.from({length:192},()=>.14);
+  expect(signatureDistance(last,next)).toBeGreaterThan(.034);
+  expect(signatureDistance(last,next)).toBeLessThan(.045);
+  const first=observeAutoCapture(recordCapture(last),true,next);
+  expect(first.capture).toBe(false);
+  const second=observeAutoCapture(first.state,true,next);
+  expect(second.capture).toBe(true);
+  expect(observeAutoCapture(second.state,true,next).capture).toBe(false);
+});
+test("does not re-capture the old page after repeated outline loss",()=>{
+  let state=recordCapture(a);
+  for(let i=0;i<5;i++)state=observeAutoCapture(state,false).state;
+  for(let i=0;i<5;i++){
+    const same=observeAutoCapture(state,true,a);
+    expect(same.capture).toBe(false);
+    state=same.state;
+  }
 });
