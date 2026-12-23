@@ -14,14 +14,14 @@ import { Image as ExpoImage } from "expo-image";
 import { scanFilters, defaultScanFilterStrength, type ScanFilter } from "../../src/services/images/colorFilters";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator, Alert, Animated, AppState, FlatList, Image, Modal, Platform, ScrollView,
+  ActivityIndicator, Alert, Animated, AppState, Dimensions, FlatList, Image, Modal, Platform, ScrollView,
   StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import * as DocumentPicker from "expo-document-picker";
 import * as FS from "expo-file-system/legacy";
 import { Camera, type CameraRef, useCameraDevice, useCameraPermission, usePhotoOutput } from "react-native-vision-camera";
-import { isCameraTransitionError, nextCameraZoom } from "../../src/services/scanning/cameraControls";
+import { isCameraTransitionError, nextCameraZoom, fitScannerPreview, type PreviewSize } from "../../src/services/scanning/cameraControls";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { createScannedScore, inspectScanPage, validateScanBatch, MAX_SCAN_BYTES, MAX_SCAN_PAGES, type ScanPage } from "../../src/services/scanning/scanPdf";
@@ -75,7 +75,31 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   const outputs = useMemo(()=>[photoOutput],[photoOutput]);
   const zoomValue = device ? Math.max(device.minZoom, Math.min(device.maxZoom, zoom)) : 1;
   const blocked = busy || busyExternal || zooming;
+  const [cameraBounds,setCameraBounds]=useState({width:0,height:0});
+  const [previewResolution,setPreviewResolution]=useState<PreviewSize>();
+  const screen=Dimensions.get("screen");
+  const fitted=fitScannerPreview(cameraBounds,previewResolution,screen.width>screen.height);
   const [viewport,setViewport]=useState({width:0,height:0});
+  // PreviewView draws contain-mode margins black internally. Read the real
+  // stream resolution after it starts and give the native view that aspect
+  // ratio instead. All overlays remain inside the same measured view.
+  useEffect(()=>{
+    if(!ready||!active)return;
+    let timer:ReturnType<typeof setTimeout>|undefined,stopped=false,attempts=0;
+    const read=()=>{
+      if(stopped)return;
+      try{
+        const resolution=cameraRef.current?.preview?.previewOutput?.currentResolution;
+        if(resolution&&Number.isFinite(resolution.width)&&Number.isFinite(resolution.height)&&resolution.width>0&&resolution.height>0){
+          setPreviewResolution(old=>old?.width===resolution.width&&old?.height===resolution.height?old:{width:resolution.width,height:resolution.height});
+          return;
+        }
+      }catch{/* Native preview has not resolved its output yet. */}
+      if(++attempts<12)timer=setTimeout(read,150);
+    };
+    read();
+    return ()=>{stopped=true;if(timer)clearTimeout(timer);};
+  },[ready,active,device?.id,screen.width,screen.height]);
   const viewportRatio=viewport.height?viewport.width/viewport.height:0;
   const [outline,setOutline]=useState<{quad:CropQuad;stable:boolean}>();
   const [snapshotUnavailable,setSnapshotUnavailable]=useState(false);
@@ -238,7 +262,8 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
       </TouchableOpacity>
     </View>
     <View style={{flex:1,minHeight:0,flexDirection:landscape?"row":"column"}}>
-      {permission.hasPermission && device ? <View onLayout={e=>setViewport(e.nativeEvent.layout)} style={[styles.cameraViewport,{backgroundColor:colors.background}]}>
+      {permission.hasPermission && device ? <View onLayout={e=>setCameraBounds(e.nativeEvent.layout)} style={[styles.cameraViewport,{backgroundColor:colors.background,alignItems:"center",justifyContent:"center"}]}>
+        <View onLayout={e=>setViewport(e.nativeEvent.layout)} style={{position:"relative",overflow:"hidden",width:fitted.width||"100%",height:fitted.height||"100%",backgroundColor:colors.background}}>
         <Camera ref={cameraRef} style={[StyleSheet.absoluteFill,{backgroundColor:colors.background}]} device={device} isActive={active&&!busyExternal} outputs={outputs}
           implementationMode="compatible" resizeMode="contain" onPreviewStarted={markPreviewStarted} onPreviewStopped={markStopped}
           onStopped={markStopped} onInterruptionStarted={markStopped} onError={handleCameraError} />
@@ -258,6 +283,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         {!ready&&active&&!busyExternal&&!cameraError&&<View pointerEvents="none" style={styles.cameraLoading}>
           <ActivityIndicator color="white"/><Text style={{color:"white",fontSize:12}}>Starting camera…</Text>
         </View>}
+        </View>
       </View> : <View style={[styles.cameraMessage,{backgroundColor:colors.surfaceSecondary}]}>
         <Ionicons name="camera-outline" size={42} color={colors.secondaryText}/>
         <Text style={[styles.cameraText,{color:colors.text}]}>{!permission.hasPermission ? "Allow camera access to photograph music." : "Rear camera unavailable."}</Text>
