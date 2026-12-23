@@ -277,11 +277,11 @@ function detectBookLeaf(image:GrayImage,shadowAware=false,looseSheet=false):Page
     let row=0;
     for(let x=0;x<w;x++){row+=pixels[y*w+x];sums[(y+1)*(w+1)+x+1]=row+sums[y*(w+1)+x+1];}
   }
-  let best:PageDetection|undefined;
-  for(const mirror of looseSheet?[false]:[false,true]){
+  let best:PageDetection|undefined,bestFitScore=0;
+  for(const mirror of [false,true]){
     const sample=(x:number,y:number,rx:number,ry:number)=>{
-      if(mirror)x=w-1-x;
-      const l=Math.max(0,Math.round(x-rx)),r=Math.min(w,Math.round(x+rx)+1);
+      let l=Math.max(0,Math.round(x-rx)),r=Math.min(w,Math.round(x+rx)+1);
+      if(mirror)[l,r]=[w-r,w-l];
       const t=Math.max(0,Math.round(y-ry)),b=Math.min(h,Math.round(y+ry)+1);
       if(r<=l||b<=t)return 0;
       return (sums[b*(w+1)+r]-sums[t*(w+1)+r]-sums[b*(w+1)+l]+sums[t*(w+1)+l])/((r-l)*(b-t));
@@ -312,8 +312,10 @@ function detectBookLeaf(image:GrayImage,shadowAware=false,looseSheet=false):Page
             const px=Math.round(p),e=px>=0&&px<axisLimit?values[j*axisLimit+px]:0;
             if(e>=threshold){count++;total+=Math.min(e,threshold*3);if(first<0)first=j;last=j;}
           }
-          if(count<n*.58||last-first<n*.70)continue;
-          const score=total/n;
+          // A cable can mask one end of an otherwise well-supported edge.
+          // Require a substantial span, not observations at both corners.
+          if(count<n*(looseSheet?.50:.58)||last-first<n*(looseSheet?.50:.60))continue;
+          const score=total/n - Math.abs(slope) * 2;
           if(!result||score>result.score)result={center,slope,score};
         }
       }
@@ -365,15 +367,15 @@ function detectBookLeaf(image:GrayImage,shadowAware=false,looseSheet=false):Page
     if(pageWidth/pageHeight<.42||pageWidth/pageHeight>1.20)continue;
     const edgeSupported=(p:CropPoint,q:CropPoint,axis:"x"|"y",direction:1|-1)=>{
       let paper=0,bg=0;
-      for(let i=1;i<=9;i++){
-        const t=i/10,x=p.x+(q.x-p.x)*t,y=p.y+(q.y-p.y)*t;
+      for(let i=1;i<=13;i++){
+        const t=i/14,x=p.x+(q.x-p.x)*t,y=p.y+(q.y-p.y)*t;
         const dx=axis==="x"?d*direction:0,dy2=axis==="y"?dy*direction:0;
         const inside=sample(x+dx,y+dy2,axis==="x"?1:2,axis==="y"?1:2);
         const outside=sample(x-dx,y-dy2,axis==="x"?1:2,axis==="y"?1:2);
         if(inside>minPaper)paper++;
         if(contrast(inside,outside)>14)bg++;
       }
-      return paper>=7&&bg>=6;
+      return paper>=9&&bg>=8;
     };
     if(!edgeSupported(a,e,"x",1))continue;
     if(shadowAware&&(!edgeSupported(a,b,"y",1)||!edgeSupported(e,c,"y",-1)))continue;
@@ -384,8 +386,8 @@ function detectBookLeaf(image:GrayImage,shadowAware=false,looseSheet=false):Page
     const expanded=corners.map(p=>({x:Math.max(0,Math.min(1,(center.x+(p.x-center.x)*1.035)/(w-1))),y:Math.max(0,Math.min(1,(center.y+(p.y-center.y)*1.035)/(h-1)))}));
     const quad=(mirror?[expanded[1],expanded[0],expanded[3],expanded[2]].map(p=>({x:1-p.x,y:p.y})):expanded) as CropQuad;
     if(!isValidCrop(quad)||!includesCenter(quad))continue;
-    const score=Math.min(1,(outer.score+top.score+bottom.score+gutter.score*2)/260);
-    if(!best||score>best.score)best={quad,score};
+    const fitScore=(outer.score+top.score+bottom.score+gutter.score*2)/260;
+    if(!best||fitScore>bestFitScore){bestFitScore=fitScore;best={quad,score:Math.min(1,fitScore)};}
   }
   return best;
 }
@@ -417,7 +419,21 @@ export function captureLighting(image:GrayImage,quad?:CropQuad):CaptureLighting 
 export function detectPage(image:GrayImage):PageDetection|undefined {
   const {width:w,height:h,pixels}=image;
   if(w<32||h<32||w*h>300_000||pixels.length!==w*h)return;
-  const whole=detectSinglePage(image);
+  let whole=detectSinglePage(image);
+  // A bright connected component may lose a triangular corner when a
+  // narrow cable separates it from the rest of the paper. Check notably
+  // nonparallel opposite edges with the independent line-fit detector.
+  // This is a recovery path, not an assumption that perspective is absent.
+  if(whole){
+    const p=whole.quad;
+    const angle=(a:CropPoint,b:CropPoint)=>Math.atan2((b.y-a.y)*h,(b.x-a.x)*w);
+    const skew=Math.max(Math.abs(angle(p[0],p[1])-angle(p[3],p[2])),
+      Math.abs(angle(p[0],p[3])-angle(p[1],p[2])));
+    if(skew>.12){
+      const repaired=detectBookLeaf(image,true,true);
+      if(repaired&&area(repaired.quad)>area(p)*1.06&&similarQuads(p,repaired.quad,.20))whole=repaired;
+    }
+  }
   const book=!whole?detectBookLeaf(image):undefined;
   const baseline=whole??book;
   // A hard device shadow may hide half of the page from bright-paper
@@ -478,3 +494,4 @@ export function updateLiveOutline(current:LiveOutline|undefined,found:CropQuad|u
   }
   return {quad:found,stable:false,observed:found,lastSeen:now};
 }
+

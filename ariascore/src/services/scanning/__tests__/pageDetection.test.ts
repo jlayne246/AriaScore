@@ -222,3 +222,31 @@ test("detects an A5-sized low-contrast sheet occupying only the centre of a shad
  expect(found).toBeDefined();
  expect(similarQuads(found!.quad,q,.055)).toBe(true);
 });
+
+
+// A dark cable crosses the outside corner and extends onto the desk.
+// The other portions of both intersecting edges remain visible.
+function cornerCable(image:GrayImage,cornerX:number,cornerY:number,mirror:boolean,thickness=7):GrayImage {
+ const {width,height,pixels}=image;
+ return {...image,pixels:Uint8Array.from(pixels,(p,i)=>{
+   const x=i%width,y=Math.floor(i/width),dx=(x-cornerX)*(mirror?-1:1),dy=y-cornerY;
+   return Math.abs(dx-dy+22)<thickness&&Math.abs(dx)<width*.23&&Math.abs(dy)<height*.23?22:p;
+ })};
+}
+test.each([false,true])("recovers the outer corner of a book with a cable crossing it (mirrored=%s)",mirror=>{
+ const image=curvedBook(mirror);
+ const base=detectPage(image)!.quad;
+ const corner=base[mirror?1:0];
+ const occluded=cornerCable(image,corner.x*(image.width-1),corner.y*(image.height-1),!mirror,12);
+ const found=detectPage(occluded)?.quad;
+ expect(found).toBeDefined();
+ expect(similarQuads(found!,base,.045)).toBe(true);
+});
+test.each([false,true])("recovers a partly hidden loose-sheet corner (mirrored=%s)",mirror=>{
+ const page:CropQuad=[{x:.19,y:.14},{x:.81,y:.14},{x:.81,y:.86},{x:.19,y:.86}];
+ const c=page[mirror?0:1];
+ const image=cornerCable(fixture(page),c.x*(w-1),c.y*(h-1),mirror,12);
+ const found=detectPage(image)?.quad;
+ expect(found).toBeDefined();
+ expect(similarQuads(found!,page,.045)).toBe(true);
+});
