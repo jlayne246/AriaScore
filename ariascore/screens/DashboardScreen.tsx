@@ -1,4 +1,3 @@
-import PdfPageSelectionModal, { type ImportedPdf } from "../components/library/PdfPageSelectionModal";
 import { AppAlert } from "../utils/appAlert";
 import ScoreImportMenu, { type ScoreImportAction } from "../components/library/ScoreImportMenu";
 import ScanScoreModal from "../components/library/ScanScoreModal";
@@ -112,7 +111,6 @@ const DashboardScreen = () => {
   // State
   // -----------------------------
 
-  const [pdfSelection,setPdfSelection]=useState<ImportedPdf|null>(null);
   const [dashboardData, setDashboardData] =
     useState<DashboardData>(
       createEmptyDashboardData
@@ -265,7 +263,11 @@ const DashboardScreen = () => {
           return;
         }
 
-        setPdfSelection(file);
+        navigation.navigate("Metadata", {
+          mode:"add",pdfUri:file.uri,
+          initialTitle:file.originalFilename.split("/").pop()?.replace(/\.pdf$/i,"")||"Untitled",
+          originalFilename:file.originalFilename,
+        });
       } catch (error) {
         console.error(
           "Failed to import score:",
@@ -569,14 +571,6 @@ const DashboardScreen = () => {
         },
       ]}
     >
-      {pdfSelection && <PdfPageSelectionModal file={pdfSelection} onClose={()=>setPdfSelection(null)} onComplete={file=>{
-        setPdfSelection(null);
-        navigation.navigate("Metadata",{
-          mode:"add",pdfUri:file.uri,
-          initialTitle:file.originalFilename.split("/").pop()?.replace(/\.pdf$/i,"")||"Untitled",
-          originalFilename:file.originalFilename,
-        });
-      }}/>}
       {scanMode && <ScanScoreModal initialMode={scanMode} onClose={() => setScanMode(null)}
         onComplete={file => {
           setScanMode(null);

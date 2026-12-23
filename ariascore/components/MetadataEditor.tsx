@@ -48,6 +48,8 @@ type MetadataEditorProps = {
 
   onManageSetlists: () => void;
   canManageSetlists: boolean;
+  onSelectPages?: () => void;
+  selectedPageSummary?: string;
 };
 
 const MetadataEditor = ({
@@ -60,7 +62,9 @@ const MetadataEditor = ({
   onAddLabel,
   onSelectGenre,
   onManageSetlists,
-  canManageSetlists
+  canManageSetlists,
+  onSelectPages,
+  selectedPageSummary
 }: MetadataEditorProps) => {
   const { colors } = useAppTheme();
   const optionStyle = (selected: boolean) => ({
@@ -257,11 +261,20 @@ const MetadataEditor = ({
       {/* Page Count */}
       <View className="my-3">
         <Text className="text-base font-medium mb-2" style={{ color: colors.text }}>Page Count</Text>
-        <View className="border rounded-lg px-4 py-3" style={{ backgroundColor: colors.surface, borderColor: colors.border }}>
-          <Text className="text-base" style={{ color: colors.text }}>
-            {formData.page_count || 0} pages
-          </Text>
-        </View>
+        {onSelectPages ? (
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Select pages" onPress={onSelectPages}
+            className="border rounded-lg px-4 py-3" style={{backgroundColor:colors.surface,borderColor:colors.border,flexDirection:"row",alignItems:"center",gap:12}}>
+            <View style={{flex:1}}>
+              <Text style={{fontSize:16,color:colors.text}}>{selectedPageSummary ?? "All pages"}</Text>
+              <Text style={{fontSize:13,color:colors.secondaryText,marginTop:3}}>Select pages</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.accent}/>
+          </TouchableOpacity>
+        ) : (
+          <View className="border rounded-lg px-4 py-3" style={{backgroundColor:colors.surface,borderColor:colors.border}}>
+            <Text style={{fontSize:16,color:colors.text}}>{formData.page_count || 0} pages</Text>
+          </View>
+        )}
       </View>
 
       {/* Rating */}

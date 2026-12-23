@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -29,6 +30,11 @@ import {
 } from "../types";
 
 import MetadataEditor from "../components/MetadataEditor";
+import PdfPageSelectionModal from "../components/library/PdfPageSelectionModal";
+import { extractPdfPages } from "../src/services/import/pdfPages";
+import { File,Paths } from "expo-file-system";
+import * as FS from "expo-file-system/legacy";
+import { importPdfFromUri } from "../utils/fileUtils";
 import ManageSetlistsModal from "../components/ManageSetlistsModal";
 
 import {
@@ -111,6 +117,11 @@ export default function MetadataScreen({
     useState<Label[]>([]);
 
   const [isLoading, setIsLoading] = useState(false);
+  const saveLock = useRef(false);
+  const [pagePickerVisible,setPagePickerVisible]=useState(false);
+  // null means the entire original PDF. Keep the source intact until Save.
+  const [selectedPages,setSelectedPages]=useState<number[]|null>(null);
+  const coverPage=selectedPages?.[0]??1;
 
   const [
     genreModalVisible,
@@ -208,15 +219,6 @@ export default function MetadataScreen({
           page_count: pageCount,
         }));
 
-        const result =
-          await AriaScorePdfRenderer.renderPage({
-            pdfPath: pdfUri,
-            page: 1,
-            width: 400,
-            height: 600,
-          });
-
-        setCoverThumbnail(result.uri);
       } catch (error) {
         console.error(
           "Failed to load PDF data:",
@@ -229,8 +231,19 @@ export default function MetadataScreen({
     void loadDocumentData();
   }, [loadDocumentData]);
 
+  useEffect(()=>{
+    let active=true;
+    setCoverThumbnail(null);
+    if(pdfUri){
+      AriaScorePdfRenderer.renderPage({pdfPath:pdfUri,page:coverPage,width:400,height:600})
+        .then(result=>{if(active)setCoverThumbnail(result.uri);})
+        .catch(error=>console.warn("Failed to load score cover",error));
+    }
+    return ()=>{active=false;};
+  },[pdfUri,coverPage]);
+
   const handleSave = useCallback(async () => {
-    if (mode === "view") return;
+    if (mode === "view" || saveLock.current) return;
 
     const title = (formData.title ?? '').trim();
 
@@ -258,17 +271,25 @@ export default function MetadataScreen({
       return;
     }
 
+    saveLock.current=true;
     setIsLoading(true);
+    let extractedUri:string|undefined;
+    let inserted=false;
 
     try {
       const now = new Date().toISOString();
 
-      const resolvedPageCount =
+      const sourcePageCount =
         pdfUri
           ? await AriaScorePdfRenderer.getPageCount(
               pdfUri
             )
           : Number(formData.page_count) || 0;
+      const pages=mode==="add"?selectedPages:null;
+      if(pages&&(!pages.length||pages.some(page=>!Number.isInteger(page)||page<1||page>sourcePageCount))){
+        throw new Error("The selected pages are no longer valid.");
+      }
+      const resolvedPageCount=pages?.length??sourcePageCount;
 
       const cleanedFormData:
         Omit<MusicMetadata, "id"> = {
@@ -317,7 +338,7 @@ export default function MetadataScreen({
       }
 
       if (mode === "add") {
-        const sourceUri = pdfUri!;
+        let sourceUri = pdfUri!;
 
         const duplicateUri =
           await musicExistsByUri(sourceUri);
@@ -330,6 +351,20 @@ export default function MetadataScreen({
           return;
         }
 
+        if(pages&&pages.length<sourcePageCount){
+          const result=await extractPdfPages(await new File(sourceUri).bytes(),pages);
+          const temporary=new File(Paths.cache,"excerpt-"+Date.now()+"-"+Math.random().toString(36).slice(2)+".pdf");
+          try{
+            temporary.create();
+            temporary.write(result);
+            const imported=await importPdfFromUri(temporary.uri,originalFilename?.trim()||title+".pdf");
+            extractedUri=imported.uri;
+            sourceUri=imported.uri;
+          }finally{
+            await FS.deleteAsync(temporary.uri,{idempotent:true}).catch(()=>{});
+          }
+        }
+
         const insertedId =
           await insertMusic(
             cleanedFormData.title,
@@ -340,12 +375,21 @@ export default function MetadataScreen({
             now
           );
 
+        inserted=true;
         await saveCompleteMetadata(
           insertedId,
           cleanedFormData,
           selectedLabels
         );
 
+        // The original is the staged app-owned import, not the external document.
+        // Do not remove it until the new score and its metadata are saved.
+        if(extractedUri){
+          await AriaScorePdfRenderer.clearDocumentCache(pdfUri!).catch(()=>{});
+          try{
+            if(!await musicExistsByUri(pdfUri!))await FS.deleteAsync(pdfUri!,{idempotent:true});
+          }catch(error){console.warn("Could not clean up staged PDF",error);}
+        }
         navigation.replace("Reader", {
           uri: sourceUri,
           musicId: insertedId,
@@ -370,9 +414,11 @@ export default function MetadataScreen({
 
       AppAlert.alert(
         "Error",
-        "Failed to save metadata"
+        error instanceof Error ? error.message : "Failed to save metadata"
       );
     } finally {
+      if(extractedUri&&!inserted)await FS.deleteAsync(extractedUri,{idempotent:true}).catch(()=>{});
+      saveLock.current=false;
       setIsLoading(false);
     }
   }, [
@@ -383,6 +429,7 @@ export default function MetadataScreen({
     originalFilename,
     pdfUri,
     selectedLabels,
+    selectedPages,
   ]);
 
   useLayoutEffect(() => {
@@ -503,6 +550,10 @@ export default function MetadataScreen({
         formData={formData}
         setFormData={setFormData}
         coverThumbnail={coverThumbnail}
+        onSelectPages={mode==="add"&&pdfUri?()=>{if(!saveLock.current)setPagePickerVisible(true);}:undefined}
+        selectedPageSummary={selectedPages
+          ? `${selectedPages.length} of ${formData.page_count} pages`
+          : formData.page_count ? `All ${formData.page_count} pages` : "All pages"}
         selectedLabels={selectedLabels}
         availableLabels={availableLabels}
         onToggleLabel={toggleLabel}
@@ -520,6 +571,13 @@ export default function MetadataScreen({
           musicId != null
         }
       />
+
+      {pagePickerVisible&&mode==="add"&&pdfUri&&<PdfPageSelectionModal
+        file={{uri:pdfUri,originalFilename:originalFilename??"Imported PDF.pdf"}}
+        initialSelection={selectedPages}
+        onClose={()=>setPagePickerVisible(false)}
+        onApply={pages=>{setSelectedPages(pages);setPagePickerVisible(false);}}
+      />}
 
       <GenrePickerModal
         visible={genreModalVisible}

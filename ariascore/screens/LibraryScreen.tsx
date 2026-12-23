@@ -1,4 +1,3 @@
-import PdfPageSelectionModal, { type ImportedPdf } from "../components/library/PdfPageSelectionModal";
 import { AppAlert } from "../utils/appAlert";
 
 import React, {
@@ -133,7 +132,6 @@ type LibraryRoute =
 const SIDEBAR_BREAKPOINT = 700;
 
 const LibraryScreen = () => {
-  const [pdfSelection,setPdfSelection]=useState<ImportedPdf|null>(null);
   const [exportItem, setExportItem] = useState<MusicItemWithAllData | null>(null);
   const navigation =
     useNavigation<LibraryNavigation>();
@@ -352,7 +350,11 @@ const LibraryScreen = () => {
       "Imported PDF.pdf";
 
     navigation.setParams({pendingImport:undefined});
-    setPdfSelection({uri:pendingImport.uri,originalFilename:filename});
+    navigation.navigate("Metadata", {
+      mode:"add",pdfUri:pendingImport.uri,
+      initialTitle:filename.replace(/\.pdf$/i,""),
+      originalFilename:filename,
+    });
   }, [
     route.params?.pendingImport,
     navigation,
@@ -568,7 +570,11 @@ const LibraryScreen = () => {
 
       if (!file) return;
 
-      setPdfSelection(file);
+      navigation.navigate("Metadata", {
+        mode:"add",pdfUri:file.uri,
+        initialTitle:file.originalFilename.split("/").pop()?.replace(/\.pdf$/i,"")||"Untitled",
+        originalFilename:file.originalFilename,
+      });
     } catch (error) {
       console.error(
         "PDF import failed:",
@@ -959,14 +965,6 @@ const LibraryScreen = () => {
         },
       ]}
     >
-      {pdfSelection && <PdfPageSelectionModal file={pdfSelection} onClose={()=>setPdfSelection(null)} onComplete={file=>{
-        setPdfSelection(null);
-        navigation.navigate("Metadata",{
-          mode:"add",pdfUri:file.uri,
-          initialTitle:file.originalFilename.split("/").pop()?.replace(/\.pdf$/i,"")||"Untitled",
-          originalFilename:file.originalFilename,
-        });
-      }}/>}
       {scanMode && <ScanScoreModal initialMode={scanMode} onClose={()=>setScanMode(null)}
         onComplete={file=>{
           setScanMode(null);
