@@ -1,5 +1,5 @@
 import {Skia,AlphaType,ColorType,TileMode,FilterMode,MipmapMode,type SkShader} from "@shopify/react-native-skia";
-import {estimatePaperBackground,PAPER_MIN_LEVEL,PAPER_TARGET_LEVEL} from "./shadowCorrection";
+import {estimatePaperBackground,estimateBlackWhiteBackground,PAPER_MIN_LEVEL,PAPER_TARGET_LEVEL,BW_MIN_PAPER_LEVEL,BW_WHITE_POINT} from "./shadowCorrection";
 
 // The low-resolution background is generated in the final page's coordinates
 // (after perspective correction) so desk pixels outside the crop do not
@@ -14,6 +14,8 @@ uniform float targetPaper;
 uniform float strength;
 uniform float preserveColor;
 uniform float blackWhiteStrength;
+uniform float bwMinPaper;
+uniform float bwWhitePoint;
 half4 main(float2 p) {
   half4 c = source.eval(p);
   float3 rgb = float3(c.rgb) + float3(1.0 - c.a);
@@ -21,11 +23,10 @@ half4 main(float2 p) {
   float bg = float(paper.eval(p / outputSize * paperSize).r);
   if (blackWhiteStrength >= 0.0) {
     float t = clamp(blackWhiteStrength, 0.0, 1.0);
-    float relative = y / max(bg, minPaper);
-    float black = 0.10 + 0.25 * t;
-    float white = 1.0 - 0.23 * t;
-    float clean = pow(clamp((relative - black) / (white - black), 0.0, 1.0), 1.0 + 1.6 * t);
-    return half4(half3(mix(y, clean, min(1.0, t * 4.0))), 1.0);
+    float cleanedPaper = min(1.0, y / max(bg, bwMinPaper) / bwWhitePoint);
+    float black = 0.10 + 0.36 * t;
+    float clean = pow(clamp((cleanedPaper - black) / (1.0 - black), 0.0, 1.0), 1.0 + 1.6 * t);
+    return half4(half3(clean), 1.0);
   }
   float corrected = clamp(max(y, y / max(bg, minPaper) * targetPaper), 0.0, 1.0);
   float adjusted = mix(y, corrected, strength);
@@ -63,7 +64,7 @@ export function withShadowCorrection<T>(analysis:SkShader,source:SkShader,aw:num
       }finally{snapshot.dispose();}
     }finally{paint.dispose();}
   }finally{sample.dispose();}
-  const background=estimatePaperBackground(gray,aw,ah);
+  const background=blackWhiteStrength===undefined?estimatePaperBackground(gray,aw,ah):estimateBlackWhiteBackground(gray,aw,ah);
   const rgba=new Uint8Array(background.length*4);
   for(let i=0;i<background.length;i++){rgba[i*4]=rgba[i*4+1]=rgba[i*4+2]=background[i];rgba[i*4+3]=255;}
   const data=Skia.Data.fromBytes(rgba);
@@ -76,10 +77,11 @@ export function withShadowCorrection<T>(analysis:SkShader,source:SkShader,aw:num
         const effect=Skia.RuntimeEffect.Make(sourceCode);
         if(!effect)throw new Error("Shadow correction is unavailable.");
         try{
-          const corrected=effect.makeShaderWithChildren([width,height,aw,ah,PAPER_MIN_LEVEL,PAPER_TARGET_LEVEL,Math.max(0,Math.min(1,strength)),preserveColor?1:0,blackWhiteStrength===undefined?-1:Number.isFinite(blackWhiteStrength)?Math.max(0,Math.min(1,blackWhiteStrength)):1],[source,paper]);
+          const corrected=effect.makeShaderWithChildren([width,height,aw,ah,PAPER_MIN_LEVEL,PAPER_TARGET_LEVEL,Math.max(0,Math.min(1,strength)),preserveColor?1:0,blackWhiteStrength===undefined?-1:Number.isFinite(blackWhiteStrength)?Math.max(0,Math.min(1,blackWhiteStrength)):1,BW_MIN_PAPER_LEVEL,BW_WHITE_POINT],[source,paper]);
           try{return draw(corrected);}finally{corrected.dispose();}
         }finally{effect.dispose();}
       }finally{paper.dispose();}
     }finally{image.dispose();}
   }finally{data.dispose();}
 }
+

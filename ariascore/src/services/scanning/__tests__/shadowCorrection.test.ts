@@ -1,4 +1,4 @@
-import {estimatePaperBackground,normalizePaperLuma,normalizeBlackWhiteLuma} from "../shadowCorrection";
+import {estimatePaperBackground,estimateBlackWhiteBackground,normalizePaperLuma,normalizeBlackWhiteLuma} from "../shadowCorrection";
 
 test("removes a hard shadow from paper without treating staff lines as illumination",()=>{
   const w=120,h=160,pixels=new Uint8Array(w*h);
@@ -71,8 +71,53 @@ test("cleans uneven paper to white without discarding moderate and thin ink",()=
     const fine=normalizeBlackWhiteLuma(paper*.75,paper,.5);
     expect(fine).toBeGreaterThan(.25);
     expect(fine).toBeLessThan(.85);
-    expect(normalizeBlackWhiteLuma(paper*.75,paper,0)).toBeCloseTo(paper*.75,5);
-    expect(normalizeBlackWhiteLuma(paper*.80,paper,1)).toBeCloseTo(1,5);
+    expect(normalizeBlackWhiteLuma(paper*.75,paper,0)).toBeGreaterThan(fine);
+    expect(normalizeBlackWhiteLuma(paper*.86,paper,0)).toBeCloseTo(1,5);
+    expect(normalizeBlackWhiteLuma(paper*.86,paper,1)).toBeCloseTo(1,5);
     expect(normalizeBlackWhiteLuma(paper*.35,paper,1)).toBeCloseTo(0,5);
   }
+});
+
+
+test("whitens a narrow device shadow at default strength without breaking staff lines",()=>{
+  const w=330,h=460,gray=new Uint8Array(w*h),ink=new Uint8Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=y*w+x;
+    let paper=215-28*x/w-62/(1+Math.exp(-(y-220)/2))/(1+Math.exp((x-170)/4))+8*Math.sin(x/23+y/20);
+    paper-=56*Math.exp(-((y-242)**2)/100)*Math.exp(-((x-90)**2)/12000);
+    const texture=(x*17+y*13)%9-4;
+    ink[i]=x>16&&x<w-15&&(y%15===6||y%15===7)?1:
+      x>70&&x<85&&y>220&&y<238?2:0;
+    gray[i]=Math.round((ink[i]===1?.4:ink[i]===2?.25:1)*(paper+texture));
+  }
+  const bg=estimateBlackWhiteBackground(gray,w,h);
+  let paperCount=0,whiteCount=0;
+  for(let y=225;y<260;y++)for(let x=15;x<160;x++){
+    const i=y*w+x,v=normalizeBlackWhiteLuma(gray[i]/255,bg[i]/255,.5);
+    if(!ink[i]){paperCount++;if(v>=.99)whiteCount++;}
+    else if(ink[i]===1)expect(v).toBeLessThan(.2);
+    else expect(v).toBeLessThan(.12);
+  }
+  expect(whiteCount/paperCount).toBeGreaterThan(.80);
+});
+
+test("keeps shadow whitening independent of ink contrast",()=>{
+  for(const level of [.27,.50,.82]){
+    for(const t of [0,.25,.5,.75,1])
+      expect(normalizeBlackWhiteLuma(level*.90,level,t)).toBeCloseTo(1,5);
+    const faint=level*.73;
+    expect(normalizeBlackWhiteLuma(faint,level,.5)).toBeGreaterThan(.3);
+    expect(normalizeBlackWhiteLuma(faint,level,.5)).toBeLessThan(.85);
+    expect(normalizeBlackWhiteLuma(faint,level,1)).toBeLessThan(normalizeBlackWhiteLuma(faint,level,.5));
+  }
+});
+
+test("does not mistake dense dark note clusters for paper",()=>{
+  const w=180,h=220,gray=new Uint8Array(w*h).fill(215);
+  for(let y=65;y<82;y++)for(let x=70;x<86;x++)gray[y*w+x]=48;
+  for(let x=12;x<168;x++)gray[110*w+x]=90;
+  const bg=estimateBlackWhiteBackground(gray,w,h);
+  expect(normalizeBlackWhiteLuma(gray[72*w+78]/255,bg[72*w+78]/255,.5)).toBeLessThan(.15);
+  for(let x=12;x<168;x++)
+    expect(normalizeBlackWhiteLuma(gray[110*w+x]/255,bg[110*w+x]/255,.5)).toBeLessThan(.25);
 });
