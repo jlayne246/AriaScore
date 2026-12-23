@@ -8,7 +8,7 @@ test("removes a hard shadow from paper without treating staff lines as illuminat
     pixels[y*w+x]=ink?Math.round(paper*.18):paper;
   }
   const bg=estimatePaperBackground(pixels,w,h);
-  for(const x of [20,42,50,80]){
+  for(const x of [20,42,47,48,50,80]){
     const p=60*w+x,i=64*w+x;
     expect(normalizePaperLuma(pixels[p]/255,bg[p]/255)).toBeCloseTo(.96,2);
     expect(normalizePaperLuma(pixels[i]/255,bg[i]/255)).toBeLessThan(.22);
@@ -41,4 +41,25 @@ test("corrects both hard and diagonal shadows while preserving ink and allowing 
    expect(normalizePaperLuma(value,bg[p]/255,0)).toBeCloseTo(value);
    expect(normalizePaperLuma(value,bg[p]/255,.5)).toBeCloseTo((.96+value)/2,1);
  }
+});
+
+test("does not introduce rectangular illumination steps around dense notation on gradually shaded paper",()=>{
+  const w=180,h=220,pixels=new Uint8Array(w*h),paper=new Uint8Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=y*w+x;
+    paper[i]=Math.round(155+35*Math.sin(x/53+y/32)+25*Math.tanh((x+y-170)/48));
+    const ink=(x>10&&x<170&&y%12===4)||(x>=70&&x<=82&&y>=55&&y<=80);
+    pixels[i]=ink?Math.round(paper[i]*.25):paper[i];
+  }
+  const bg=estimatePaperBackground(pixels,w,h);
+  let maxStep=0,maxError=0;
+  for(let y=15;y<h-15;y++)for(let x=15;x<w-15;x++){
+    const i=y*w+x;
+    maxStep=Math.max(maxStep,Math.abs(bg[i]-bg[i+1]),Math.abs(bg[i]-bg[i+w]));
+    maxError=Math.max(maxError,Math.abs(bg[i]-paper[i]));
+  }
+  expect(maxStep).toBeLessThanOrEqual(4);
+  expect(maxError).toBeLessThanOrEqual(8);
+  const denseInk=65*w+75;
+  expect(normalizePaperLuma(pixels[denseInk]/255,bg[denseInk]/255)).toBeLessThan(.3);
 });

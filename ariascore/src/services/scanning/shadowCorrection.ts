@@ -25,11 +25,42 @@ export const PAPER_MIN_LEVEL=.24;
 export const PAPER_TARGET_LEVEL=.96;
 export function estimatePaperBackground(gray:Uint8Array,width:number,height:number):Uint8Array {
   if(width<1||height<1||gray.length!==width*height)throw new Error("Invalid illumination sample.");
-  const radius=Math.max(2,Math.round(Math.min(width,height)*.025));
-  const maxX=extrema(gray,width,height,radius,true,true);
-  const maxXY=extrema(maxX,width,height,radius,false,true);
-  const minX=extrema(maxXY,width,height,radius,true,false);
-  return extrema(minX,width,height,radius,false,false);
+  const short=Math.min(width,height);
+  const radius=Math.max(2,Math.round(short*.025));
+  const close=(r:number)=>{
+    const maxX=extrema(gray,width,height,r,true,true);
+    const maxXY=extrema(maxX,width,height,r,false,true);
+    const minX=extrema(maxXY,width,height,r,true,false);
+    return extrema(minX,width,height,r,false,false);
+  };
+  const fine=close(radius);
+  // Staff systems and dense chords can depress the small-window estimate.
+  // A second, broader estimate fills those isolated low patches, while a
+  // genuinely broad device shadow remains in both estimates.
+  const broad=close(Math.max(radius+1,Math.round(short*.05)));
+  for(let i=0;i<fine.length;i++)fine[i]=Math.max(fine[i],broad[i]);
+  // Rectangular morphological windows form plateaus in gradual lighting.
+  // Smooth those plateaus, but do not average across a real hard shadow.
+  const smoothRadius=Math.max(2,Math.round(short*.035));
+  const spatial=Array.from({length:smoothRadius+1},(_,i)=>
+    Math.exp(-.5*(i/Math.max(1,smoothRadius*.6))**2));
+  const range=Array.from({length:256},(_,i)=>i>=48?0:(1-i/48)**2);
+  const smooth=(input:Uint8Array,horizontal:boolean)=>{
+    const output=new Uint8Array(input.length);
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+      const i=y*width+x,center=input[i];
+      let sum=0,weight=0;
+      const pos=horizontal?x:y,limit=horizontal?width:height;
+      for(let t=Math.max(0,pos-smoothRadius);t<=Math.min(limit-1,pos+smoothRadius);t++){
+        const v=input[horizontal?y*width+t:t*width+x];
+        const k=spatial[Math.abs(t-pos)]*range[Math.abs(v-center)];
+        sum+=k*v;weight+=k;
+      }
+      output[i]=Math.round(sum/weight);
+    }
+    return output;
+  };
+  return smooth(smooth(fine,true),false);
 }
 // Same normalization as the shader. Bound the gain to avoid amplifying
 // noise in severely underexposed photos, and never darken a light pixel.
