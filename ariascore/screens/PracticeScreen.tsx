@@ -11,6 +11,7 @@ import { useAppTheme } from '../utils/theme/useAppTheme';
 import { AppAlert } from '../utils/appAlert';
 import type { MusicItem, MusicItemWithAllData, RootStackParamList } from '../types';
 import MusicItemCard from '../components/MusicItemCard';
+import SavedSectionsPicker from '../components/sections/SavedSectionsPicker';
 import { getMusicWithAllData, getMusicWithMetadata, initDB, openDatabase } from '../utils/database';
 import { getScoreTitle, getScoreContributors } from '../utils/library/attribution';
 import { partitionScoreTargets, targetKey, parsePracticeExcerptRange } from '../src/services/practice/target';
@@ -492,6 +493,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       {excerptScore?<PracticeFormScroll style={{maxHeight:480,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:16}}>
         <MusicItemCard item={excerptScore} practiceHeader/>
         <Body muted>Choose the pages to practise. Leave the end page blank for a single-page excerpt. This creates a separate target, not a copy of the score.</Body>
+        {excerptScore.id!=null&&<SavedSectionsPicker key={excerptScore.id} musicId={excerptScore.id} disabled={action.busy} onSelect={(section,path)=>{setExcerptName(path);setExcerptFrom(String(section.startPage));setExcerptTo(String(section.endPage));}}/>}
         <Field label="Excerpt name" value={excerptName} onChange={setExcerptName} placeholder="Optional, e.g. Fugue exposition"/>
         <View style={styles.row}><View style={{flex:1,minWidth:120}}><Field label="Start page" value={excerptFrom} onChange={setExcerptFrom} number/></View><View style={{flex:1,minWidth:120}}><Field label="End page" value={excerptTo} onChange={setExcerptTo} number placeholder="Same as start"/></View></View>
         <Body>Parts</Body><View style={styles.row}>{PARTS.map((p,i)=><Button key={p.label} label={p.label} selected={excerptPart===i} onPress={()=>setExcerptPart(i)}/>)}</View>

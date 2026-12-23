@@ -1,3 +1,4 @@
+import ScoreContentsModal from './sections/ScoreContentsModal';
 import FilteredPageImage from "./FilteredPageImage";
 import { readerPaper, readerColorMatrix, invertedInk, type ReaderPageColorMode } from "../src/services/images/colorFilters";
 import MetronomePanel from "./reader/MetronomePanel";
@@ -1267,6 +1268,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [scoreInfoVisible, setScoreInfoVisible] = useState(false);
   const [manageSetlistsVisible, setManageSetlistsVisible] = useState(false);
+  const [contentsVisible,setContentsVisible]=useState(false);
 
   const pageTurnInProgressRef = useRef(false);
 
@@ -2002,6 +2004,7 @@ const handleReaderMenuClose = () => {
     !jumpOverlayVisible &&
     !scoreInfoVisible &&
     !manageSetlistsVisible &&
+    !contentsVisible &&
     !overflowMenuOpen;
 
   const PAGE_ASPECT_RATIO = 1.414;
@@ -4525,6 +4528,7 @@ const handleDeleteBookmark = async (
                 onOpen={handleReaderMenuOpen}
                 onClose={handleReaderMenuClose}
 
+                onOpenContents={()=>setContentsVisible(true)}
                 onEditMetadata={
                   handleEditScoreMetadata
                 }
@@ -5194,6 +5198,9 @@ const handleDeleteBookmark = async (
       />
 
 
+      <ScoreContentsModal visible={contentsVisible} musicId={musicId} pageCount={totalPages} minimumPage={minimumPage} maximumPage={maximumPage}
+        onClose={()=>{setContentsVisible(false);showChromeTemporarily();}}
+        onSelect={page=>{setContentsVisible(false);goToPage(page);}}/>
       <ManageSetlistsModal
         visible={manageSetlistsVisible}
         musicId={musicId}

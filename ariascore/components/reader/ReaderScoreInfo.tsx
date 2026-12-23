@@ -58,6 +58,7 @@ interface ReaderScoreInfoProps {
   onClose?: () => void;
 
   onEditMetadata: () => void;
+  onOpenContents?: () => void;
 }
 
 const InfoSection = ({
@@ -122,6 +123,7 @@ const ReaderScoreInfo = ({
   onOpen,
   onClose,
   onEditMetadata,
+  onOpenContents,
 }: ReaderScoreInfoProps) => {
   const { width, height } =
     useWindowDimensions();
@@ -201,10 +203,12 @@ const ReaderScoreInfo = ({
   ].some((value) => Boolean(value?.trim()));
 
   const handleSelect = (
-    action: "edit-metadata"
+    action: "edit-metadata" | "contents"
   ) => {
     if (action === "edit-metadata") {
       onEditMetadata();
+    } else if (action === 'contents') {
+      onOpenContents?.();
     }
   };
 
@@ -489,6 +493,13 @@ const ReaderScoreInfo = ({
             {/* ACTIONS */}
 
             <View style={styles.actions}>
+              {!!onOpenContents&&<MenuOption value="contents" customStyles={{optionWrapper:{padding:0}}}>
+                <View style={styles.actionRow}>
+                  <Ionicons name="list-outline" size={23} color={colors.accent}/>
+                  <Text style={[styles.actionLabel,{color:colors.accent}]}>Contents</Text>
+                  <Ionicons name="chevron-forward" size={17} color={colors.tertiaryText}/>
+                </View>
+              </MenuOption>
               <MenuOption
                 value="edit-metadata"
                 customStyles={{

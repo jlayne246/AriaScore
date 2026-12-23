@@ -47,6 +47,7 @@ type MetadataEditorProps = {
 
   onManageSetlists: () => void;
   canManageSetlists: boolean;
+  onManageContents?: () => void;
 };
 
 const MetadataEditor = ({
@@ -59,7 +60,8 @@ const MetadataEditor = ({
   onAddLabel,
   onSelectGenre,
   onManageSetlists,
-  canManageSetlists
+  canManageSetlists,
+  onManageContents,
 }: MetadataEditorProps) => {
   const { colors } = useAppTheme();
   const optionStyle = (selected: boolean) => ({
@@ -473,6 +475,15 @@ const MetadataEditor = ({
 
       <Text className="text-sm font-semibold mt-3 mb-1" style={{ color: colors.text }}>ORGANISATION</Text>
       <View className="h-px my-2" style={{ backgroundColor: colors.separator }} />
+
+      <View className="my-3">
+        <Text className="text-base font-medium mb-2" style={{color:colors.text}}>Contents</Text>
+        <TouchableOpacity accessibilityRole="button" disabled={!onManageContents} onPress={onManageContents} style={{backgroundColor:colors.surface,borderWidth:1,borderColor:colors.border,borderRadius:10,padding:14,flexDirection:'row',alignItems:'center',gap:12,opacity:onManageContents?1:.5}}>
+          <Ionicons name="list-outline" size={22} color={colors.accent}/>
+          <View style={{flex:1}}><Text style={{fontSize:16,fontWeight:'600',color:colors.text}}>Manage contents</Text><Text style={{fontSize:13,color:colors.secondaryText,marginTop:3}}>{onManageContents?'Define works, movements and passages':'Save this score before defining its contents'}</Text></View>
+          <Ionicons name="chevron-forward" size={20} color={colors.tertiaryText}/>
+        </TouchableOpacity>
+      </View>
 
       {/* setlists */}
         <View className="my-3">
