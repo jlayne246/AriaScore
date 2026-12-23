@@ -40,6 +40,8 @@ interface ScoreInformation {
   arranger?: string;
   editor?: string;
   publisher?: string;
+  key_signature?: string;
+  time_signature?: string;
   notes?: string;
   labels?: string[];
 }
@@ -198,6 +200,8 @@ const ReaderScoreInfo = ({
     score.arranger,
     score.editor,
     score.publisher,
+    score.key_signature,
+    score.time_signature,
   ].some((value) => Boolean(value?.trim()));
 
   const handleSelect = (
@@ -399,6 +403,8 @@ const ReaderScoreInfo = ({
                       label="Publisher"
                       value={score.publisher}
                     />
+                    <MetadataRow label="Key signatures" value={score.key_signature}/>
+                    <MetadataRow label="Time signatures" value={score.time_signature}/>
                   </>
                 ) : (
                   <Text style={styles.emptyText}>

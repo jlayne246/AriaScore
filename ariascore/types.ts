@@ -157,6 +157,8 @@ export type ScoreMetadata = {
   editor?: string;
   arranger?: string;
   publisher?: string;
+  key_signature?: string;
+  time_signature?: string;
   notes?: string;
   labels?: string[];
 };

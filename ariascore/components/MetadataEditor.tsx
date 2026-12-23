@@ -24,6 +24,7 @@ import {
   metadataExists,
   getSetlistEntriesForMusicInSetlist
 } from '../utils/database';
+import SignatureEditor from './SignatureEditor';
 import ManageSetlistsModal from './ManageSetlistsModal'
 import AriaScorePdfRenderer from '../native/AriaScorePdfRenderer';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
@@ -66,154 +67,6 @@ const MetadataEditor = ({
     backgroundColor: selected ? colors.selectedBackground : colors.surface,
     borderColor: selected ? colors.accent : colors.border,
   });
-  const [showAllKeyOptions, setShowAllKeyOptions] =
-    useState(false);
-
-  const [showAllTimeOptions, setShowAllTimeOptions] =
-    useState(false);
-
-  const [showNewSetlistForm, setShowNewSetlistForm] =
-    useState(false);
-
-  const [newSetlistText, setNewSetlistText] =
-    useState("");
-
-  const keySignatures = [
-      // Major
-      "C major",
-      "G major",
-      "D major",
-      "A major",
-      "E major",
-      "B major",
-      "F# major",
-      "C# major",
-      "F major",
-      "Bb major",
-      "Eb major",
-      "Ab major",
-      "Db major",
-      "Gb major",
-      "Cb major",
-  
-      // Minor
-      "A minor",
-      "E minor",
-      "B minor",
-      "F# minor",
-      "C# minor",
-      "G# minor",
-      "D# minor",
-      "A# minor",
-      "D minor",
-      "G minor",
-      "C minor",
-      "F minor",
-      "Bb minor",
-      "Eb minor",
-      "Ab minor",
-    ];
-  
-    const timeSignatures = [
-      // Cut time
-      "2/2",
-      "3/2",
-      "4/2",
-      "5/2",
-      "6/2",
-  
-      // Simple
-      "2/4",
-      "3/4",
-      "4/4",
-      "5/4",
-      "6/4",
-  
-      // Compound
-      "3/8",
-      "6/8",
-      "9/8",
-      "12/8",
-  
-      // Common asymmetrical
-      "5/8",
-      "7/8",
-      "7/4",
-      "8/8",
-      "10/8",
-      "11/8",
-      "13/8",
-  
-      // Less common
-      "15/8",
-      "5/16",
-      "7/16",
-      "9/16",
-      "12/16",
-    ];
-  
-    const isCustomValue = (value: string, options: string[]) =>
-    typeof value === "string" && value.trim() !== "" && !options.includes(value.trim());
-
-  const handleAddSetlist = () => {
-    const name = newSetlistText.trim();
-
-    if (!name) return;
-
-    setNewSetlistText("");
-    setShowNewSetlistForm(false);
-  };
-
-  const renderQuickSelectButtons = (
-      options: string[],
-      field: keyof typeof formData,
-      showAllOptions: boolean,
-      setShowAllOptions: React.Dispatch<React.SetStateAction<boolean>>
-    ) => {
-      const currentValue = String(formData[field] ?? "");
-      const visibleOptions = showAllOptions ? options : options.slice(0, 5);
-      const hiddenCount = options.length - visibleOptions.length;
-      const isCustom = isCustomValue(currentValue, options);
-  
-      return (
-        <View className="flex-row flex-wrap mt-2">
-          {visibleOptions.map(option => (
-            <TouchableOpacity
-              key={option}
-              className="border rounded-md py-1.5 px-2.5 mr-2 mb-2"
-              style={optionStyle(currentValue === option)}
-              onPress={() => setFormData(prev => ({ ...prev, [field]: option }))}
-            >
-              <Text
-                style={{ fontSize: 14, includeFontPadding: true, color: currentValue === option ? colors.accent : colors.text }}
-              >
-                {option}
-              </Text>
-            </TouchableOpacity>
-          ))}
-  
-          {!showAllOptions && hiddenCount > 0 && (
-            <TouchableOpacity className="border rounded-md py-1.5 px-2.5 mr-2 mb-2" style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
-              onPress={() => setShowAllOptions(true)}
-            >
-              <Text className="text-sm" style={{ color: colors.text }}>More...</Text>
-            </TouchableOpacity>
-          )}
-  
-          {showAllOptions && isCustom && (
-            <TouchableOpacity
-              className="border rounded-md py-1.5 px-2.5 mr-2 mb-2"
-              style={optionStyle(isCustom)}
-            >
-              <Text className="text-sm" style={{ color: isCustom ? colors.accent : colors.text }}>
-                {isCustom ? `Custom: ${currentValue}` : "Custom"}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      );
-    };
-
   return (
     <ScrollView
       className="flex-1 px-5"
@@ -396,62 +249,8 @@ const MetadataEditor = ({
         </View>
       </View>
 
-      {formData.document_type === "Single Work" && (
-        <>
-          {/* Key Signature */}
-          <View className="my-3">
-            <Text className="text-base font-medium mb-2" style={{ color: colors.text }}>Key Signature</Text>
-            <TextInput
-              cursorColor={colors.accent}
-              selectionColor={colors.accent}
-              className="border rounded-lg px-4 py-3 text-base" style={{ backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }}
-              value={formData.key_signature}
-              onChangeText={(text) => setFormData(prev => ({ ...prev, key_signature: text }))}
-              placeholder="Select or enter key signature"
-              placeholderTextColor={colors.tertiaryText}
-            />
-            {renderQuickSelectButtons(
-              keySignatures,
-              'key_signature',
-              showAllKeyOptions,
-              setShowAllKeyOptions
-            )}
-            {isCustomValue(formData.key_signature, keySignatures) && (
-              <Text className="text-xs mt-1" style={{ color: colors.accent }}>
-                Custom key signature will be saved for this score.
-              </Text>
-            )}
-          </View>
-
-          {/* Time Signature */}
-          <View className="my-3">
-            <Text className="text-base font-medium mb-2" style={{ color: colors.text }}>Time Signature</Text>
-            <TextInput
-              cursorColor={colors.accent}
-              selectionColor={colors.accent}
-              className="border rounded-lg px-4 py-3 text-base" style={{ backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }}
-              value={formData.time_signature}
-              onChangeText={(text) => setFormData(prev => ({ ...prev, time_signature: text }))}
-              placeholder="Select or enter time signature"
-              placeholderTextColor={colors.tertiaryText}
-            />
-            {renderQuickSelectButtons(
-              timeSignatures,
-              'time_signature',
-              showAllTimeOptions,
-              setShowAllTimeOptions
-            )}
-
-            {isCustomValue(formData.time_signature, timeSignatures) && (
-              <Text className="text-xs mt-1" style={{ color: colors.accent }}>
-                Custom time signature will be saved for this score.
-              </Text>
-            )}
-          </View>
-        </>
-      )}
-
-      
+      <SignatureEditor kind="key" value={formData.key_signature} onChange={key_signature=>setFormData(prev=>({...prev,key_signature}))}/>
+      <SignatureEditor kind="time" value={formData.time_signature} onChange={time_signature=>setFormData(prev=>({...prev,time_signature}))}/>
 
       <Text className="text-sm font-semibold mt-3 mb-1" style={{ color: colors.text }}>DOCUMENT</Text>
       <View className="h-px my-2" style={{ backgroundColor: colors.separator }} />

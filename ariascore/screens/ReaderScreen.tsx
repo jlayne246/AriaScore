@@ -335,6 +335,8 @@ const ReaderScreen = ({
                     arranger: music?.arranger ?? "",
                     editor: music?.editor ?? "",
                     publisher: music?.publisher ?? "",
+                    key_signature: music?.key_signature ?? "",
+                    time_signature: music?.time_signature ?? "",
                     notes: music?.notes ?? "",
                     labels: music?.labels ?? [],
                 }}
