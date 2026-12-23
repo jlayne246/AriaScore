@@ -34,3 +34,14 @@ export function partitionScoreTargets<T extends { music_id: number; identity_key
   }
   return {whole,subTargets};
 }
+
+/** A blank end page means a single-page excerpt; all values use PDF page numbers. */
+export function parsePracticeExcerptRange(from: string, to: string, pageCount: number): {start:number;end:number} {
+  const first=from.trim(), last=to.trim()||first;
+  if(!/^\d+$/.test(first)||!/^\d+$/.test(last))
+    throw new Error('Enter whole page numbers for the excerpt.');
+  const start=Number(first),end=Number(last);
+  if(!validPracticeRange(start,end,pageCount))
+    throw new Error('Choose an inclusive page range within this score.');
+  return {start,end};
+}

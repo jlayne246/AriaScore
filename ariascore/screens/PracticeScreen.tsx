@@ -13,7 +13,7 @@ import type { MusicItem, MusicItemWithAllData, RootStackParamList } from '../typ
 import MusicItemCard from '../components/MusicItemCard';
 import { getMusicWithAllData, getMusicWithMetadata, initDB, openDatabase } from '../utils/database';
 import { getScoreTitle, getScoreContributors } from '../utils/library/attribution';
-import { partitionScoreTargets, targetKey } from '../src/services/practice/target';
+import { partitionScoreTargets, targetKey, parsePracticeExcerptRange } from '../src/services/practice/target';
 import { calendarDays, calendarDayLabel as dayLabel, calendarMonthLabel, groupByDay, monthOf, shiftMonth } from '../src/services/practice/calendar';
 import * as reps from '../src/services/practice/repertoires';
 import type { RepertoireData, RepertoireKind, PracticeSetlist } from '../src/services/practice/repertoires';
@@ -172,7 +172,7 @@ function ScoreTargetRows({targets,renderTarget,showEmpty=false}:{targets:Target[
   return <View style={{gap:5}}>
     {whole.map(renderTarget)}
     {(subTargets.length>0||showEmpty)&&<View style={{gap:4,borderTopWidth:whole.length?StyleSheet.hairlineWidth:0,borderTopColor:colors.separator,paddingTop:whole.length?7:0}}>
-      <Text style={{fontSize:13,fontWeight:'600',color:colors.secondaryText}}>Sub-targets</Text>
+      <Text style={{fontSize:13,fontWeight:'600',color:colors.secondaryText}}>{whole.length?'Sub-targets':'Excerpts and parts'}</Text>
       {subTargets.length>0?<View style={{gap:4,borderLeftWidth:2,borderLeftColor:colors.separator,paddingLeft:9}}>{subTargets.map(renderTarget)}</View>:<Body muted>No passages or parts added yet.</Body>}
     </View>}
   </View>;
@@ -263,6 +263,11 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const [repDeadline,setRepDeadline]=useState(''),[repPriority,setRepPriority]=useState<Priority>('normal'),[repMinutes,setRepMinutes]=useState('30');
   const [pending,setPending]=useState<Session|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState<string|null>(null);
   const [adding,setAdding]=useState(false),[search,setSearch]=useState(''),[query,setQuery]=useState(''),[filter,setFilter]=useState<'Active'|'Archived'>('Active');
+  const [addMode,setAddMode]=useState<'Whole score'|'Excerpt'>('Whole score');
+  const [excerptScore,setExcerptScore]=useState<MusicItemWithAllData|null>(null);
+  const [excerptName,setExcerptName]=useState(''),[excerptFrom,setExcerptFrom]=useState(''),[excerptTo,setExcerptTo]=useState(''),[excerptPart,setExcerptPart]=useState(0);
+  const openLibraryPicker=(mode:'Whole score'|'Excerpt'='Whole score')=>{setSearch('');setAddMode(mode);setExcerptScore(null);setAdding(true);};
+  const chooseExcerpt=(score:MusicItemWithAllData)=>{Keyboard.dismiss();setExcerptName('');setExcerptFrom('');setExcerptTo('');setExcerptPart(0);setExcerptScore(score);};
   const [planOpen,setPlanOpen]=useState(false),[plan,setPlan]=useState<{day:string;repertoireId?:string;mode?:string;items:{targetId:string;entryLabel?:string;minutes:string;sessionId?:string;skipped?:boolean}[]}|null>(null);
   const [calendarDay,setCalendarDay]=useState(practice.localToday),[calendarMonth,setCalendarMonth]=useState(()=>monthOf(practice.localToday())),[upcomingCount,setUpcomingCount]=useState(7);
   const [preferences,setPreferences]=useState(defaultPracticePreferences);
@@ -306,6 +311,19 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       await reps.addMember(collection.id,t.id);await refresh();
     }
     Keyboard.dismiss();setAdding(false);if(!collection){setSelectedRep('all');setFilter('Active');profile(t);}
+  });
+  const addExcerpt=()=>void action.run(async()=>{
+    if(!excerptScore||excerptScore.id==null)throw new Error('Select a local score.');
+    const s=excerptScore;
+    const score:Score={id:s.id!,title:s.title,uri:s.uri,composer:s.metadata?.composer??null,page_count:s.metadata?.page_count??null};
+    const pages=await AriaScorePdfRenderer.getPageCount(score.uri);
+    const {start,end}=parsePracticeExcerptRange(excerptFrom,excerptTo,pages);
+    const parts=PARTS[excerptPart];
+    const defaultName=[start===end?`Page ${start}`:`Pages ${start}–${end}`,parts.ids?parts.label:null].filter(Boolean).join(' · ');
+    const t=await practice.createTarget(score,excerptName.trim()||defaultName,start,end,parts.ids,pages);
+    if(collection&&collection.kind!=='linked'){await reps.addMember(collection.id,t.id);await refresh();}
+    Keyboard.dismiss();setExcerptScore(null);setAdding(false);
+    if(!collection){setSelectedRep('all');setFilter('Active');setQuery('');profile(t);}
   });
   const monday=addDays(today,-((new Date().getDay()+6)%7));
   const completed=useMemo(()=>groupByDay(logs,s=>s.completed_at?practice.localToday(new Date(s.completed_at)):''),[logs]);
@@ -386,7 +404,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
         {(collection||allView)&&<IconAction icon="chevron-back" label="Back to repertoires" onPress={backToRepertoires}/>}
         <View style={{flex:1}}><Heading>{collection?.name??(allView?'All practice targets':'Repertoire')}</Heading>{collection&&<Body muted>{collection.kind==='linked'?'Linked setlist':collection.kind==='imported'?'Imported setlist':'Custom repertoire'}{collection.archived?' · Archived':''}</Body>}</View>
         {collection&&<IconAction icon="settings-outline" label="Repertoire settings" onPress={()=>{setRepName(collection.name);setRepPriority(collection.priority);setRepDeadline(collection.deadline_on??'');setRepMinutes(String(collection.planned_minutes));setEditRep(true);}}/>}
-        {(!collection||collection.kind!=='linked'&&!collection.archived)&&<IconAction icon="add-circle-outline" label={collection?'Add to repertoire':'Add to practice'} onPress={()=>{if(allView){setSearch('');setAdding(true);}else setAddMenu(true);}}/>}
+        {(!collection||collection.kind!=='linked'&&!collection.archived)&&<IconAction icon="add-circle-outline" label={collection?'Add to repertoire':'Add to practice'} onPress={()=>{if(allView)openLibraryPicker();else setAddMenu(true);}}/>}
       </View>
       {!collection&&<>
         <Field label={allView?'Search targets':'Search repertoire'} value={query} onChange={v=>{setQuery(v);setVisibleCount(24);}} placeholder={allView?'Score, composer or target':'Repertoire, score, composer or target'}/>
@@ -436,7 +454,8 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       </>}
     </>}
     {addMenu&&<Sheet title={collection?'Add to repertoire':'Add to practice'} onClose={()=>setAddMenu(false)}>
-      <Button label="Add individual score from library" onPress={()=>{setAddMenu(false);setSearch('');setAdding(true);}}/>
+      <Button label="Add whole score from library" onPress={()=>{setAddMenu(false);openLibraryPicker();}}/>
+      <Button label="Add excerpt from library" onPress={()=>{setAddMenu(false);openLibraryPicker('Excerpt');}}/>
       {collection?<Button label="Add existing practice targets" onPress={()=>{setAddMenu(false);setMemberQuery('');setMemberPicker(true);}}/>:<>
         <Button label="Link or import a setlist" onPress={()=>{setAddMenu(false);setKind('linked');setSource(null);setRepName('');setCreateRep(true);}}/>
         <Button label="Create custom repertoire" onPress={()=>{setAddMenu(false);setKind('custom');setSource(null);setRepName('');setCreateRep(true);}}/>
@@ -469,7 +488,17 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
     </PracticeFormScroll></Sheet>}
     {tab==='History'&&<><Heading>Practice history</Heading>{logs.length?groupBy(logs,s=>s.completed_at?practice.localToday(new Date(s.completed_at)):'').map(([day,items])=><Card key={day}><View style={styles.line}><View style={{flex:1}}><Heading>{day?dayLabel(String(day)):'Unknown date'}</Heading></View><Body muted>{practiceTime(items.reduce((n,s)=>n+s.active_seconds,0))}</Body></View>{items.map(s=><View key={s.id} style={{gap:4,paddingVertical:10,borderTopWidth:StyleSheet.hairlineWidth,borderColor:colors.separator}}><Text style={{fontSize:16,color:colors.text,fontWeight:'700'}}>{s.score_title}</Text><Body>{s.target_label} · {duration(s.active_seconds)} · {s.outcome?OUTCOME_LABELS[s.outcome]:''}</Body><Body muted>{s.completed_at?new Date(s.completed_at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):''}{s.achieved_tempo?` · ${s.achieved_tempo} BPM`:''}</Body>{!!s.notes&&<Body>{s.notes}</Body>}</View>)}</Card>):<Card><Body muted>No completed sessions yet.</Body></Card>}</>}
     </>}
-    {adding&&<Sheet title="Add from library" onClose={()=>setAdding(false)}>
+    {adding&&<Sheet title={excerptScore?'Create practice excerpt':'Add from library'} onClose={()=>{if(!action.busy){setAdding(false);setExcerptScore(null);}}}>
+      {excerptScore?<PracticeFormScroll style={{maxHeight:480,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:16}}>
+        <MusicItemCard item={excerptScore} practiceHeader/>
+        <Body muted>Choose the pages to practise. Leave the end page blank for a single-page excerpt. This creates a separate target, not a copy of the score.</Body>
+        <Field label="Excerpt name" value={excerptName} onChange={setExcerptName} placeholder="Optional, e.g. Fugue exposition"/>
+        <View style={styles.row}><View style={{flex:1,minWidth:120}}><Field label="Start page" value={excerptFrom} onChange={setExcerptFrom} number/></View><View style={{flex:1,minWidth:120}}><Field label="End page" value={excerptTo} onChange={setExcerptTo} number placeholder="Same as start"/></View></View>
+        <Body>Parts</Body><View style={styles.row}>{PARTS.map((p,i)=><Button key={p.label} label={p.label} selected={excerptPart===i} onPress={()=>setExcerptPart(i)}/>)}</View>
+        <Button label="Create excerpt target" selected disabled={action.busy||!excerptFrom.trim()} onPress={addExcerpt}/>
+        <Button label="Choose another score" disabled={action.busy} onPress={()=>{Keyboard.dismiss();setExcerptScore(null);}}/>
+      </PracticeFormScroll>:<>
+      <Options values={['Whole score','Excerpt'] as ('Whole score'|'Excerpt')[]} value={addMode} onChange={setAddMode}/>
       <Field label="Search scores" value={search} onChange={setSearch} placeholder="Title, composer or arranger"/>
       <FlatList
         style={{maxHeight:Math.min(640,height*.62),flexShrink:1}}
@@ -479,6 +508,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
         ItemSeparatorComponent={()=> <View style={{height:8}}/>}
         ListEmptyComponent={<Body muted>{scores.length?'No matching local scores.':'No local scores in your library.'}</Body>}
         renderItem={({item:s})=>{
+          if(addMode==='Excerpt')return <MusicItemCard item={s} pickerAction={{label:'Excerpt',icon:'copy-outline',accessibilityLabel:'Create excerpt from '+getScoreTitle(s),onPress:()=>chooseExcerpt(s),disabled:action.busy}}/>;
           const existing=s.id==null?undefined:wholeTargets.get(targetKey({musicId:s.id,segmentId:null,partIds:null}));
           const added=existing&&!existing.archived&&(!collection||collection.members.some(m=>m.target_id===existing.id));
           return <MusicItemCard item={s} pickerAction={{
@@ -489,6 +519,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
           }}/>;
         }}
       />
+      </>}
     </Sheet>}
     {planOpen&&plan&&<Sheet title={plan.mode??"Today's practice session"} onClose={()=>setPlanOpen(false)}><PracticeFormScroll style={{maxHeight:480,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:16}}>
       <Card>{planGroup&&<Heading>{planGroup.name}</Heading>}<Body muted>{planCompleted} of {plan.items.length} activities completed</Body><Heading>{practiceTime(planActual)} / {planMinutes} min</Heading><Bar fraction={planMinutes?planActual/(planMinutes*60):0}/></Card>

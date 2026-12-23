@@ -581,3 +581,8 @@ The current app manifest/dependencies do not expose a notification module. Evalu
 
 Navigation, grouped settings and initial persisted custom schemes are implemented with scheduler tests and preview/commit parity; next implement actual opt-in local notifications when a compatible native build is planned. Keep the FSRS-inspired engine in the research track from section 16 until shadow validation justifies enabling it as a scheduling mode.
 
+## 18. Direct excerpt targets (2026-12-23)
+
+The Practice Library picker supports Whole score and Excerpt modes. A musician can select a local score, enter inclusive PDF page numbers (blank end means a single page), optionally name the excerpt and choose parts. The actual PDF page count is verified before saving. The excerpt is created directly as a scheduled target without creating a whole-score target or copying the PDF. Identical score/range/part identities reuse or restore their existing target rather than duplicating its history. Custom or imported repertoires can include individual excerpts; linked setlists retain their source-based membership. The existing profile-based Add sub-target workflow remains available.
+
+Device validation is pending.
