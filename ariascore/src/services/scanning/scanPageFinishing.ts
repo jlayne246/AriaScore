@@ -1,18 +1,23 @@
 import {Skia,AlphaType,ColorType,TileMode,FilterMode,MipmapMode,type SkShader} from "@shopify/react-native-skia";
-import {edgeCleanupMask,estimatePageCurve} from "./pageFinishing";
+import {edgeCleanupMask,estimatePageMesh} from "./pageFinishing";
 
 const finishSource=`
 uniform shader source;
 uniform shader mask;
 uniform float2 size;
 uniform float2 analysisSize;
-uniform float2 curve;
+uniform float3 topCurve;
+uniform float3 middleCurve;
+uniform float3 bottomCurve;
 half4 main(float2 p) {
   float2 uv=p/size;
   float t=uv.x-0.5;
   // Keep the very top and bottom anchored to avoid losing margins.
   float taper=smoothstep(0.0,0.09,uv.y)*smoothstep(0.0,0.09,1.0-uv.y);
-  uv.y+=taper*(curve.x*t+curve.y*t*t);
+  float3 curve = uv.y < 0.5
+    ? mix(topCurve,middleCurve,smoothstep(0.22,0.5,uv.y))
+    : mix(middleCurve,bottomCurve,smoothstep(0.5,0.78,uv.y));
+  uv.y+=taper*dot(curve,float3(t,t*t,t*t*t));
   half4 c=source.eval(uv*size);
   float clean=smoothstep(0.16,0.85,float(mask.eval(uv*analysisSize).r));
   return mix(c,half4(1.0),clean);
@@ -43,8 +48,9 @@ export function withPageFinishing<T>(analysis:SkShader,source:SkShader,aw:number
     }finally{paint.dispose();}
   }finally{surface.dispose();}
   if(!gray)return draw(shadow,source);
-  const mask=edgeCleanupMask(gray,aw,ah),curve=estimatePageCurve(gray,aw,ah);
-  if(!curve&&!mask.some(Boolean))return draw(shadow,source);
+  const mask=edgeCleanupMask(gray,aw,ah),mesh=estimatePageMesh(gray,aw,ah);
+  if(!mesh&&!mask.some(Boolean))return draw(shadow,source);
+  const curves=mesh?mesh.flatMap(q=>[q.linear,q.bow,q.cubic]):Array(9).fill(0);
   const rgba=new Uint8Array(mask.length*4);
   for(let i=0;i<mask.length;i++){rgba[i*4]=rgba[i*4+1]=rgba[i*4+2]=mask[i];rgba[i*4+3]=255;}
   const data=Skia.Data.fromBytes(rgba);
@@ -57,9 +63,9 @@ export function withPageFinishing<T>(analysis:SkShader,source:SkShader,aw:number
         const effect=Skia.RuntimeEffect.Make(finishSource);
         if(!effect)return draw(shadow,source);
         try{
-          const full=effect.makeShaderWithChildren([w,h,aw,ah,curve?.linear??0,curve?.bow??0],[source,maskShader]);
+          const full=effect.makeShaderWithChildren([w,h,aw,ah,...curves],[source,maskShader]);
           try{
-            const small=effect.makeShaderWithChildren([sw,sh,aw,ah,curve?.linear??0,curve?.bow??0],[shadow,maskShader]);
+            const small=effect.makeShaderWithChildren([sw,sh,aw,ah,...curves],[shadow,maskShader]);
             try{return draw(small,full);}finally{small.dispose();}
           }finally{full.dispose();}
         }finally{effect.dispose();}
@@ -67,3 +73,4 @@ export function withPageFinishing<T>(analysis:SkShader,source:SkShader,aw:number
     }finally{image.dispose();}
   }finally{data.dispose();}
 }
+

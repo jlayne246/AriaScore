@@ -12,7 +12,7 @@ import type {CropQuad} from "../../src/services/scanning/cropGeometry";
 import ScanCropEditor from "./ScanCropEditor";
 import ScanGridThumbnail, { type ThumbnailCache } from "./ScanGridThumbnail";
 import { Image as ExpoImage } from "expo-image";
-import { scanFilters, defaultScanFilterStrength, type ScanFilter } from "../../src/services/images/colorFilters";
+import { scanFilters, visibleScanFilters, defaultScanFilterStrength, type ScanFilter } from "../../src/services/images/colorFilters";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, Animated, AppState, Dimensions, FlatList, Image, Modal, Platform, ScrollView,
@@ -480,7 +480,7 @@ function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetak
           {count>1&&<TouchableOpacity accessibilityRole="button" disabled={disabled} onPress={onApplyAll} style={{paddingVertical:6}}><Text style={{color:colors.accent,fontSize:12,fontWeight:"600"}}>Apply to all</Text></TouchableOpacity>}
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{paddingHorizontal:12,gap:8,flexGrow:1,justifyContent:!compactLandscape&&screenWidth>=460?"center":"flex-start"}} keyboardShouldPersistTaps="handled">
-          {scanFilters.map(option=>{
+          {visibleScanFilters(filter).map(option=>{
             const selected=filter===option.value;
             return <TouchableOpacity key={option.value} accessibilityRole="radio" accessibilityLabel={option.label} accessibilityState={{checked:selected}} disabled={disabled}
               onPress={()=>{setBefore(false);if(!selected)onFilter(option.value,defaultScanFilterStrength(option.value));}}
@@ -488,7 +488,7 @@ function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetak
               <View pointerEvents="none" style={{width:64,height:66,backgroundColor:colors.surfaceSecondary,borderRadius:5,overflow:"hidden"}}>
                 {readyTiles===tileKey?<ScanGridThumbnail page={{...page,filter:option.value,intensity:defaultScanFilterStrength(option.value)}} width={64} height={66} maxEdge={144} cache={filterCache.current}/>:<ActivityIndicator size="small" color={colors.secondaryText} style={{flex:1}}/>}
               </View>
-              <Text numberOfLines={1} style={{color:selected?colors.accent:colors.text,fontSize:11,fontWeight:selected?"700":"500",textAlign:"center"}}>{option.label==="Black & white"?"B&W":option.value==="shadows"?"Shadows":option.label}</Text>
+              <Text numberOfLines={1} style={{color:selected?colors.accent:colors.text,fontSize:11,fontWeight:selected?"700":"500",textAlign:"center"}}>{option.label==="Black & white"?"B&W":option.label}</Text>
             </TouchableOpacity>;
           })}
         </ScrollView>
@@ -862,5 +862,6 @@ const styles = StyleSheet.create({
   captureCount: { position:"absolute", top:-5, right:-9, minWidth:23, height:20, borderRadius:10, paddingHorizontal:4, borderWidth:1.5, alignItems:"center", justifyContent:"center" },
   shutter: { borderWidth:2, justifyContent:"center", alignItems:"center" },
 });
+
 
 

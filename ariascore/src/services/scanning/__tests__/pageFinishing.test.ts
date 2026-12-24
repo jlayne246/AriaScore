@@ -1,4 +1,4 @@
-import {edgeCleanupMask,estimatePageCurve} from "../pageFinishing";
+import {edgeCleanupMask,estimatePageCurve,estimatePageMesh} from "../pageFinishing";
 const w=440,h=640;
 function fixture(bow=0,linear=0,edge=false){
   const a=new Uint8Array(w*h);
@@ -42,4 +42,37 @@ test("does not warp flat, tilted or featureless pages",()=>{
   expect(estimatePageCurve(fixture(),w,h)).toBeUndefined();
   expect(estimatePageCurve(fixture(0,.02),w,h)).toBeUndefined();
   expect(estimatePageCurve(new Uint8Array(w*h).fill(120),w,h)).toBeUndefined();
+});
+
+
+test("cleans a sustained wide background edge but preserves handwritten margin marks",()=>{
+  const a=fixture();
+  for(let y=0;y<h;y++)for(let x=w-20-Math.floor(y/160);x<w;x++)a[y*w+x]=12;
+  for(let x=200;x<w;x++)for(let y=0;y<20+Math.floor((x-200)/40);y++)a[y*w+x]=12;
+  const mask=edgeCleanupMask(a,w,h);
+  expect(mask[300*w+w-15]).toBe(255);
+  expect(mask[8*w+300]).toBe(255);
+  expect(mask[300*w+w-35]).toBe(0);
+  expect(mask[45*w+50]).toBe(0);
+});
+function ruledPage(curved:boolean){
+  const a=new Uint8Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const t=x/(w-1)-.5, v=y/h;
+    // Bend in opposite directions above and below the page midpoint,
+    // with a stronger localized deformation at the right-hand spine.
+    const bend=curved?h*((.5-v)*.15*t*t+(.5-v)*.18*t*t*t):0;
+    const yy=y-bend,dist=Math.abs(yy-19*Math.round(yy/19));
+    const paper=190-30*x/w-((x>100&&x<225&&y>150&&y<470)?28:0);
+    a[y*w+x]=Math.round(paper-23*Math.max(0,1-dist/1.4));
+  }
+  return a;
+}
+test("regional mesh detects faint curved notebook lines without flattening straight ruled paper",()=>{
+  const curved=estimatePageMesh(ruledPage(true),w,h);
+  expect(curved).toBeDefined();
+  expect(curved![0].bow>0).toBe(true);
+  expect(curved![2].bow<0).toBe(true);
+  expect(estimatePageMesh(ruledPage(false),w,h)).toBeUndefined();
+  expect(estimatePageMesh(new Uint8Array(w*h).fill(120),w,h)).toBeUndefined();
 });

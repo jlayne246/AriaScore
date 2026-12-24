@@ -1,5 +1,5 @@
 import {Skia,AlphaType,ColorType,TileMode,FilterMode,MipmapMode,type SkShader} from "@shopify/react-native-skia";
-import {estimatePaperBackground,estimateBlackWhiteBackground,PAPER_MIN_LEVEL,PAPER_TARGET_LEVEL,BW_MIN_PAPER_LEVEL,BW_WHITE_POINT} from "./shadowCorrection";
+import {estimateBlackWhiteBackground,PAPER_MIN_LEVEL,PAPER_TARGET_LEVEL,BW_MIN_PAPER_LEVEL,BW_WHITE_POINT} from "./shadowCorrection";
 
 // The low-resolution background is generated in the final page's coordinates
 // (after perspective correction) so desk pixels outside the crop do not
@@ -64,7 +64,9 @@ export function withShadowCorrection<T>(analysis:SkShader,source:SkShader,aw:num
       }finally{snapshot.dispose();}
     }finally{paint.dispose();}
   }finally{sample.dispose();}
-  const background=blackWhiteStrength===undefined?estimatePaperBackground(gray,aw,ah):estimateBlackWhiteBackground(gray,aw,ah);
+  // All cleaned presets benefit from the locally supported paper map.
+  // The contrast curve remains independently specific to each preset.
+  const background=estimateBlackWhiteBackground(gray,aw,ah);
   const rgba=new Uint8Array(background.length*4);
   for(let i=0;i<background.length;i++){rgba[i*4]=rgba[i*4+1]=rgba[i*4+2]=background[i];rgba[i*4+3]=255;}
   const data=Skia.Data.fromBytes(rgba);
@@ -84,4 +86,5 @@ export function withShadowCorrection<T>(analysis:SkShader,source:SkShader,aw:num
     }finally{image.dispose();}
   }finally{data.dispose();}
 }
+
 

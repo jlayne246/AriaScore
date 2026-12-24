@@ -2,12 +2,19 @@ export type ScanFilter = "original" | "grayscale" | "enhanced" | "blackWhite" | 
 export type ReaderPageColorMode = "normal" | "sepia" | "inverted";
 export const scanFilters: { value: ScanFilter; label: string }[] = [
   { value: "original", label: "Original" },
-  { value: "grayscale", label: "Grayscale" },
-  { value: "enhanced", label: "Enhanced" },
+  { value: "grayscale", label: "Grayscale (legacy)" },
+  { value: "enhanced", label: "Enhanced (legacy)" },
   { value: "blackWhite", label: "Black & white" },
-  { value: "music", label: "Music" },
-  { value: "shadows", label: "Remove shadows" },
+  { value: "music", label: "Grayscale" },
+  { value: "shadows", label: "Colour" },
 ];
+// Keep old IDs/rendering for existing scan sessions. New choices expose
+// only four distinct results; show a legacy selection only if already active.
+export function visibleScanFilters(active:ScanFilter="original"){
+  const order:ScanFilter[]=["original","shadows","music","blackWhite"];
+  if(!order.includes(active))order.push(active);
+  return order.map(value=>scanFilters.find(item=>item.value===value)!);
+}
 export const readerColorModes: { value: ReaderPageColorMode; label: string; paper: string }[] = [
   { value: "normal", label: "Original", paper: "#ffffff" },
   { value: "sepia", label: "Sepia", paper: "#f8f0df" },
@@ -55,3 +62,4 @@ export function invertedInk(color: string): string {
   if (rgb[0]*0.2126+rgb[1]*0.7152+rgb[2]*0.0722>=100) return color;
   return "#"+rgb.map(v=>Math.round(v+(255-v)*0.72).toString(16).padStart(2,"0")).join("");
 }
+

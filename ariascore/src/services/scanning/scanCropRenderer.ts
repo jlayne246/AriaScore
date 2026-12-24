@@ -78,7 +78,7 @@ async function withCroppedImage<T>(bytes:Uint8Array,quad:CropQuad,filter:ScanFil
               } finally {paint.dispose();}
             };
             if(usesShadowCorrection(filter)){
-              const finish=filter==="blackWhite"||filter==="music";
+              const finish=filter==="blackWhite"||filter==="music"||filter==="shadows";
               const analysis=cropDimensions(quad,size.width,size.height,SHADOW_ANALYSIS_EDGE);
               const analysisShader=effect.makeShaderWithChildren([...homography,analysis.width,analysis.height,rw,rh,rotation],[child]);
               try{
@@ -113,4 +113,5 @@ export async function renderCropPreview(uri:string,quad:CropQuad,filter:ScanFilt
     return {uri:"data:image/jpeg;base64,"+encoded,rotation:0};
   });
 }
+
 
