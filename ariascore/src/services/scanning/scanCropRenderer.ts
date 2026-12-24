@@ -4,6 +4,8 @@ import {neutralizeJpegOrientation,pageRotation} from "./scanImage";
 import {cropDimensions,cropHomography,uprightSize,type CropQuad} from "./cropGeometry";
 import {withShadowCorrection} from "./scanShadowShader";
 import {SHADOW_ANALYSIS_EDGE} from "./shadowCorrection";
+import {FINISH_ANALYSIS_EDGE} from "./pageFinishing";
+import {withPageFinishing} from "./scanPageFinishing";
 import type {SkShader} from "@shopify/react-native-skia";
 import {scanFilterMatrix,usesShadowCorrection,type ScanFilter} from "../images/colorFilters";
 
@@ -76,10 +78,18 @@ async function withCroppedImage<T>(bytes:Uint8Array,quad:CropQuad,filter:ScanFil
               } finally {paint.dispose();}
             };
             if(usesShadowCorrection(filter)){
+              const finish=filter==="blackWhite"||filter==="music";
               const analysis=cropDimensions(quad,size.width,size.height,SHADOW_ANALYSIS_EDGE);
               const analysisShader=effect.makeShaderWithChildren([...homography,analysis.width,analysis.height,rw,rh,rotation],[child]);
-              try{return withShadowCorrection(analysisShader,shader,analysis.width,analysis.height,width,height,filter==="shadows"?strength:1,filter==="shadows",filter==="blackWhite"?strength:undefined,draw);}
-              finally{analysisShader.dispose();}
+              try{
+                const correct=(small:SkShader,full:SkShader)=>withShadowCorrection(small,full,analysis.width,analysis.height,width,height,filter==="shadows"?strength:1,filter==="shadows",filter==="blackWhite"?strength:undefined,draw);
+                if(!finish)return correct(analysisShader,shader);
+                const geometry=cropDimensions(quad,size.width,size.height,FINISH_ANALYSIS_EDGE);
+                const geometryShader=effect.makeShaderWithChildren([...homography,geometry.width,geometry.height,rw,rh,rotation],[child]);
+                try{
+                  return withPageFinishing(geometryShader,shader,geometry.width,geometry.height,width,height,analysisShader,analysis.width,analysis.height,correct);
+                }finally{geometryShader.dispose();}
+              }finally{analysisShader.dispose();}
             }
             return draw(shader);
           } finally {shader.dispose();}
