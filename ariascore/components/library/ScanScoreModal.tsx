@@ -151,7 +151,9 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
           latestSignature.current=found.signature;
           if(autoCaptureRef.current&&enabled&&!retaking){
             const decision=observeAutoCapture(autoState.current,!!found.quad&&!!tracked?.stable,found.signature);
-            autoState.current=decision.state;
+            // Do not mark a page captured before the shutter actually
+            // accepts the request (the camera can become busy meanwhile).
+            if(!decision.capture)autoState.current=decision.state;
             shouldCapture=decision.capture;
             setAutoStatus(decision.capture?"turn":decision.state.pending?"new":found.quad&&tracked?.stable&&decision.state.last?"turn":"waiting");
           }
@@ -236,8 +238,9 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   }
   async function capture(automatic=false) {
     if (lock.current || zoomLock.current || !enabled || !active || !readyRef.current || busyExternal) return;
-    if(automatic&&(!autoCaptureRef.current||inFlight.current||retaking))return;
-    if(!automatic&&autoCaptureRef.current){
+    if(automatic&&(!autoCaptureRef.current||inFlight.current||retaking||!latestSignature.current))return;
+    const previousAutoState=autoState.current;
+    if(autoCaptureRef.current){
       autoState.current=recordCapture(latestSignature.current);
       setAutoStatus("turn");
       if(!latestSignature.current)stopAutoCapture();
@@ -252,6 +255,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         uri = photo.filePath.startsWith("file://") ? photo.filePath : "file://" + photo.filePath;
         if(captureMounted.current)flashCapturedPhoto();
       } catch(e) {
+        autoState.current=previousAutoState;
         if(automatic)stopAutoCapture();
         if(isCameraTransitionError(e)) setCameraError("Camera is not ready. Wait for the preview and try again.");
         else handleCameraError(e);
@@ -261,7 +265,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         await onPhoto(uri,autoDetect);
         // Only show the saved-page confirmation once validation and insertion succeed.
         if(mode==="batch"&&!retaking)confirmCapturedPage();
-      } catch (e) { if(automatic)stopAutoCapture(); await removeTemp(uri); report(e); }
+      } catch (e) { autoState.current=previousAutoState; if(automatic)stopAutoCapture(); await removeTemp(uri); report(e); }
     } finally { lock.current = false; setBusy(false); onBusy(false); }
   }
   useEffect(()=>{captureRef.current=capture;});
@@ -343,7 +347,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         landscape?{width:Math.min(300,Math.max(240,width*.31)),borderLeftWidth:StyleSheet.hairlineWidth,justifyContent:"center"}:{borderTopWidth:StyleSheet.hairlineWidth}]}>
         <View style={[styles.capturePanelInner,{gap:compact?6:10,paddingVertical:compact?8:12}]}>
           {!!(error||cameraError) && <Text accessibilityRole="alert" style={{color:colors.warning,textAlign:"center",fontSize:12}}>{error||cameraError}</Text>}
-          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":autoCapture&&liveDetection?(outline?.stable&&autoStatus==="turn"?"Page captured · turn page or tap shutter":autoStatus==="new"?"New page detected · hold steady…":"Hold steady · waiting for page…"):liveDetection?(outline?(outline.stable?(lighting==="normal"?"Page detected · tap shutter":"Page detected · improve lighting if possible"):"Hold steady · checking edges…"):(lighting==="dim"?"Low light · try lighting from the side.":lighting==="uneven"?"Uneven light · move the device shadow.":device?.supportsFocusMetering?"Keep edges visible · tap page to focus.":"Keep all four page edges visible.")):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
+          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":autoCapture&&liveDetection?(outline?.stable&&autoStatus==="turn"?"Same page detected · turn page or tap shutter":autoStatus==="new"?"New page detected · hold steady…":"Hold steady · waiting for page…"):liveDetection?(outline?(outline.stable?(lighting==="normal"?"Page detected · tap shutter":"Page detected · improve lighting if possible"):"Hold steady · checking edges…"):(lighting==="dim"?"Low light · try lighting from the side.":lighting==="uneven"?"Uneven light · move the device shadow.":device?.supportsFocusMetering?"Keep edges visible · tap page to focus.":"Keep all four page edges visible.")):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
           {!retaking && <View style={[styles.captureModes,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border}]}>
             {(["single","batch"] as const).map(value=><TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked:mode===value,disabled:blocked}} disabled={blocked} onPress={()=>onMode(value)}
               style={[styles.captureMode,{backgroundColor:mode===value?colors.selectedBackground:"transparent"}]}>
@@ -862,6 +866,7 @@ const styles = StyleSheet.create({
   captureCount: { position:"absolute", top:-5, right:-9, minWidth:23, height:20, borderRadius:10, paddingHorizontal:4, borderWidth:1.5, alignItems:"center", justifyContent:"center" },
   shutter: { borderWidth:2, justifyContent:"center", alignItems:"center" },
 });
+
 
 
 

@@ -1,4 +1,4 @@
-import {emptyAutoCapture,observeAutoCapture,pageSignature,recordCapture,signatureDistance} from "../autoCapture";
+import {emptyAutoCapture,observeAutoCapture,pageSignature,recordCapture,signatureDistance,detailDistance} from "../autoCapture";
 import type {CropQuad} from "../cropGeometry";
 
 const a=Array.from({length:192},(_,i)=>i<96?.27:.03);
@@ -67,5 +67,60 @@ test("does not re-capture the old page after repeated outline loss",()=>{
     const same=observeAutoCapture(state,true,a);
     expect(same.capture).toBe(false);
     state=same.state;
+  }
+});
+
+
+function notebook(page:number,shadow=false,shift=0){
+  const width=282,height=384;
+  const pixels=new Uint8Array(width*height);
+  const quad:CropQuad=[{x:.1,y:.1},{x:.9,y:.1},{x:.9,y:.9},{x:.1,y:.9}];
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const paper=shadow&&x<width*.42?125:210;
+    const ruled=y%17===0;
+    let ink=false;
+    for(let line=0;line<8;line++){
+      const y0=74+line*28+(page?line%3*4:0);
+      const left=45+(page?(line%3)*31:line%2*16),right=left+100+(page?line%2*30:line%3*16);
+      if(x>left&&x<right){
+        const yy=y0+Math.round(3*Math.sin(x*.25+line*2+page*3));
+        if(Math.abs(y-yy)<=1&&(x+line*7+page*8)%14<8)ink=true;
+      }
+    }
+    pixels[y*width+x]=Math.round(paper*(ink?.38:ruled?.88:1));
+  }
+  return pageSignature({width,height,pixels},quad.map(p=>({x:p.x+shift,y:p.y+shift})) as CropQuad);
+}
+test("recognizes different handwriting on similarly ruled pages at low ink density",()=>{
+  const first=notebook(0),next=notebook(1);
+  expect(signatureDistance(first,next)).toBeLessThan(.02);
+  expect(detailDistance(first,next)!).toBeGreaterThan(.33);
+  const candidate=observeAutoCapture(recordCapture(first),true,next);
+  expect(candidate.capture).toBe(false);
+  expect(observeAutoCapture(candidate.state,true,next).capture).toBe(true);
+});
+test("does not rearm for the same notebook page under shadow and crop movement",()=>{
+  const first=notebook(0);
+  for(const shifted of [0,.01,.02,.03,.04]){
+    const variant=notebook(0,true,shifted);
+    let state=recordCapture(first);
+    state=observeAutoCapture(state,false).state;
+    state=observeAutoCapture(state,false).state;
+    const a=observeAutoCapture(state,true,variant);
+    expect(a.capture).toBe(false);
+    expect(observeAutoCapture(a.state,true,variant).capture).toBe(false);
+  }
+});
+test("several successive notebook turns capture once each without leaving the camera",()=>{
+  let state=recordCapture(notebook(0));
+  for(const page of [1,0,1]){
+    state=observeAutoCapture(state,false).state;
+    state=observeAutoCapture(state,false).state;
+    const next=notebook(page),candidate=observeAutoCapture(state,true,next);
+    expect(candidate.capture).toBe(false);
+    const accepted=observeAutoCapture(candidate.state,true,next);
+    expect(accepted.capture).toBe(true);
+    expect(observeAutoCapture(accepted.state,true,next).capture).toBe(false);
+    state=accepted.state;
   }
 });
