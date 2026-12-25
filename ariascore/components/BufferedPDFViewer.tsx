@@ -32,6 +32,8 @@ import {
 } from 'react-native';
 import { Image as ExpoImage } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { NavigationBar } from "expo-navigation-bar";
+import { StatusBar } from "expo-status-bar";
 import { AppState, AppStateStatus } from "react-native";
 import {
   Menu,
@@ -1322,6 +1324,11 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
 
   const isFocused =
     useIsFocused();
+
+  // Scope immersive system bars to the focused Android performance reader.
+  // Unmounting the declarations restores the normal app/system bar settings.
+  const immersivePerformanceMode =
+    Platform.OS === "android" && isFocused && effectivePerformanceMode && !annotationMode;
 
   const shouldRunFaceGestures =
     effectiveFacialGestures &&
@@ -4461,6 +4468,12 @@ const handleDeleteBookmark = async (
 
   return (
     <View ref={guideRoot} collapsable={false} onLayout={event=>{const {width,height}=event.nativeEvent.layout;setReaderSize(old=>old.width===width&&old.height===height?old:{width,height});}} style={{ flex: 1, backgroundColor: "white", overflow:"hidden" }}>
+      {immersivePerformanceMode && (
+        <>
+          <NavigationBar hidden />
+          <StatusBar hidden />
+        </>
+      )}
       
       {(
         annotationMode
