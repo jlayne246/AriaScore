@@ -5,9 +5,11 @@ import PagerView from "react-native-pager-view";
 import {preserveScanCapture} from "../../src/services/scanning/scanCaptureStorage";
 import Svg,{Polygon} from "react-native-svg";
 import {renderCropPreview} from "../../src/services/scanning/scanCropRenderer";
-import {detectPreviewPage,detectCapturedPage} from "../../src/services/scanning/scanPageDetection";
+import {detectPreviewPage,analyzeCapturedPage} from "../../src/services/scanning/scanPageDetection";
 import {updateLiveOutline,LIVE_OUTLINE_HOLD_MS,type LiveOutline,type CaptureLighting} from "../../src/services/scanning/pageDetection";
 import {emptyAutoCapture,observeAutoCapture,recordCapture,type PageSignature} from "../../src/services/scanning/autoCapture";
+import {emptyFocusState,observeFocus} from "../../src/services/scanning/captureQuality";
+import type {PreviewEvidence} from "../../src/services/scanning/captureRegistration";
 import type {CropQuad} from "../../src/services/scanning/cropGeometry";
 import ScanCropEditor from "./ScanCropEditor";
 import ScanGridThumbnail, { type ThumbnailCache } from "./ScanGridThumbnail";
@@ -29,7 +31,7 @@ import { createScannedScore, inspectScanPage, validateScanBatch, MAX_SCAN_BYTES,
 
 type Result = { uri: string; originalFilename: string };
 type Props = { initialMode: "camera" | "photos"; onClose: () => void; onComplete: (result: Result) => void };
-type ReviewPage = ScanPage & { id: string; source: "camera" | "native" | "photos" };
+type ReviewPage = ScanPage & { id: string; source: "camera" | "native" | "photos"; cropNeeded?:boolean; focusSoft?:boolean };
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 const removeTemp = (uri: string) => FS.deleteAsync(uri, { idempotent: true }).catch(() => {});
 const report = (e: unknown) => Alert.alert("Scan music", e instanceof Error ? e.message : "Unable to complete this action.");
@@ -49,7 +51,7 @@ function IconAction({ icon, label, onPress, disabled = false, destructive = fals
 }
 
 function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaking, latest, onUndo, onImport, onNative, busyExternal, error, autoDetect, onAutoDetect }: {
-  onPhoto: (uri: string,autoDetect:boolean) => Promise<void>; autoDetect:boolean; onAutoDetect:(enabled:boolean)=>void; onDone: () => void; enabled: boolean; count: number; onBusy: (busy: boolean) => void;
+  onPhoto: (uri: string,autoDetect:boolean,evidence?:PreviewEvidence) => Promise<void>; autoDetect:boolean; onAutoDetect:(enabled:boolean)=>void; onDone: () => void; enabled: boolean; count: number; onBusy: (busy: boolean) => void;
   mode: "single" | "batch"; onMode: (mode: "single" | "batch") => void; retaking: boolean;
   latest?: ReviewPage; onUndo: () => void; onImport: () => void; onNative?: () => void; busyExternal: boolean; error: string;
 }) {
@@ -109,21 +111,24 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   const [snapshotUnavailable,setSnapshotUnavailable]=useState(false);
   const inFlight=useRef(false);
   const [autoCapture,setAutoCapture]=useState(false);
-  const [autoStatus,setAutoStatus]=useState<"waiting"|"turn"|"new">("waiting");
+  const [autoStatus,setAutoStatus]=useState<"waiting"|"turn"|"new"|"focus">("waiting");
   const autoCaptureRef=useRef(false);
   const autoState=useRef(emptyAutoCapture());
   const latestSignature=useRef<PageSignature|undefined>(undefined);
+  const latestEvidence=useRef<{evidence:PreviewEvidence;at:number}|undefined>(undefined);
+  const focusState=useRef(emptyFocusState());
   const captureRef=useRef<(automatic?:boolean)=>Promise<void>>(async()=>{});
   const toggleAutoCapture=()=>{
     const next=!autoCaptureRef.current;
     autoCaptureRef.current=next;
     autoState.current=emptyAutoCapture();
+    focusState.current=emptyFocusState();
     setAutoStatus("waiting");
     setAutoCapture(next);
   };
   const stopAutoCapture=()=>{autoCaptureRef.current=false;setAutoCapture(false);setAutoStatus("waiting");};
   useEffect(()=>{
-    setOutline(undefined);setLighting("normal");latestSignature.current=undefined;
+    setOutline(undefined);setLighting("normal");latestSignature.current=undefined;latestEvidence.current=undefined;focusState.current=emptyFocusState();
     if(!autoDetect||Platform.OS!=="android"||!ready||!active||blocked||!viewportRatio||snapshotUnavailable)return;
     let stopped=false,timer:ReturnType<typeof setTimeout>|undefined,expiry:ReturnType<typeof setTimeout>|undefined,tracked:LiveOutline|undefined,failures=0;
     let previousLighting:CaptureLighting="normal";
@@ -149,17 +154,26 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
           previousLighting=found.lighting;
           publish(found.quad);
           latestSignature.current=found.signature;
+          const stable=!!found.quad&&!!tracked?.stable;
+          if(stable&&found.evidence)latestEvidence.current={evidence:found.evidence,at:Date.now()};
+          else latestEvidence.current=undefined;
           if(autoCaptureRef.current&&enabled&&!retaking){
-            const decision=observeAutoCapture(autoState.current,!!found.quad&&!!tracked?.stable,found.signature);
+            const focus=observeFocus(focusState.current,stable,found.focus,Date.now());
+            focusState.current=focus.state;
+            if(stable&&!focus.ready){
+              setAutoStatus("focus");
+            }else{
+            const decision=observeAutoCapture(autoState.current,stable,found.signature);
             // Do not mark a page captured before the shutter actually
             // accepts the request (the camera can become busy meanwhile).
             if(!decision.capture)autoState.current=decision.state;
             shouldCapture=decision.capture;
             setAutoStatus(decision.capture?"turn":decision.state.pending?"new":found.quad&&tracked?.stable&&decision.state.last?"turn":"waiting");
+            }
           }
         }catch{
           if(!stopped){
-            publish(undefined);latestSignature.current=undefined;
+            publish(undefined);latestSignature.current=undefined;latestEvidence.current=undefined;focusState.current=emptyFocusState();
             autoState.current=observeAutoCapture(autoState.current,false).state;
             setAutoStatus("waiting");
             if(++failures>=3){setSnapshotUnavailable(true);stopAutoCapture();}
@@ -239,6 +253,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
   async function capture(automatic=false) {
     if (lock.current || zoomLock.current || !enabled || !active || !readyRef.current || busyExternal) return;
     if(automatic&&(!autoCaptureRef.current||inFlight.current||retaking||!latestSignature.current))return;
+    const evidence=autoDetect&&latestEvidence.current&&Date.now()-latestEvidence.current.at<=1200?latestEvidence.current.evidence:undefined;
     const previousAutoState=autoState.current;
     if(autoCaptureRef.current){
       autoState.current=recordCapture(latestSignature.current);
@@ -262,7 +277,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         return;
       }
       try {
-        await onPhoto(uri,autoDetect);
+        await onPhoto(uri,autoDetect,evidence);
         // Only show the saved-page confirmation once validation and insertion succeed.
         if(mode==="batch"&&!retaking)confirmCapturedPage();
       } catch (e) { autoState.current=previousAutoState; if(automatic)stopAutoCapture(); await removeTemp(uri); report(e); }
@@ -347,7 +362,7 @@ function Capture({ onPhoto, onDone, enabled, count, onBusy, mode, onMode, retaki
         landscape?{width:Math.min(300,Math.max(240,width*.31)),borderLeftWidth:StyleSheet.hairlineWidth,justifyContent:"center"}:{borderTopWidth:StyleSheet.hairlineWidth}]}>
         <View style={[styles.capturePanelInner,{gap:compact?6:10,paddingVertical:compact?8:12}]}>
           {!!(error||cameraError) && <Text accessibilityRole="alert" style={{color:colors.warning,textAlign:"center",fontSize:12}}>{error||cameraError}</Text>}
-          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":autoCapture&&liveDetection?(outline?.stable&&autoStatus==="turn"?"Same page detected · turn page or tap shutter":autoStatus==="new"?"New page detected · hold steady…":"Hold steady · waiting for page…"):liveDetection?(outline?(outline.stable?(lighting==="normal"?"Page detected · tap shutter":"Page detected · improve lighting if possible"):"Hold steady · checking edges…"):(lighting==="dim"?"Low light · try lighting from the side.":lighting==="uneven"?"Uneven light · move the device shadow.":device?.supportsFocusMetering?"Keep edges visible · tap page to focus.":"Keep all four page edges visible.")):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
+          <Text style={{color:colors.secondaryText,textAlign:"center",fontSize:12}}>{!enabled?"Page limit reached. Review your pages.":busy?"Preparing page…":autoCapture&&liveDetection?(outline?.stable&&autoStatus==="turn"?"Same page detected · turn page or tap shutter":autoStatus==="focus"?"Checking focus · hold steady…":autoStatus==="new"?"New page detected · hold steady…":"Hold steady · waiting for page…"):liveDetection?(outline?(outline.stable?(lighting==="normal"?"Page detected · tap shutter":"Page detected · improve lighting if possible"):"Hold steady · checking edges…"):(lighting==="dim"?"Low light · try lighting from the side.":lighting==="uneven"?"Uneven light · move the device shadow.":device?.supportsFocusMetering?"Keep edges visible · tap page to focus.":"Keep all four page edges visible.")):autoDetect?"Edges checked after capture.":retaking?"Retake this page":"Keep the whole page in frame."}</Text>
           {!retaking && <View style={[styles.captureModes,{backgroundColor:colors.surfaceSecondary,borderColor:colors.border}]}>
             {(["single","batch"] as const).map(value=><TouchableOpacity key={value} accessibilityRole="radio" accessibilityState={{checked:mode===value,disabled:blocked}} disabled={blocked} onPress={()=>onMode(value)}
               style={[styles.captureMode,{backgroundColor:mode===value?colors.selectedBackground:"transparent"}]}>
@@ -463,6 +478,10 @@ function PagePreview({ page, pages, index, onRotate, onSelect, onRemove, onRetak
     </View>
     <View style={{flexShrink:0,width:compactLandscape?290:undefined,maxHeight:compactLandscape?undefined:Math.min(282,screenHeight*.48),borderTopWidth:StyleSheet.hairlineWidth,borderLeftWidth:compactLandscape?StyleSheet.hairlineWidth:0,borderColor:colors.separator}}>
       <ScrollView style={{flexGrow:0}} contentContainerStyle={{paddingVertical:5,gap:4}} keyboardShouldPersistTaps="handled">
+        {(page.cropNeeded||page.focusSoft)&&<View accessibilityRole="alert" style={{flexDirection:"row",gap:6,alignItems:"center",paddingHorizontal:12,paddingVertical:5}}>
+          <Ionicons name="alert-circle-outline" size={18} color={colors.danger}/>
+          <Text style={{flex:1,color:colors.danger,fontSize:12}}>{[page.cropNeeded?"Automatic crop unavailable · tap Crop to adjust.":null,page.focusSoft?"Photo may be out of focus · consider retaking.":null].filter(Boolean).join(" ")}</Text>
+        </View>}
         <View style={[styles.reviewNavigation,{borderColor:colors.separator}]}>
           <View style={[styles.reviewStepper,{backgroundColor:colors.surfaceSecondary}]}>
             <IconAction icon="chevron-back" label="Previous page" disabled={disabled||index===0} onPress={()=>onMove(-1)}/>
@@ -601,7 +620,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       }
     }
   };
-  const capture = async (sourceUri: string,detect:boolean) => {
+  const capture = async (sourceUri: string,detect:boolean,evidence?:PreviewEvidence) => {
     const uri=await preserveScanCapture(sourceUri);
     owned.current.add(uri);
     try {
@@ -610,11 +629,14 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       if(detect){
         // A failed or uncertain detection must never prevent capture or lose the original.
         try {
-          const crop=await detectCapturedPage(uri);
+          page.cropNeeded=true;
+          const {crop,focus}=await analyzeCapturedPage(uri,evidence);
+          page.focusSoft=focus==="soft";
           if(crop){
             // As in the manual editor, verify the renderer before committing a crop.
             await renderCropPreview(uri,crop,"original",1,480);
             page.crop=crop;
+            page.cropNeeded=false;
           }
         } catch { /* manual crop remains available */ }
       }
@@ -741,7 +763,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
           {layoutButton(viewMode==="page"?"grid":"page",viewMode==="page"?"grid-outline":"document-outline",viewMode==="page"?"Grid review":"Single-page review")}
         </View>}
       </View>
-      {cropPage ? <ScanCropEditor key={cropPage.id+":"+cropPage.uri} page={cropPage} onCancel={()=>setCropId(null)} onApply={crop=>{update(pagesRef.current.map(p=>p.id===cropPage.id?{...p,crop}:p));setCropId(null);}}/> : scannerOpening ? <View style={{ flex:1,justifyContent:"center",alignItems:"center",gap:12,padding:24 }}>
+      {cropPage ? <ScanCropEditor key={cropPage.id+":"+cropPage.uri} page={cropPage} onCancel={()=>setCropId(null)} onApply={crop=>{update(pagesRef.current.map(p=>p.id===cropPage.id?{...p,crop,cropNeeded:false}:p));setCropId(null);}}/> : scannerOpening ? <View style={{ flex:1,justifyContent:"center",alignItems:"center",gap:12,padding:24 }}>
         <ActivityIndicator color={colors.accent}/>
         <Text style={{color:colors.text,fontWeight:"600"}}>{busy || "Opening document scanner…"}</Text>
         <Text style={{color:colors.secondaryText,textAlign:"center"}}>The first scan may take a little longer while the native scanner prepares.</Text>
@@ -866,6 +888,7 @@ const styles = StyleSheet.create({
   captureCount: { position:"absolute", top:-5, right:-9, minWidth:23, height:20, borderRadius:10, paddingHorizontal:4, borderWidth:1.5, alignItems:"center", justifyContent:"center" },
   shutter: { borderWidth:2, justifyContent:"center", alignItems:"center" },
 });
+
 
 
 
