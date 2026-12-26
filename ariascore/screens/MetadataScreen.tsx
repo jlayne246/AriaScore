@@ -305,6 +305,7 @@ export default function MetadataScreen({
         await metadataExists(
           cleanedFormData.title,
           cleanedFormData.composer,
+          cleanedFormData.arranger,
           mode === "edit"
             ? musicId
             : undefined
@@ -313,7 +314,7 @@ export default function MetadataScreen({
       if (duplicate) {
         AppAlert.alert(
           "Duplicate music",
-          "A piece with this title and composer already exists."
+          "A score with this title, composer and arranger already exists."
         );
         return;
       }

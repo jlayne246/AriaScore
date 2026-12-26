@@ -29,6 +29,11 @@ import {
 } from "../types";
 
 import { migrateDatabaseIfNeeded, DATABASE_NAME } from "./databaseMigration";
+import {
+  METADATA_IDENTITY_INDEX_MIGRATION,
+  METADATA_DUPLICATE_QUERY,
+  metadataIdentityParams,
+} from "./metadataIdentity";
 
 import {
   filterByCollection,
@@ -398,12 +403,6 @@ export const initDB = async (): Promise<void> => {
         );
       `);
 
-      console.log("DB init: creating duplicate metadata index");
-      await db.execAsync(`
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_music_metadata_title_composer
-        ON music_metadata (title, composer);
-      `);
-
       await ensureColumn(
         db,
         "music_metadata",
@@ -443,6 +442,12 @@ export const initDB = async (): Promise<void> => {
         ADD COLUMN arranger TEXT DEFAULT '';
         `
       );
+
+      // Create the arrangement-aware index before dropping the legacy one,
+      // in a transaction so an interrupted migration cannot lose protection.
+      await db.withTransactionAsync(async () => {
+        await db.execAsync(METADATA_IDENTITY_INDEX_MIGRATION);
+      });
 
       await ensureColumn(
         db,
@@ -899,28 +904,14 @@ export const insertMusic = async (
 export const metadataExists = async (
   title: string,
   composer?: string,
+  arranger?: string,
   excludeMusicId?: number
 ): Promise<boolean> => {
   const db = await openDatabase();
 
-  const normalisedTitle = title.trim().toLowerCase();
-  const normalisedComposer = (composer ?? "").trim().toLowerCase();
-
   const existing = await db.getFirstAsync<{ id: number }>(
-    `
-    SELECT id
-    FROM music_metadata
-    WHERE lower(trim(title)) = ?
-      AND lower(trim(coalesce(composer, ''))) = ?
-      AND (? IS NULL OR id != ?)
-    LIMIT 1
-    `,
-    [
-      normalisedTitle,
-      normalisedComposer,
-      excludeMusicId ?? null,
-      excludeMusicId ?? null,
-    ]
+    METADATA_DUPLICATE_QUERY,
+    metadataIdentityParams(title, composer, arranger, excludeMusicId)
   );
 
   return !!existing;
@@ -1377,6 +1368,7 @@ async function dropDatabaseTables(
 
     await db.execAsync(`
       DROP INDEX IF EXISTS idx_music_metadata_title_composer;
+      DROP INDEX IF EXISTS idx_music_metadata_title_composer_arranger;
     `);
 
     await beforeCommit?.();
@@ -1442,12 +1434,25 @@ export const saveMusicMetadata = async (
     try {
         await db.execAsync('BEGIN TRANSACTION');
 
-        // Insert or replace metadata
+        // Only replace metadata for this score ID. A conflicting arrangement
+        // must never silently remove another score's metadata.
         await db.runAsync(`
-            INSERT OR REPLACE INTO music_metadata (
+            INSERT INTO music_metadata (
                 id, title, document_type, composer, arranger, editor, publisher, genre, key_signature, 
                 time_signature, page_count, created_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                title = excluded.title,
+                document_type = excluded.document_type,
+                composer = excluded.composer,
+                arranger = excluded.arranger,
+                editor = excluded.editor,
+                publisher = excluded.publisher,
+                genre = excluded.genre,
+                key_signature = excluded.key_signature,
+                time_signature = excluded.time_signature,
+                page_count = excluded.page_count,
+                created_at = excluded.created_at
         `, [
             musicId,
             metadata.title,
