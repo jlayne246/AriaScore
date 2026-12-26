@@ -18,7 +18,7 @@ export async function quickImportScore() {
   const file = await UploadLocalPDF();
   if (!file) return null;
   const title = (file.originalFilename.split("/").pop() || "").replace(/\.pdf$/i, "").trim() || "Untitled";
-  if (await musicExistsByUri(file.uri) || await metadataExists(title, "")) {
+  if (await musicExistsByUri(file.uri) || await metadataExists(title, "", "")) {
     throw new Error("A score with this filename or title already exists. Import from Library to choose a different title.");
   }
   const now = new Date().toISOString();
