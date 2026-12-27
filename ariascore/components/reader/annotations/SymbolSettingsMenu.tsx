@@ -1,5 +1,7 @@
 
 import React from "react";
+import { isSpanGlyph, isVerticalSpan, spanSizeLabel } from "../../../src/services/annotations/musicalSpans";
+import { configuredHairpinLength, isHairpinGlyph, MIN_HAIRPIN_LENGTH } from "../../../src/services/annotations/hairpins";
 
 import {
   View,
@@ -319,7 +321,7 @@ export default function SymbolSettingsMenu({
                 },
               ]}
             >
-              Selected symbol
+              {isHairpinGlyph(selectedSymbol.id) ? "Drag either end, or set horizontal length below" : isSpanGlyph(selectedSymbol.id) ? (isVerticalSpan(selectedSymbol.id) ? "Drag the top or bottom handle to resize" : "Drag either end to resize") : "Selected symbol"}
             </Text>
           </View>
 
@@ -376,7 +378,7 @@ export default function SymbolSettingsMenu({
       )}
 
       <AnnotationSettingSlider
-        label="Symbol size"
+        label={isHairpinGlyph(selectedSymbol?.id) ? "Opening height" : isSpanGlyph(selectedSymbol?.id) ? spanSizeLabel(selectedSymbol?.id) : "Symbol size"}
 
         value={settings.width}
 
@@ -390,6 +392,16 @@ export default function SymbolSettingsMenu({
           })
         }
       />
+
+      {isHairpinGlyph(selectedSymbol?.id) && <AnnotationSettingSlider
+        label="Horizontal length"
+        value={configuredHairpinLength(settings.hairpinLength) * 100}
+        minimumValue={MIN_HAIRPIN_LENGTH * 100}
+        maximumValue={100}
+        step={0.5}
+        displayValue={`${(configuredHairpinLength(settings.hairpinLength) * 100).toFixed(1)}% of page`}
+        onChange={length => onChange({...settings, hairpinLength: configuredHairpinLength(length / 100)})}
+      />}
 
       <AnnotationColourSelector
         color={settings.color}

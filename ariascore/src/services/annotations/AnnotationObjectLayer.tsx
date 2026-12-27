@@ -9,7 +9,10 @@ import LinkMarkerView, {
   getLinkMarkerDimensions,
 } from "./LinkMarkerView";
 
-import MusicalGlyph from "./MusicalGlyph";
+import MusicalGlyph, { SpanGraphic } from "./MusicalGlyph";
+import { isEditableSpan, spanGeometry } from "./musicalSpans";
+import Svg, { Path } from "react-native-svg";
+import { hairpinForResize, hairpinGeometry, isStretchableHairpin } from "./hairpins";
 
 export type ReaderTapRef = React.RefObject<ReturnType<typeof Gesture.Tap> | undefined>;
 
@@ -38,6 +41,12 @@ export function objectBounds(
   width: number,
   height: number
 ) {
+  if (isEditableSpan(object)) return spanGeometry(object, width, height).bounds;
+  if (isStretchableHairpin(object)) {
+    const g = hairpinGeometry(object, width, height);
+    const boxHeight = Math.min(height, Math.max(24, g.opening + g.strokeWidth));
+    return { left: g.left, top: Math.max(0, Math.min(height - boxHeight, g.centerY - boxHeight / 2)), width: g.right - g.left, height: boxHeight };
+  }
   const size = object.size * width;
 
   const linkDimensions =
@@ -131,6 +140,12 @@ export function objectBounds(
 }
 
 
+// Legacy stamps retain their displayed glyph and get length handles only while selected.
+export function hairpinResizeTarget(object: AnnotationObject, width: number, height: number) {
+  const bounds = objectBounds(object,width,height);
+  return hairpinForResize(object,{x:(bounds.left+bounds.width/2)/width,y:(bounds.top+bounds.height/2)/height});
+}
+
 export function objectHit(object: AnnotationObject, point: AnnotationPoint, width: number, height: number, extra = 0) {
   const bounds = objectBounds(object, width, height);
   const x = point.x * width;
@@ -161,6 +176,11 @@ export function AnnotationObjectLayer({
         ...(selected ? { borderWidth: 1, borderStyle: "dashed" as const, borderColor: "#337CCF" } : {}),
       };
       const resizeHandle = selected && <View style={styles.resizeHandle} />;
+      const hairpinTarget = selected ? hairpinResizeTarget(object,width,height) : undefined;
+      const horizontalHandles = hairpinTarget ? (() => {
+        const g = hairpinGeometry(hairpinTarget,width,height);
+        return [g.left,g.right].map((x,i) => <View key={i} style={[styles.hairpinLengthHandle,{left:x-bounds.left-8,top:g.centerY-bounds.top-8}]}/>);
+      })() : null;
       
       if (object.type === "link") {
         const marker = (
@@ -216,6 +236,28 @@ export function AnnotationObjectLayer({
         );
       }
 
+      if (isEditableSpan(object)) {
+        const g = spanGeometry(object, width, height);
+        return <View key={object.id} pointerEvents="none" style={style}>
+          <View style={StyleSheet.absoluteFill}>
+            <SpanGraphic geometry={g} width={bounds.width} height={bounds.height} color={object.color} opacity={object.opacity}/>
+          </View>
+          {selected && [g.start, g.end].map((p, i) => <View key={i} style={[styles.hairpinHandle, {left: p.x - bounds.left - 5, top: p.y - bounds.top - 5}]}/>)}
+        </View>;
+      }
+
+      if (isStretchableHairpin(object)) {
+        const g = hairpinGeometry(object, width, height);
+        const local = (p: AnnotationPoint) => `${p.x - bounds.left} ${p.y - bounds.top}`;
+        return <View key={object.id} pointerEvents="none" style={style}>
+          <Svg width={bounds.width} height={bounds.height} style={StyleSheet.absoluteFill}>
+            <Path d={`M${local(g.upper)} L${local(g.tip)} L${local(g.lower)}`} stroke={object.color}
+              strokeWidth={g.strokeWidth} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={object.opacity}/>
+          </Svg>
+          {horizontalHandles}
+        </View>;
+      }
+
       if (object.type === "symbol") {
         return (
           <View
@@ -230,7 +272,7 @@ export function AnnotationObjectLayer({
               opacity={object.opacity}
             />
 
-            {resizeHandle}
+            {hairpinTarget ? horizontalHandles : resizeHandle}
           </View>
         );
       }
@@ -271,6 +313,8 @@ export function AnnotationObjectLayer({
 }
 
 const styles = StyleSheet.create({
+  hairpinLengthHandle: { position:"absolute", width:16, height:16, borderRadius:8, borderWidth:2, borderColor:"#337CCF", backgroundColor:"#FFFFFF" },
+  hairpinHandle: { position: "absolute", width: 10, height: 10, borderRadius: 5, backgroundColor: "#337CCF" },
   resizeHandle: { position: "absolute", right: -4, bottom: -4, width: 9, height: 9, borderRadius: 5, backgroundColor: "#337CCF" },
   marker: { alignItems: "center", justifyContent: "center" },
   object: { position: "absolute", alignItems: "center", justifyContent: "center" },

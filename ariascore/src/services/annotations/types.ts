@@ -85,6 +85,10 @@ export interface TextAnnotation extends PositionedAnnotation {
 export interface SymbolAnnotation extends PositionedAnnotation {
   type: "symbol";
   glyph: string;
+  // Optional normalized horizontal length for new editable hairpins.
+  hairpinLength?: number;
+  // Normalized primary-axis length for editable musical lines and staves.
+  spanLength?: number;
 }
 
 export interface LinkAnnotation
@@ -121,6 +125,8 @@ export interface DrawingSettings {
   palmRejectionEnabled: boolean;
   eraserBehavior?: EraserBehavior;
   glyph?: string;
+  // Explicit hairpin length as a fraction of the page width.
+  hairpinLength?: number;
   text?: string;
   font?: TextFont;
   linkAppearance?: LinkAppearance;
