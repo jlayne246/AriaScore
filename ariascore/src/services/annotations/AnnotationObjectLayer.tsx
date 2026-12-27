@@ -10,6 +10,8 @@ import LinkMarkerView, {
 } from "./LinkMarkerView";
 
 import MusicalGlyph from "./MusicalGlyph";
+import Svg, { Path } from "react-native-svg";
+import { hairpinGeometry, isStretchableHairpin } from "./hairpins";
 
 export type ReaderTapRef = React.RefObject<ReturnType<typeof Gesture.Tap> | undefined>;
 
@@ -38,6 +40,11 @@ export function objectBounds(
   width: number,
   height: number
 ) {
+  if (isStretchableHairpin(object)) {
+    const g = hairpinGeometry(object, width, height);
+    const boxHeight = Math.min(height, Math.max(24, g.opening + g.strokeWidth));
+    return { left: g.left, top: Math.max(0, Math.min(height - boxHeight, g.centerY - boxHeight / 2)), width: g.right - g.left, height: boxHeight };
+  }
   const size = object.size * width;
 
   const linkDimensions =
@@ -216,6 +223,18 @@ export function AnnotationObjectLayer({
         );
       }
 
+      if (isStretchableHairpin(object)) {
+        const g = hairpinGeometry(object, width, height);
+        const local = (p: AnnotationPoint) => `${p.x - bounds.left} ${p.y - bounds.top}`;
+        return <View key={object.id} pointerEvents="none" style={style}>
+          <Svg width={bounds.width} height={bounds.height} style={StyleSheet.absoluteFill}>
+            <Path d={`M${local(g.upper)} L${local(g.tip)} L${local(g.lower)}`} stroke={object.color}
+              strokeWidth={g.strokeWidth} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={object.opacity}/>
+          </Svg>
+          {selected && [0, bounds.width].map(x => <View key={x} style={[styles.hairpinHandle, {left: x - 5, top: g.centerY - bounds.top - 5}]}/>)}
+        </View>;
+      }
+
       if (object.type === "symbol") {
         return (
           <View
@@ -271,6 +290,7 @@ export function AnnotationObjectLayer({
 }
 
 const styles = StyleSheet.create({
+  hairpinHandle: { position: "absolute", width: 10, height: 10, borderRadius: 5, backgroundColor: "#337CCF" },
   resizeHandle: { position: "absolute", right: -4, bottom: -4, width: 9, height: 9, borderRadius: 5, backgroundColor: "#337CCF" },
   marker: { alignItems: "center", justifyContent: "center" },
   object: { position: "absolute", alignItems: "center", justifyContent: "center" },

@@ -582,6 +582,101 @@ export const symbolGroups = [
         "id": "rest16th",
         "label": "16th (semiquaver) rest",
         "character": ""
+      },
+      {
+        "id": "noteDoubleWhole",
+        "label": "Breve",
+        "character": ""
+      },
+      {
+        "id": "noteWhole",
+        "label": "Semibreve",
+        "character": ""
+      },
+      {
+        "id": "noteHalfUp",
+        "label": "Minim (stem up)",
+        "character": ""
+      },
+      {
+        "id": "noteHalfDown",
+        "label": "Minim (stem down)",
+        "character": ""
+      },
+      {
+        "id": "noteQuarterUp",
+        "label": "Crotchet (stem up)",
+        "character": ""
+      },
+      {
+        "id": "noteQuarterDown",
+        "label": "Crotchet (stem down)",
+        "character": ""
+      },
+      {
+        "id": "note8thUp",
+        "label": "Quaver (stem up)",
+        "character": ""
+      },
+      {
+        "id": "note8thDown",
+        "label": "Quaver (stem down)",
+        "character": ""
+      },
+      {
+        "id": "note16thUp",
+        "label": "Semiquaver (stem up)",
+        "character": ""
+      },
+      {
+        "id": "note16thDown",
+        "label": "Semiquaver (stem down)",
+        "character": ""
+      },
+      {
+        "id": "note32ndUp",
+        "label": "Demisemiquaver (stem up)",
+        "character": ""
+      },
+      {
+        "id": "note32ndDown",
+        "label": "Demisemiquaver (stem down)",
+        "character": ""
+      },
+      {
+        "id": "note64thUp",
+        "label": "Hemidemisemiquaver (stem up)",
+        "character": ""
+      },
+      {
+        "id": "note64thDown",
+        "label": "Hemidemisemiquaver (stem down)",
+        "character": ""
+      },
+      {
+        "id": "augmentationDot",
+        "label": "Augmentation dot",
+        "character": ""
+      },
+      {
+        "id": "restDoubleWhole",
+        "label": "Breve rest",
+        "character": ""
+      },
+      {
+        "id": "rest32nd",
+        "label": "Demisemiquaver rest",
+        "character": ""
+      },
+      {
+        "id": "rest64th",
+        "label": "Hemidemisemiquaver rest",
+        "character": ""
+      },
+      {
+        "id": "rest128th",
+        "label": "128th rest",
+        "character": ""
       }
     ]
   }
