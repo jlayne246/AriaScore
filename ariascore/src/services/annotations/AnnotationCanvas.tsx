@@ -27,7 +27,7 @@ import {
 } from "../reader/ZoomablePage";
 
 import { AnnotationObjectLayer, hairpinResizeTarget, objectBounds, objectHit, type ReaderTapRef } from "./AnnotationObjectLayer";
-import { isEditableSpan, resizeSpan, spanGeometry, type SpanEdge } from "./musicalSpans";
+import { isEditableSpan, isSpanCrossEdge, resizeSpan, spanEdgeAtPoint, spanGeometry, type SpanEdge } from "./musicalSpans";
 import { hairpinEdgeAtPoint, isStretchableHairpin, resizeHairpin, type HairpinEdge } from "./hairpins";
 
 interface Props {
@@ -407,10 +407,7 @@ export function AnnotationCanvas({
       let hairpinEdge: HairpinEdge | undefined;
       let spanEdge: SpanEdge | undefined;
       if (selected && isEditableSpan(selected)) {
-        const g = spanGeometry(selected, width, height);
-        const start = Math.hypot(point.x * width - g.start.x, point.y * height - g.start.y);
-        const end = Math.hypot(point.x * width - g.end.x, point.y * height - g.end.y);
-        if (Math.min(start, end) <= 18) spanEdge = start <= end ? "start" : "end";
+        spanEdge = spanEdgeAtPoint(selected, point, width, height);
       }
       const hairpinTarget = selected ? hairpinResizeTarget(selected,width,height) : undefined;
       if (hairpinTarget) hairpinEdge = hairpinEdgeAtPoint(hairpinTarget,point,width,height);
@@ -444,7 +441,11 @@ export function AnnotationCanvas({
     if (!object) return undefined;
     const dx = point.x - gesture.start.x;
     const dy = point.y - gesture.start.y;
-    if (gesture.spanEdge && isEditableSpan(object)) return resizeSpan(object, gesture.spanEdge, spanGeometry(object, width, height).vertical ? dy : dx, width, height);
+    if (gesture.spanEdge && isEditableSpan(object)) {
+      const vertical = spanGeometry(object, width, height).vertical;
+      const useY = isSpanCrossEdge(gesture.spanEdge) ? !vertical : vertical;
+      return resizeSpan(object, gesture.spanEdge, useY ? dy : dx, width, height);
+    }
     if (gesture.hairpinEdge && isStretchableHairpin(object)) return resizeHairpin(object, gesture.hairpinEdge, dx, width, height);
     return gesture.resize ? { ...object, size: Math.max(0.008, Math.min(object.type === "link" ? 0.064 : 0.144, object.size + (dx + dy * height / width) / 2)) } :
       { ...object, position: { x: clamp(object.position.x + dx), y: clamp(object.position.y + dy) } };

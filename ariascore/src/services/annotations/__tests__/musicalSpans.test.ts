@@ -1,4 +1,4 @@
-import { defaultSpanLength, isEditableSpan, resizeSpan, spanDefinitions, spanGeometry, MIN_SPAN_LENGTH } from "../musicalSpans";
+import { configuredSpanLength, defaultSpanLength, isEditableSpan, resizeSpan, spanDefinitions, spanGeometry, MIN_SPAN_LENGTH, spanResizeHandles, spanEdgeAtPoint } from "../musicalSpans";
 import type { SymbolAnnotation } from "../types";
 import { validateAnnotationRecords } from "../annotationBackup";
 
@@ -58,4 +58,40 @@ test("new span data survives backup and invalid combinations are rejected", () =
   for (const invalid of [{...item,spanLength:0},{...item,spanLength:1.1},{...item,glyph:"accidentalFlat"}]) {
     expect(()=>validateAnnotationRecords([{...records[0],annotations:[invalid]}])).toThrow();
   }
+});
+
+test("new span dimensions are configured independently of stamp size", () => {
+  const length = configuredSpanLength("spanStaff5", 0.42);
+  const short = spanGeometry({...span("spanStaff5"), spanLength: length, size: 0.025}, 1000, 1400);
+  const tall = spanGeometry({...span("spanStaff5"), spanLength: length, size: 0.07}, 1000, 1400);
+  expect(short.bounds.width).toBeCloseTo(tall.bounds.width);
+  expect(tall.bounds.height).toBeGreaterThan(short.bounds.height);
+  expect(configuredSpanLength("spanStaff5", 2)).toBe(1);
+  expect(configuredSpanLength("spanStaff5", 0)).toBe(MIN_SPAN_LENGTH);
+});
+test("staff cross-axis drag changes staff spacing but not horizontal length", () => {
+  const object = span("spanStaff5");
+  const before = spanGeometry(object, 1000, 1400);
+  const updated = resizeSpan(object, "cross-end", 0.04, 1000, 1400);
+  const after = spanGeometry(updated, 1000, 1400);
+  expect(updated.spanLength).toBe(object.spanLength);
+  expect(after.bounds.left).toBeCloseTo(before.bounds.left);
+  expect(after.bounds.width).toBeCloseTo(before.bounds.width);
+  expect(after.bounds.top).toBeCloseTo(before.bounds.top, 3);
+  expect(after.bounds.height).toBeCloseTo(before.bounds.height + 56, 3);
+  expect(after.strokes[1].points[0].y - after.strokes[0].points[0].y).toBeGreaterThan(before.strokes[1].points[0].y - before.strokes[0].points[0].y);
+  const handles = spanResizeHandles(object, 1000, 1400);
+  expect(handles.map(h => h.edge)).toEqual(["start", "end", "cross-start", "cross-end"]);
+  for (const h of handles) expect(spanEdgeAtPoint(object, {x: h.point.x / 1000, y: h.point.y / 1400}, 1000, 1400)).toBe(h.edge);
+  expect(spanResizeHandles(span("spanStaff1"), 1000, 1400)).toHaveLength(2);
+});
+test("vertical cross-axis resize leaves arpeggio height and opposite edge fixed", () => {
+  const object = span("spanArpeggio");
+  const before = spanGeometry(object, 1000, 1400);
+  const updated = resizeSpan(object, "cross-start", -0.035, 1000, 1400);
+  const after = spanGeometry(updated, 1000, 1400);
+  expect(after.bounds.top).toBeCloseTo(before.bounds.top);
+  expect(after.bounds.height).toBeCloseTo(before.bounds.height);
+  expect(after.bounds.left + after.bounds.width).toBeCloseTo(before.bounds.left + before.bounds.width, 3);
+  expect(after.bounds.width).toBeCloseTo(before.bounds.width + 35, 3);
 });

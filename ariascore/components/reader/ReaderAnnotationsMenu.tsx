@@ -1,5 +1,6 @@
 import type { ViewInstance } from "react-native";
 import { hairpinForResize } from "../../src/services/annotations/hairpins";
+import { configuredSpanLength, isSpanGlyph } from "../../src/services/annotations/musicalSpans";
 
 import React, {
   useEffect,
@@ -400,6 +401,7 @@ export default function ReaderAnnotationsMenu({
           ? {
               glyph: object.glyph,
               hairpinLength: hairpinForResize(object)?.hairpinLength,
+              spanLength: isSpanGlyph(object.glyph) ? configuredSpanLength(object.glyph, object.spanLength) : undefined,
             }
           : {
             linkAppearance: object.appearance,

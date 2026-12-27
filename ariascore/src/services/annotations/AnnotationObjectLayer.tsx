@@ -10,7 +10,7 @@ import LinkMarkerView, {
 } from "./LinkMarkerView";
 
 import MusicalGlyph, { SpanGraphic } from "./MusicalGlyph";
-import { isEditableSpan, spanGeometry } from "./musicalSpans";
+import { isEditableSpan, spanGeometry, spanResizeHandles } from "./musicalSpans";
 import Svg, { Path } from "react-native-svg";
 import { hairpinForResize, hairpinGeometry, isStretchableHairpin } from "./hairpins";
 
@@ -242,7 +242,7 @@ export function AnnotationObjectLayer({
           <View style={StyleSheet.absoluteFill}>
             <SpanGraphic geometry={g} width={bounds.width} height={bounds.height} color={object.color} opacity={object.opacity}/>
           </View>
-          {selected && [g.start, g.end].map((p, i) => <View key={i} style={[styles.hairpinHandle, {left: p.x - bounds.left - 5, top: p.y - bounds.top - 5}]}/>)}
+          {selected && spanResizeHandles(object, width, height).map(({point: p, edge}) => <View key={edge} style={[styles.hairpinHandle, {left: p.x - bounds.left - 5, top: p.y - bounds.top - 5}]}/>)}
         </View>;
       }
 
