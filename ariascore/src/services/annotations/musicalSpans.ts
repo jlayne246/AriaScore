@@ -127,10 +127,14 @@ export function spanGeometry(object: PositionedSpan, width: number, height: numb
         line([p(inset, y), p(1, y)], staffInk);
       }
       const clef = d.grand ? (j === 0 ? "gClef" : "fClef") : d.mark;
-      // Bravura G clef extends past the staff, unlike F and C clefs.
       if (clef) {
-        const clefSize = Math.min(length * 0.25, staffHeight * (clef === "gClef" ? 1.55 : 0.92));
-        mark(clef, inset + Math.min(0.2, clefSize * 0.54 / length), center + (clef === "fClef" ? -staffHeight * 0.15 : 0), clefSize);
+        // Bravura outlines use 1000 font units per four staff spaces.
+        // Align the actual clef origin with its designated line, not the glyph box center.
+        const emHeight = clef === "gClef" ? 1.756 : clef === "fClef" ? 0.897 : 1.012;
+        const emCenter = clef === "gClef" ? 0.220 : clef === "fClef" ? -0.1865 : 0;
+        const clefSize = Math.min(length * 0.25, staffHeight * emHeight);
+        const anchor = center + (clef === "gClef" ? staffHeight / 4 : clef === "fClef" ? -staffHeight / 4 : 0);
+        mark(clef, inset + Math.min(0.2, clefSize * 0.54 / length), anchor - emCenter * clefSize / emHeight, clefSize);
       }
     });
     if (d.grand) {
@@ -159,5 +163,7 @@ export function resizeSpan(object: SymbolAnnotation & {spanLength: number}, edge
 // Stable thumbnail, also used when a span is selected as a link marker.
 export function spanPreviewGeometry(id: string): SpanGeometry {
   const kind = spanDefinitions[id]?.kind;
-  return spanGeometry({glyph: id, position: {x: 0.5, y: 0.5}, size: kind === "staff" ? 0.17 : 0.25, spanLength: 0.85}, 100, 100);
+  const geometry = spanGeometry({glyph: id, position: {x: 0.5, y: 0.5}, size: kind === "staff" ? 0.17 : 0.25, spanLength: 0.85}, 100, 100);
+  // Thicker thumbnail strokes remain legible at the small palette tile size.
+  return {...geometry, strokes: geometry.strokes.map(stroke => ({...stroke, width: Math.max(stroke.width, kind === "staff" ? 1.15 : 1.65)}))};
 }

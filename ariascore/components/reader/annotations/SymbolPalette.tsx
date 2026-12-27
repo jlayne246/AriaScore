@@ -21,6 +21,8 @@ import {
   useAppTheme,
 } from "../../../utils/theme/useAppTheme";
 
+import { isSpanGlyph } from "../../../src/services/annotations/musicalSpans";
+
 import {
   symbolsById,
 } from "../../../src/services/annotations/symbols";
@@ -106,6 +108,7 @@ function SymbolTile({
 
   const selected =
     settings.glyph === id;
+  const isSpan = isSpanGlyph(id);
 
   const options: DrawingSettings = {
     ...settings,
@@ -249,6 +252,7 @@ function SymbolTile({
 
       style={[
         styles.tile,
+        isSpan && styles.spanTile,
         {
           backgroundColor: selected
             ? colors.selectedBackground
@@ -262,13 +266,14 @@ function SymbolTile({
     >
       <MusicalGlyph
         glyph={id}
-        size={28}
+        size={isSpan ? 42 : 28}
         color={
           selected
             ? colors.accent
             : colors.text
         }
       />
+      {isSpan && <Text numberOfLines={2} style={[styles.spanLabel, {color: selected ? colors.accent : colors.text}]}>{symbol.label}</Text>}
     </Pressable>
   );
 
@@ -302,6 +307,9 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 6,
   },
+
+  spanTile: { flexBasis: "30%", minHeight: 76, paddingHorizontal: 3, paddingVertical: 4 },
+  spanLabel: { fontSize: 10, textAlign: "center", marginTop: 3 },
 
   tile: {
     flexBasis: "18%",
