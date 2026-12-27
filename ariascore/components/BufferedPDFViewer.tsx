@@ -97,6 +97,7 @@ import { AnnotationToolbar }
   from "../src/services/annotations/AnnotationToolbar";
 import { getContainedPageRect } from '../src/services/annotations/pageGeometry';
 import type { ReaderTapRef } from "../src/services/annotations/AnnotationObjectLayer";
+import { defaultSpanLength, isSpanGlyph, isVerticalSpan } from "../src/services/annotations/musicalSpans";
 import { defaultHairpinLength, isHairpinGlyph } from "../src/services/annotations/hairpins";
 import { annotationColorSwatches, defaultAnnotationPreferences, loadAnnotationPreferences, saveAnnotationPreferences } from "../src/services/annotations/annotationPreferences";
 import { orderedVisibleAnnotations, applyLayerOperation, clearAnnotations, type LayerOperation } from "../src/services/annotations/layerOperations";
@@ -2658,7 +2659,7 @@ const handleReaderMenuClose = () => {
       opacity: settings.opacity, createdAt: now, updatedAt: now,
     };
     if (settings.tool === "symbol" && settings.glyph) {
-      commitObject({ ...base, type: "symbol", glyph: settings.glyph, ...(isHairpinGlyph(settings.glyph) ? { hairpinLength: defaultHairpinLength(base.size) } : {}) });
+      commitObject({ ...base, type: "symbol", glyph: settings.glyph, ...(isHairpinGlyph(settings.glyph) ? { hairpinLength: defaultHairpinLength(base.size) } : {}), ...(isSpanGlyph(settings.glyph) ? { spanLength: defaultSpanLength(settings.glyph, base.size) } : {}) });
       const previous = preferencesRef.current;
       const glyph = settings.glyph;
       updateAnnotationPreferences({
@@ -2700,7 +2701,11 @@ const handleReaderMenuClose = () => {
     if (selectedAnnotation.type === "symbol") {
       const glyph = settings.glyph ?? selectedAnnotation.glyph;
       const hairpinLength = isHairpinGlyph(glyph) ? (selectedAnnotation.hairpinLength ?? (glyph !== selectedAnnotation.glyph ? defaultHairpinLength(base.size) : undefined)) : undefined;
-      commitObject({ ...base, type: "symbol", glyph, hairpinLength }, true);
+      const spanLength = isSpanGlyph(glyph) ? (
+        selectedAnnotation.spanLength !== undefined && isVerticalSpan(glyph) === isVerticalSpan(selectedAnnotation.glyph)
+          ? selectedAnnotation.spanLength : defaultSpanLength(glyph, base.size)
+      ) : undefined;
+      commitObject({ ...base, type: "symbol", glyph, hairpinLength, spanLength }, true);
     } else if (selectedAnnotation.type === "text") {
       commitObject({ ...base, type: "text", text: settings.text?.trim() || selectedAnnotation.text, font: settings.font ?? selectedAnnotation.font }, true);
     } else {

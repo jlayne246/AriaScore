@@ -1,5 +1,7 @@
 
 import React from "react";
+import { isSpanGlyph, isVerticalSpan, spanSizeLabel } from "../../../src/services/annotations/musicalSpans";
+import { isHairpinGlyph } from "../../../src/services/annotations/hairpins";
 
 import {
   View,
@@ -319,7 +321,7 @@ export default function SymbolSettingsMenu({
                 },
               ]}
             >
-              {selectedSymbol.id === "dynamicCrescendoHairpin" || selectedSymbol.id === "dynamicDiminuendoHairpin" ? "New hairpins: drag either end to resize" : "Selected symbol"}
+              {isHairpinGlyph(selectedSymbol.id) ? "New hairpins: drag either end to resize" : isSpanGlyph(selectedSymbol.id) ? (isVerticalSpan(selectedSymbol.id) ? "Drag the top or bottom handle to resize" : "Drag either end to resize") : "Selected symbol"}
             </Text>
           </View>
 
@@ -376,7 +378,7 @@ export default function SymbolSettingsMenu({
       )}
 
       <AnnotationSettingSlider
-        label={selectedSymbol?.id === "dynamicCrescendoHairpin" || selectedSymbol?.id === "dynamicDiminuendoHairpin" ? "Size / opening" : "Symbol size"}
+        label={isHairpinGlyph(selectedSymbol?.id) ? "Size / opening" : isSpanGlyph(selectedSymbol?.id) ? spanSizeLabel(selectedSymbol?.id) : "Symbol size"}
 
         value={settings.width}
 

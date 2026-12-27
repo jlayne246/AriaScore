@@ -8,6 +8,7 @@ import {
 import { groupAnnotationsByLayer } from "../annotations/layerOperations";
 import { isAnnotationObject, type Annotation, type AnnotationObject, type LinkAnnotation } from "../annotations/types";
 import { musicalGlyphPaths } from "../annotations/musicalGlyphPaths";
+import { isEditableSpan, isSpanGlyph, spanGeometry, spanPreviewGeometry, type SpanGeometry } from "../annotations/musicalSpans";
 import { hairpinGeometry, isStretchableHairpin } from "../annotations/hairpins";
 import { normalizeLinkMarker, getLinkMarkerLabel } from "../annotations/linkMarkers";
 import type { PageRange } from "./pdfExcerpt";
@@ -45,6 +46,15 @@ function graphicsState(page: PDFPage, opacity: number) {
 
 // Bravura paths use absolute M/L/H/V/C/Z in font coordinates, with y pointing up.
 function glyph(page: PDFPage, id: string, center: Point, size: number, hex: string, opacity: number) {
+  if (isSpanGlyph(id)) {
+    const g = spanPreviewGeometry(id);
+    const b = g.bounds, scale = size / Math.max(b.width, b.height);
+    drawSpan(page, g, hex, opacity, p => ({
+      x: center.x + (p.x - b.left - b.width / 2) * scale,
+      y: center.y - (p.y - b.top - b.height / 2) * scale,
+    }), scale);
+    return;
+  }
   const def = musicalGlyphPaths[id];
   if (!def || def.width <= 0 || def.height <= 0) throw new Error("Unsupported musical symbol: " + id);
   const scale = size / Math.max(def.width, def.height);
@@ -68,6 +78,26 @@ function glyph(page: PDFPage, id: string, center: Point, size: number, hex: stri
   page.pushOperators(pushGraphicsState(), graphicsState(page, opacity), setFillingColor(color(hex)),
     concatTransformationMatrix(scale,0,0,scale,center.x-(def.xMin+def.width/2)*scale,center.y-(def.yMin+def.height/2)*scale),
     ...ops, fill(), popGraphicsState());
+}
+
+function drawSpan(page: PDFPage, g: SpanGeometry, hex: string, opacity: number, map: (p: Point) => Point, scale = 1) {
+  // Single paint operation per stroke width keeps opacity consistent at joined segments.
+  const byWidth = new Map<number, typeof g.strokes>();
+  for (const line of g.strokes) {
+    const group = byWidth.get(line.width) ?? [];
+    group.push(line); byWidth.set(line.width, group);
+  }
+  for (const [lineWidth, paths] of byWidth) {
+    page.pushOperators(pushGraphicsState(), graphicsState(page, opacity), setStrokingColor(color(hex)),
+      setLineWidth(lineWidth * scale), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round));
+    for (const path of paths) {
+      if (path.points.length < 2) continue;
+      const first = map(path.points[0]);
+      page.pushOperators(moveTo(first.x, first.y), ...path.points.slice(1).map(p => { const v = map(p); return lineTo(v.x,v.y); }));
+    }
+    page.pushOperators(stroke(), popGraphicsState());
+  }
+  for (const mark of g.marks) glyph(page, mark.glyph, map(mark), mark.size * scale, hex, opacity);
 }
 
 function objectBox(object: AnnotationObject, width: number, height: number) {
@@ -159,7 +189,9 @@ export async function flattenPageAnnotations(pdf: PDFDocument, pages: PDFPage[],
     }
     for(const item of layer.filter(isAnnotationObject)) {
       const box=objectBox(item,width,height);
-      if(isStretchableHairpin(item)) {
+      if(isEditableSpan(item)) {
+        drawSpan(page, spanGeometry(item,width,height), item.color,item.opacity,p=>({x:p.x,y:height-p.y}));
+      } else if(isStretchableHairpin(item)) {
         const h = hairpinGeometry(item,width,height);
         page.pushOperators(pushGraphicsState(),graphicsState(page,item.opacity),setStrokingColor(color(item.color)),setLineWidth(h.strokeWidth),setLineCap(LineCapStyle.Round),setLineJoin(LineJoinStyle.Round),moveTo(h.upper.x,height-h.upper.y),lineTo(h.tip.x,height-h.tip.y),lineTo(h.lower.x,height-h.lower.y),stroke(),popGraphicsState());
       } else if(item.type==="symbol") glyph(page,item.glyph,box.center,box.size,item.color,item.opacity);

@@ -33,6 +33,15 @@ describe("annotated PDF",()=>{
     expect(output.getPage(0).getSize()).toEqual({width:400,height:600});
     expect(output.getPage(0).node.Contents()).toBeDefined();
   });
+  it("exports adjustable markings and staff vectors on a rotated page",async()=>{
+    const source=await PDFDocument.create();
+    const page=source.addPage([400,600]); page.setRotation(degrees(90));
+    const shared={...common,pageIndex:0,type:"symbol" as const,size:0.04,position:{x:0.5,y:0.5}};
+    const annotations:Annotation[]=["spanSlurAbove","spanOttavaAlta","spanVolta1","spanArpeggio","spanGrandStaff","spanStaffTreble"].map((glyph,i)=>({...shared,id:String(i),glyph,spanLength:0.35,position:{x:0.5,y:0.1+i*0.15}}));
+    const output=await PDFDocument.load(await createAnnotatedPdf(await source.saveAsBase64(),annotations));
+    expect(output.getPage(0).getRotation().angle).toBe(90);
+    expect(output.getPage(0).node.Contents()).toBeDefined();
+  });
   it("maps rotated crop box coordinates",async()=>{
     const pdf=await PDFDocument.create();const page=pdf.addPage([400,600]);
     page.setCropBox(10,20,300,500);page.setRotation(degrees(90));

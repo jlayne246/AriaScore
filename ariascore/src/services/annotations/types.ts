@@ -87,6 +87,8 @@ export interface SymbolAnnotation extends PositionedAnnotation {
   glyph: string;
   // Optional normalized horizontal length for new editable hairpins.
   hairpinLength?: number;
+  // Normalized primary-axis length for editable musical lines and staves.
+  spanLength?: number;
 }
 
 export interface LinkAnnotation

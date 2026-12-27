@@ -113,7 +113,7 @@ export function getLinkMarkerLabel(
     case "symbol":
       return (
         symbolsById.get(resolved.glyph)
-          ?.character ?? "→"
+          ?.character || "→"
       );
   }
 }

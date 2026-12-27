@@ -9,7 +9,8 @@ import LinkMarkerView, {
   getLinkMarkerDimensions,
 } from "./LinkMarkerView";
 
-import MusicalGlyph from "./MusicalGlyph";
+import MusicalGlyph, { SpanGraphic } from "./MusicalGlyph";
+import { isEditableSpan, spanGeometry } from "./musicalSpans";
 import Svg, { Path } from "react-native-svg";
 import { hairpinGeometry, isStretchableHairpin } from "./hairpins";
 
@@ -40,6 +41,7 @@ export function objectBounds(
   width: number,
   height: number
 ) {
+  if (isEditableSpan(object)) return spanGeometry(object, width, height).bounds;
   if (isStretchableHairpin(object)) {
     const g = hairpinGeometry(object, width, height);
     const boxHeight = Math.min(height, Math.max(24, g.opening + g.strokeWidth));
@@ -221,6 +223,16 @@ export function AnnotationObjectLayer({
             {resizeHandle}
           </View>
         );
+      }
+
+      if (isEditableSpan(object)) {
+        const g = spanGeometry(object, width, height);
+        return <View key={object.id} pointerEvents="none" style={style}>
+          <View style={StyleSheet.absoluteFill}>
+            <SpanGraphic geometry={g} width={bounds.width} height={bounds.height} color={object.color} opacity={object.opacity}/>
+          </View>
+          {selected && [g.start, g.end].map((p, i) => <View key={i} style={[styles.hairpinHandle, {left: p.x - bounds.left - 5, top: p.y - bounds.top - 5}]}/>)}
+        </View>;
       }
 
       if (isStretchableHairpin(object)) {

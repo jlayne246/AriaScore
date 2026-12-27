@@ -1,4 +1,5 @@
 import { annotationLayerId, defaultAnnotationLayers, type Annotation, type AnnotationLayer } from "./types";
+import { isSpanGlyph, MIN_SPAN_LENGTH } from "./musicalSpans";
 import { isHairpinGlyph, MIN_HAIRPIN_LENGTH } from "./hairpins";
 
 import {
@@ -100,7 +101,8 @@ function isAnnotation(value: unknown, allowObjects: boolean): value is Annotatio
   }
   if (!allowObjects || !isPoint(value.position) || !isFiniteNumber(value.size) || value.size <= 0 || value.size > 1) return false;
   if (value.type === "symbol") return typeof value.glyph === "string" && /^[a-z0-9]+$/i.test(value.glyph) && value.glyph.length <= 100 &&
-    (value.hairpinLength === undefined || (isHairpinGlyph(value.glyph) && isFiniteNumber(value.hairpinLength) && value.hairpinLength >= MIN_HAIRPIN_LENGTH - 1e-9 && value.hairpinLength <= 1));
+    (value.hairpinLength === undefined || (isHairpinGlyph(value.glyph) && isFiniteNumber(value.hairpinLength) && value.hairpinLength >= MIN_HAIRPIN_LENGTH - 1e-9 && value.hairpinLength <= 1)) &&
+    (value.spanLength === undefined || (isSpanGlyph(value.glyph) && isFiniteNumber(value.spanLength) && value.spanLength >= MIN_SPAN_LENGTH - 1e-9 && value.spanLength <= 1));
   if (value.type === "text") {
     return typeof value.text === "string" && value.text.trim().length > 0 && value.text.length <= 500 &&
       (value.font === "system" || value.font === "serif" || value.font === "monospace");

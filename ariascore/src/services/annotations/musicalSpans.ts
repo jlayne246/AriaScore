@@ -1,0 +1,163 @@
+import type { AnnotationObject, AnnotationPoint, SymbolAnnotation } from "./types";
+
+type SpanDefinition = {
+  label: string;
+  kind: "curve" | "gliss" | "wave" | "octave" | "volta" | "pedal" | "staff" | "arpeggio";
+  below?: boolean;
+  mark?: string;
+  lines?: number;
+  grand?: boolean;
+  open?: boolean;
+};
+
+export const spanDefinitions: Record<string, SpanDefinition> = {
+  spanSlurAbove: { label: "Slur above", kind: "curve" },
+  spanSlurBelow: { label: "Slur below", kind: "curve", below: true },
+  spanTieAbove: { label: "Tie above", kind: "curve" },
+  spanTieBelow: { label: "Tie below", kind: "curve", below: true },
+  spanGlissandoUp: { label: "Glissando up", kind: "gliss" },
+  spanGlissandoDown: { label: "Glissando down", kind: "gliss", below: true },
+  spanGlissandoWavyUp: { label: "Wavy glissando up", kind: "wave" },
+  spanGlissandoWavyDown: { label: "Wavy glissando down", kind: "wave", below: true },
+  spanTrill: { label: "Trill with extension", kind: "wave", mark: "ornamentTrill" },
+  spanOttavaAlta: { label: "8va line", kind: "octave", mark: "ottavaAlta" },
+  spanOttavaBassa: { label: "8vb line", kind: "octave", mark: "ottavaBassaVb", below: true },
+  spanQuindicesimaAlta: { label: "15ma line", kind: "octave", mark: "quindicesimaAlta" },
+  spanQuindicesimaBassa: { label: "15mb line", kind: "octave", mark: "quindicesimaBassaMb", below: true },
+  spanVolta1: { label: "First ending (closed)", kind: "volta", mark: "timeSig1" },
+  spanVolta2: { label: "Second ending (open)", kind: "volta", mark: "timeSig2", open: true },
+  spanPedal: { label: "Sustain pedal line", kind: "pedal" },
+  spanArpeggio: { label: "Arpeggio", kind: "arpeggio" },
+  spanStaff1: { label: "Single line staff", kind: "staff", lines: 1 },
+  spanStaff4: { label: "Four-line chant staff", kind: "staff", lines: 4 },
+  spanStaff5: { label: "Five-line staff", kind: "staff", lines: 5 },
+  spanStaffTreble: { label: "Treble staff", kind: "staff", lines: 5, mark: "gClef" },
+  spanStaffBass: { label: "Bass staff", kind: "staff", lines: 5, mark: "fClef" },
+  spanStaffAlto: { label: "Alto staff", kind: "staff", lines: 5, mark: "cClef" },
+  spanGrandStaff: { label: "Grand staff (treble and bass)", kind: "staff", lines: 5, grand: true },
+};
+
+export type SpanEdge = "start" | "end";
+export const MIN_SPAN_LENGTH = 0.025;
+type PositionedSpan = Pick<SymbolAnnotation, "glyph" | "size" | "position"> & { spanLength: number };
+type Point = Pick<AnnotationPoint, "x" | "y">;
+type Mark = { glyph: string; x: number; y: number; size: number };
+type Stroke = { points: Point[]; width: number };
+export type SpanGeometry = {
+  bounds: { left: number; top: number; width: number; height: number };
+  start: Point; end: Point; vertical: boolean; strokes: Stroke[]; marks: Mark[];
+};
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+export function isSpanGlyph(id: string | undefined): boolean {
+  return !!id && Object.prototype.hasOwnProperty.call(spanDefinitions, id);
+}
+export function isVerticalSpan(id: string): boolean { return spanDefinitions[id]?.kind === "arpeggio"; }
+export function defaultSpanLength(id: string, size: number): number {
+  if (spanDefinitions[id]?.kind === "staff") return clamp(size * 12, 0.24, 0.75);
+  return clamp(size * (isVerticalSpan(id) ? 2.5 : 4), 0.08, 0.65);
+}
+export function isEditableSpan(object: AnnotationObject): object is SymbolAnnotation & { spanLength: number } {
+  return object.type === "symbol" && isSpanGlyph(object.glyph) && typeof object.spanLength === "number" &&
+    Number.isFinite(object.spanLength) && object.spanLength >= MIN_SPAN_LENGTH - 1e-9 && object.spanLength <= 1;
+}
+export function spanSizeLabel(id: string | undefined): string {
+  const kind = id ? spanDefinitions[id]?.kind : undefined;
+  return kind === "staff" ? "Staff height / spacing" : kind === "curve" ? "Curve height" :
+    kind === "arpeggio" ? "Wave width" : "Symbol size / detail";
+}
+
+// Length is relative to page width (horizontal) or page height (vertical).
+// All points are in displayed page coordinates, so the PDF and live overlay share their geometry.
+export function spanGeometry(object: PositionedSpan, width: number, height: number): SpanGeometry {
+  const d = spanDefinitions[object.glyph];
+  if (!d) throw new Error("Unknown musical span: " + object.glyph);
+  const vertical = d.kind === "arpeggio";
+  const primary = vertical ? height : width, secondary = vertical ? width : height;
+  const length = clamp(object.spanLength, MIN_SPAN_LENGTH, 1) * primary;
+  const rawSize = clamp(object.size * width, width * 0.005, width * 0.144);
+  const ink = Math.min(width * 0.0018, height * 0.002);
+  const detail = Math.min(rawSize, secondary * 0.22);
+  const cross = Math.min(secondary, Math.max(ink * 4, d.grand ? detail * 3.2 : d.kind === "staff" ? detail * 1.8 : detail * 1.4));
+  const startPrimary = clamp((vertical ? object.position.y : object.position.x) * primary - length / 2, 0, primary - length);
+  const centerSecondary = clamp((vertical ? object.position.x : object.position.y) * secondary, cross / 2, secondary - cross / 2);
+  const p = (t: number, offset = 0): Point => vertical ? { x: centerSecondary + offset, y: startPrimary + t * length } : { x: startPrimary + t * length, y: centerSecondary + offset };
+  const strokes: Stroke[] = [], marks: Mark[] = [];
+  const line = (points: Point[], strokeWidth = ink) => strokes.push({ points, width: strokeWidth });
+  const mark = (glyph: string, t: number, offset: number, size: number) => marks.push({ glyph, ...p(t, offset), size });
+  const h = detail * (d.below ? 1 : -1);
+  if (d.kind === "curve") {
+    const rise = h * (object.glyph.includes("Tie") ? 0.25 : 0.48);
+    line(Array.from({length: 33}, (_, i) => { const t = i / 32; return p(t, 4 * t * (1 - t) * rise); }), ink * 1.3);
+  } else if (d.kind === "gliss") {
+    line([p(0, -h * 0.35), p(1, h * 0.35)]);
+  } else if (d.kind === "wave" || d.kind === "arpeggio") {
+    const labelSize = d.mark ? Math.min(detail * 0.7, length * 0.23) : 0;
+    const begin = labelSize ? labelSize * 1.15 / length : 0;
+    if (d.mark) mark(d.mark, labelSize / (2 * length), 0, labelSize);
+    const amplitude = Math.min(detail * 0.13, width * 0.008);
+    const cycles = Math.max(1, Math.min(160, Math.round((1 - begin) * length / Math.max(amplitude * 4, ink * 4))));
+    const count = cycles * 8;
+    line(Array.from({length: count + 1}, (_, i) => {
+      const t = begin + (1 - begin) * i / count;
+      const slope = d.mark || vertical ? 0 : (2 * t - 1) * h * 0.35;
+      return p(t, slope + Math.sin(2 * Math.PI * cycles * i / count) * amplitude);
+    }));
+  } else if (d.kind === "octave") {
+    const labelSize = Math.min(detail * 0.75, length * 0.27);
+    mark(d.mark!, labelSize / (2 * length), 0, labelSize);
+    const from = labelSize * 1.2 / length, dash = Math.max(ink * 3, detail * 0.18) / length;
+    for (let t = from; t < 1; t += 2 * dash) line([p(t), p(Math.min(t + dash, 1))]);
+    line([p(1), p(1, -h * 0.5)]);
+  } else if (d.kind === "volta") {
+    const top = -detail * 0.42, bottom = detail * 0.42;
+    line([p(0, bottom), p(0, top), p(1, top), ...(d.open ? [] : [p(1, bottom)])]);
+    const labelSize = Math.min(detail * 0.38, length * 0.17);
+    mark(d.mark!, Math.min(0.22, labelSize * 0.9 / length), detail * 0.03, labelSize);
+  } else if (d.kind === "pedal") {
+    line([p(0, -detail * 0.42), p(0), p(1), p(1, -detail * 0.42)]);
+  } else if (d.kind === "staff") {
+    const staffHeight = detail * 0.9;
+    const centers = d.grand ? [-staffHeight * 0.83, staffHeight * 0.83] : [0];
+    const inset = d.grand ? Math.min(length * 0.12, detail * 0.55) / length : 0;
+    const lines = d.lines ?? 5;
+    const staffInk = ink * 0.65;
+    centers.forEach((center, j) => {
+      for (let i = 0; i < lines; i++) {
+        const y = center + (lines === 1 ? 0 : (i / (lines - 1) - 0.5) * staffHeight);
+        line([p(inset, y), p(1, y)], staffInk);
+      }
+      const clef = d.grand ? (j === 0 ? "gClef" : "fClef") : d.mark;
+      // Bravura G clef extends past the staff, unlike F and C clefs.
+      if (clef) {
+        const clefSize = Math.min(length * 0.25, staffHeight * (clef === "gClef" ? 1.55 : 0.92));
+        mark(clef, inset + Math.min(0.2, clefSize * 0.54 / length), center + (clef === "fClef" ? -staffHeight * 0.15 : 0), clefSize);
+      }
+    });
+    if (d.grand) {
+      const outer = staffHeight * 1.33;
+      line([p(inset, -outer), p(inset, outer)], staffInk);
+      // Brace glyph is a genuine Bravura glyph, placed to the left of the staff.
+      mark("brace", inset / 2, 0, Math.min(staffHeight * 2.66, cross));
+    }
+  }
+  const minCross = Math.min(secondary, Math.max(cross, secondary * 0.02));
+  const bounds = vertical
+    ? { left: clamp(centerSecondary - minCross / 2, 0, width - minCross), top: startPrimary, width: minCross, height: length }
+    : { left: startPrimary, top: clamp(centerSecondary - minCross / 2, 0, height - minCross), width: length, height: minCross };
+  return { bounds, start: p(0), end: p(1), vertical, strokes, marks };
+}
+
+export function resizeSpan(object: SymbolAnnotation & {spanLength: number}, edge: SpanEdge, delta: number, width: number, height: number) {
+  const g = spanGeometry(object, width, height);
+  const axis = g.vertical ? "y" : "x", dimension = g.vertical ? height : width;
+  const a = g.start[axis] / dimension, b = g.end[axis] / dimension;
+  const start = edge === "start" ? clamp(a + delta, 0, b - MIN_SPAN_LENGTH) : a;
+  const end = edge === "end" ? clamp(b + delta, a + MIN_SPAN_LENGTH, 1) : b;
+  return {...object, spanLength: end - start, position: {...object.position, [axis]: (start + end) / 2}};
+}
+
+// Stable thumbnail, also used when a span is selected as a link marker.
+export function spanPreviewGeometry(id: string): SpanGeometry {
+  const kind = spanDefinitions[id]?.kind;
+  return spanGeometry({glyph: id, position: {x: 0.5, y: 0.5}, size: kind === "staff" ? 0.17 : 0.25, spanLength: 0.85}, 100, 100);
+}
