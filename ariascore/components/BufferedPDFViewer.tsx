@@ -97,6 +97,7 @@ import { AnnotationToolbar }
   from "../src/services/annotations/AnnotationToolbar";
 import { getContainedPageRect } from '../src/services/annotations/pageGeometry';
 import type { ReaderTapRef } from "../src/services/annotations/AnnotationObjectLayer";
+import { defaultHairpinLength, isHairpinGlyph } from "../src/services/annotations/hairpins";
 import { annotationColorSwatches, defaultAnnotationPreferences, loadAnnotationPreferences, saveAnnotationPreferences } from "../src/services/annotations/annotationPreferences";
 import { orderedVisibleAnnotations, applyLayerOperation, clearAnnotations, type LayerOperation } from "../src/services/annotations/layerOperations";
 import { annotationLayerId, defaultAnnotationLayers, DEFAULT_LAYER_ID, type AnnotationLayer, isAnnotationObject, isDrawingTool, type Annotation, type AnnotationObject, type AnnotationPoint, type DrawingSettings, type LinkAnnotation, type StrokeAnnotation } from '../src/services/annotations/types';
@@ -2657,7 +2658,7 @@ const handleReaderMenuClose = () => {
       opacity: settings.opacity, createdAt: now, updatedAt: now,
     };
     if (settings.tool === "symbol" && settings.glyph) {
-      commitObject({ ...base, type: "symbol", glyph: settings.glyph });
+      commitObject({ ...base, type: "symbol", glyph: settings.glyph, ...(isHairpinGlyph(settings.glyph) ? { hairpinLength: defaultHairpinLength(base.size) } : {}) });
       const previous = preferencesRef.current;
       const glyph = settings.glyph;
       updateAnnotationPreferences({
@@ -2697,7 +2698,9 @@ const handleReaderMenuClose = () => {
     }
     const base = { ...selectedAnnotation, color: settings.color, opacity: settings.opacity, size: settings.width / 500, updatedAt: Date.now() };
     if (selectedAnnotation.type === "symbol") {
-      commitObject({ ...base, type: "symbol", glyph: settings.glyph ?? selectedAnnotation.glyph }, true);
+      const glyph = settings.glyph ?? selectedAnnotation.glyph;
+      const hairpinLength = isHairpinGlyph(glyph) ? (selectedAnnotation.hairpinLength ?? (glyph !== selectedAnnotation.glyph ? defaultHairpinLength(base.size) : undefined)) : undefined;
+      commitObject({ ...base, type: "symbol", glyph, hairpinLength }, true);
     } else if (selectedAnnotation.type === "text") {
       commitObject({ ...base, type: "text", text: settings.text?.trim() || selectedAnnotation.text, font: settings.font ?? selectedAnnotation.font }, true);
     } else {

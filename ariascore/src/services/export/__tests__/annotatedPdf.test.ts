@@ -19,6 +19,20 @@ describe("annotated PDF",()=>{
     expect(output.getPage(0).node.Annots()?.size()).toBe(1);
     expect(output.getPage(0).node.Contents()).toBeDefined();
   });
+  it("exports stretchable crescendo and diminuendo without affecting legacy stamps",async()=>{
+    const source=await PDFDocument.create();
+    source.addPage([400,600]);
+    const shared={...common,pageIndex:0,type:"symbol" as const,size:0.04,position:{x:0.5,y:0.5}};
+    const annotations:Annotation[]=[
+      {...shared,id:"cres",glyph:"dynamicCrescendoHairpin",hairpinLength:0.35},
+      {...shared,id:"dim",glyph:"dynamicDiminuendoHairpin",hairpinLength:0.6,position:{x:0.5,y:0.7}},
+      {...shared,id:"legacy",glyph:"dynamicCrescendoHairpin",position:{x:0.3,y:0.2}},
+    ];
+    const output=await PDFDocument.load(await createAnnotatedPdf(await source.saveAsBase64(),annotations,{start:1,end:1}));
+    expect(output.getPageCount()).toBe(1);
+    expect(output.getPage(0).getSize()).toEqual({width:400,height:600});
+    expect(output.getPage(0).node.Contents()).toBeDefined();
+  });
   it("maps rotated crop box coordinates",async()=>{
     const pdf=await PDFDocument.create();const page=pdf.addPage([400,600]);
     page.setCropBox(10,20,300,500);page.setRotation(degrees(90));

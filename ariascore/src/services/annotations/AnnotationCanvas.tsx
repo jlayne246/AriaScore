@@ -27,6 +27,7 @@ import {
 } from "../reader/ZoomablePage";
 
 import { AnnotationObjectLayer, objectBounds, objectHit, type ReaderTapRef } from "./AnnotationObjectLayer";
+import { hairpinGeometry, isStretchableHairpin, resizeHairpin, type HairpinEdge } from "./hairpins";
 
 interface Props {
   pageIndex: number;
@@ -281,7 +282,7 @@ export function AnnotationCanvas({
   const [pendingErasedIds, setPendingErasedIds] =
     useState<Set<string>>(() => new Set());
 
-  const objectGesture = useRef<{ start: AnnotationPoint; existing?: AnnotationObject; resize?: boolean } | null>(null);
+  const objectGesture = useRef<{ start: AnnotationPoint; existing?: AnnotationObject; resize?: boolean; hairpinEdge?: HairpinEdge } | null>(null);
   const [objectPreview, setObjectPreview] = useState<AnnotationObject | null>(null);
   const multiTouch = useRef(false);
   const zoomPinch = useZoomPinchGesture();
@@ -400,11 +401,18 @@ export function AnnotationCanvas({
     }
 
     if (settings.tool !== "pen" && settings.tool !== "highlighter") {
-      const selected = !pendingLink ? objects.find((object) => object.id === selectedId) : undefined;
+      const selected = !pendingLink ? objects.find((object) => object.id === selectedId && (editableLayerId === undefined || annotationLayerId(object) === editableLayerId)) : undefined;
       const box = selected ? objectBounds(selected, width, height) : undefined;
-      const resize = !!box && Math.hypot(point.x * width - box.left - box.width, point.y * height - box.top - box.height) <= 14;
+      let hairpinEdge: HairpinEdge | undefined;
+      if (selected && isStretchableHairpin(selected)) {
+        const g = hairpinGeometry(selected, width, height);
+        const left = Math.hypot(point.x * width - g.left, point.y * height - g.centerY);
+        const right = Math.hypot(point.x * width - g.right, point.y * height - g.centerY);
+        if (Math.min(left, right) <= 18) hairpinEdge = left <= right ? "left" : "right";
+      }
+      const resize = !!hairpinEdge || (!!box && !(selected && isStretchableHairpin(selected)) && Math.hypot(point.x * width - box.left - box.width, point.y * height - box.top - box.height) <= 14);
       const existing = resize ? selected : !pendingLink ? [...objects].reverse().find((object) => (editableLayerId === undefined || (object.layerId ?? "default") === editableLayerId) && objectHit(object, point, width, height)) : undefined;
-      objectGesture.current = { start: point, existing, resize };
+      objectGesture.current = { start: point, existing, resize, hairpinEdge };
       return;
     }
     const now = Date.now();
@@ -432,6 +440,7 @@ export function AnnotationCanvas({
     if (!object) return undefined;
     const dx = point.x - gesture.start.x;
     const dy = point.y - gesture.start.y;
+    if (gesture.hairpinEdge && isStretchableHairpin(object)) return resizeHairpin(object, gesture.hairpinEdge, dx, width, height);
     return gesture.resize ? { ...object, size: Math.max(0.008, Math.min(object.type === "link" ? 0.064 : 0.144, object.size + (dx + dy * height / width) / 2)) } :
       { ...object, position: { x: clamp(object.position.x + dx), y: clamp(object.position.y + dy) } };
   };
@@ -484,7 +493,7 @@ export function AnnotationCanvas({
         onSelectObject?.(existing.id);
         if (Math.hypot((point.x - gesture.start.x) * width, (point.y - gesture.start.y) * height) >= 3) {
           const transformed = transformObject(gesture, point);
-          if (transformed) onPlaceObject?.(pageIndex, transformed.position, existing, transformed.size);
+          if (transformed) onPlaceObject?.(pageIndex, transformed.position, transformed, transformed.size);
         }
       }
     }

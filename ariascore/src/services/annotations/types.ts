@@ -85,6 +85,8 @@ export interface TextAnnotation extends PositionedAnnotation {
 export interface SymbolAnnotation extends PositionedAnnotation {
   type: "symbol";
   glyph: string;
+  // Optional normalized horizontal length for new editable hairpins.
+  hairpinLength?: number;
 }
 
 export interface LinkAnnotation

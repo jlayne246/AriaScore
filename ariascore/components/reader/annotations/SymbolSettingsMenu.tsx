@@ -319,7 +319,7 @@ export default function SymbolSettingsMenu({
                 },
               ]}
             >
-              Selected symbol
+              {selectedSymbol.id === "dynamicCrescendoHairpin" || selectedSymbol.id === "dynamicDiminuendoHairpin" ? "New hairpins: drag either end to resize" : "Selected symbol"}
             </Text>
           </View>
 
@@ -376,7 +376,7 @@ export default function SymbolSettingsMenu({
       )}
 
       <AnnotationSettingSlider
-        label="Symbol size"
+        label={selectedSymbol?.id === "dynamicCrescendoHairpin" || selectedSymbol?.id === "dynamicDiminuendoHairpin" ? "Size / opening" : "Symbol size"}
 
         value={settings.width}
 

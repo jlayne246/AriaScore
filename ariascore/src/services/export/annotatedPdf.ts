@@ -8,6 +8,7 @@ import {
 import { groupAnnotationsByLayer } from "../annotations/layerOperations";
 import { isAnnotationObject, type Annotation, type AnnotationObject, type LinkAnnotation } from "../annotations/types";
 import { musicalGlyphPaths } from "../annotations/musicalGlyphPaths";
+import { hairpinGeometry, isStretchableHairpin } from "../annotations/hairpins";
 import { normalizeLinkMarker, getLinkMarkerLabel } from "../annotations/linkMarkers";
 import type { PageRange } from "./pdfExcerpt";
 
@@ -158,7 +159,10 @@ export async function flattenPageAnnotations(pdf: PDFDocument, pages: PDFPage[],
     }
     for(const item of layer.filter(isAnnotationObject)) {
       const box=objectBox(item,width,height);
-      if(item.type==="symbol") glyph(page,item.glyph,box.center,box.size,item.color,item.opacity);
+      if(isStretchableHairpin(item)) {
+        const h = hairpinGeometry(item,width,height);
+        page.pushOperators(pushGraphicsState(),graphicsState(page,item.opacity),setStrokingColor(color(item.color)),setLineWidth(h.strokeWidth),setLineCap(LineCapStyle.Round),setLineJoin(LineJoinStyle.Round),moveTo(h.upper.x,height-h.upper.y),lineTo(h.tip.x,height-h.tip.y),lineTo(h.lower.x,height-h.lower.y),stroke(),popGraphicsState());
+      } else if(item.type==="symbol") glyph(page,item.glyph,box.center,box.size,item.color,item.opacity);
       else if(item.type==="text") drawText(page,fonts[item.font],item.text,box.center,box.size,box.width,item.color,item.opacity);
       else {
         const marker=normalizeLinkMarker(item.marker);
