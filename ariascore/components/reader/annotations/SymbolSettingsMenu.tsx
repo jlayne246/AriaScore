@@ -68,6 +68,8 @@ interface Props {
     settings: DrawingSettings
   ) => void;
 
+  onSelectSymbol: (settings: DrawingSettings) => void;
+
   onSelectCategory: (
     category: string
   ) => void;
@@ -103,6 +105,7 @@ export default function SymbolSettingsMenu({
   palmRejection,
 
   onChange,
+  onSelectSymbol,
   onSelectCategory,
   onToggleFavorite,
 
@@ -138,7 +141,7 @@ export default function SymbolSettingsMenu({
       palmRejection={palmRejection}
 
       onSelect={glyph =>
-        onChange({
+        onSelectSymbol({
           ...settings,
           glyph,
         })
@@ -212,8 +215,8 @@ export default function SymbolSettingsMenu({
               ]}
             >
               {palmRejection
-                ? "Use your stylus to drag a symbol onto the score."
-                : "Tap to select, or hold and drag onto the score."}
+                ? "Tap to select a symbol, then place it with your stylus. Or hold and drag."
+                : "Tap to select and return to the score, or hold and drag to place."}
             </Text>
           )}
         </>
@@ -402,6 +405,16 @@ export default function SymbolSettingsMenu({
         displayValue={`${(configuredHairpinLength(settings.hairpinLength) * 100).toFixed(1)}% of page`}
         onChange={length => onChange({...settings, hairpinLength: configuredHairpinLength(length / 100)})}
       />}
+
+      <AnnotationSettingSlider
+        label="Opacity"
+        value={settings.opacity}
+        minimumValue={0.1}
+        maximumValue={1}
+        step={0.05}
+        displayValue={`${Math.round(settings.opacity * 100)}%`}
+        onChange={opacity => onChange({...settings, opacity})}
+      />
 
       <AnnotationColourSelector
         color={settings.color}

@@ -109,14 +109,13 @@ import SymbolDragOverlay
 
 import type { LayerOperation } from "../../src/services/annotations/layerOperations";
 
-const { Popover } = renderers;
+import {
+  isQuickDrawingTool,
+  usesLiveToolSettings,
+  requiresToolConfirmation,
+} from "../../src/services/annotations/toolSelection";
 
-const isDrawingConfiguration = (
-  tool: AnnotationTool
-): boolean =>
-  tool === "pen" ||
-  tool === "highlighter" ||
-  tool === "eraser";
+const { Popover } = renderers;
 
 export interface ReaderAnnotationsMenuProps {
   layersOnly?: boolean;
@@ -587,7 +586,7 @@ export default function ReaderAnnotationsMenu({
 
     if (
       !editingSelected &&
-      isDrawingConfiguration(tool)
+      isQuickDrawingTool(tool)
     ) {
       pendingDrawingToolRef.current = next;
 
@@ -742,8 +741,8 @@ export default function ReaderAnnotationsMenu({
     setDraft(next);
 
     if (
-      !editingSelected &&
-      isDrawingConfiguration(next.tool)
+      usesLiveToolSettings(next.tool, editingSelected) &&
+      validTool(next)
     ) {
       pendingDrawingToolRef.current = next;
 
@@ -995,6 +994,14 @@ export default function ReaderAnnotationsMenu({
               palmRejection
             }
 
+            onSelectSymbol={next => {
+              if (editingSelected) {
+                handleDraftChange(next);
+              } else {
+                applyToolSettings(next);
+              }
+            }}
+
             onSelectCategory={
               setCategory
             }
@@ -1101,7 +1108,8 @@ export default function ReaderAnnotationsMenu({
   ].join(":");
 
   const requiresConfirmation =
-    !!draft && !managingLinks && !managingLayers;
+    !!draft && !managingLinks && !managingLayers &&
+    requiresToolConfirmation(draft.tool, editingSelected);
 
   const confirmLabel =
     editingSelected
@@ -1213,6 +1221,12 @@ export default function ReaderAnnotationsMenu({
               onConfirm={
                 requiresConfirmation
                   ? applyDraft
+                  : undefined
+              }
+
+              onClose={
+                !requiresConfirmation && !managingLayers && !managingLinks
+                  ? () => { void menuRef.current?.close(); }
                   : undefined
               }
 
