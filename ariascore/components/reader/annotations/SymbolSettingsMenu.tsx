@@ -1,6 +1,6 @@
 
 import React from "react";
-import { isSpanGlyph, isVerticalSpan, spanSizeLabel } from "../../../src/services/annotations/musicalSpans";
+import { isSpanGlyph, spanSizeLabel } from "../../../src/services/annotations/musicalSpans";
 import { configuredHairpinLength, isHairpinGlyph, MIN_HAIRPIN_LENGTH } from "../../../src/services/annotations/hairpins";
 
 import {
@@ -8,6 +8,7 @@ import {
   Text,
   Pressable,
   ActivityIndicator,
+  ScrollView,
   StyleSheet,
 } from "react-native";
 
@@ -40,8 +41,7 @@ import AnnotationSettingSlider
 import AnnotationColourSelector
   from "./AnnotationColourSelector";
 
-import AnnotationActionButton
-  from "./AnnotationActionButton";
+import { symbolPickerHighlight } from "../../../src/services/annotations/toolSelection";
 
 import MusicalGlyph
   from "../../../src/services/annotations/MusicalGlyph";
@@ -50,6 +50,7 @@ interface Props {
   settings: DrawingSettings;
 
   category?: string;
+  availableHeight: number;
 
   fontReady: boolean;
 
@@ -92,6 +93,7 @@ interface Props {
 export default function SymbolSettingsMenu({
   settings,
   category,
+  availableHeight,
   fontReady,
 
   recentSymbols = [],
@@ -135,6 +137,7 @@ export default function SymbolSettingsMenu({
       ids={ids}
 
       settings={settings}
+      highlightedGlyph={symbolPickerHighlight(settings.glyph, editingSelected)}
 
       panelRef={panelRef}
 
@@ -196,7 +199,8 @@ export default function SymbolSettingsMenu({
 
   return (
     <View style={styles.container}>
-      {category ? (
+      <ScrollView key={category ?? "categories"} style={styles.browseScroll} contentContainerStyle={styles.browseContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>
+        {category ? (
         <>
           {palette(
             activeCategory?.symbols.map(
@@ -280,22 +284,17 @@ export default function SymbolSettingsMenu({
         </>
       )}
 
-      <View
-        style={[
-          styles.divider,
-          {
-            backgroundColor:
-              colors.separator,
-          },
-        ]}
-      />
+      </ScrollView>
 
+      <View style={[styles.settingsPanel, { borderTopColor: colors.separator, maxHeight: availableHeight * 0.53 }]}>
+        <Text accessibilityRole="header" style={[styles.sectionLabel, styles.settingsHeading, { color: colors.secondaryText }]}>Symbol settings</Text>
+        <ScrollView style={styles.settingsScroll} contentContainerStyle={styles.settingsContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>
       {selectedSymbol ? (
         <View style={styles.selectionRow}>
           <View style={styles.preview}>
             <MusicalGlyph
               glyph={selectedSymbol.id}
-              size={Math.min(48, settings.width)}
+              size={Math.min(36, settings.width)}
               color={settings.color}
               opacity={settings.opacity}
             />
@@ -312,7 +311,7 @@ export default function SymbolSettingsMenu({
                 },
               ]}
             >
-              {selectedSymbol.label}
+              {editingSelected ? selectedSymbol.label : `Last used: ${selectedSymbol.label}`}
             </Text>
 
             <Text
@@ -324,7 +323,7 @@ export default function SymbolSettingsMenu({
                 },
               ]}
             >
-              {isHairpinGlyph(selectedSymbol.id) ? "Drag either end, or set horizontal length below" : isSpanGlyph(selectedSymbol.id) ? (isVerticalSpan(selectedSymbol.id) ? "Drag the top or bottom handle to resize" : "Drag either end to resize") : "Selected symbol"}
+              {editingSelected ? "Selected annotation" : "Tap a symbol in the picker to activate it."}
             </Text>
           </View>
 
@@ -334,8 +333,8 @@ export default function SymbolSettingsMenu({
 
               accessibilityLabel={
                 isFavorite
-                  ? "Remove from favourites"
-                  : "Add to favourites"
+                  ? `Remove ${selectedSymbol.label} from favourites`
+                  : `Add ${selectedSymbol.label} to favourites`
               }
 
               accessibilityState={{
@@ -376,7 +375,7 @@ export default function SymbolSettingsMenu({
             },
           ]}
         >
-          Select a musical symbol to begin.
+          Choose a symbol above. Settings apply to your next placement.
         </Text>
       )}
 
@@ -428,15 +427,20 @@ export default function SymbolSettingsMenu({
           })
         }
       />
+        </ScrollView>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: 14,
-    gap: 14,
-  },
+  container: { flex: 1, minHeight: 0 },
+  browseScroll: { flex: 1, minHeight: 0 },
+  browseContent: { padding: 14, gap: 14 },
+  settingsPanel: { borderTopWidth: StyleSheet.hairlineWidth, flexShrink: 0, overflow: "hidden" },
+  settingsHeading: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4 },
+  settingsScroll: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
+  settingsContent: { paddingHorizontal: 14, paddingBottom: 14, paddingTop: 6, gap: 10 },
 
   section: {
     gap: 8,
@@ -472,8 +476,8 @@ const styles = StyleSheet.create({
   },
 
   preview: {
-    width: 64,
-    height: 64,
+    width: 44,
+    height: 44,
 
     borderRadius: 8,
 
@@ -507,11 +511,7 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
 
-  divider: {
-    height: StyleSheet.hairlineWidth,
-  },
-
-  loading: {
+   loading: {
     padding: 24,
     gap: 12,
     alignItems: "center",

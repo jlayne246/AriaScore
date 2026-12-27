@@ -12,3 +12,9 @@ export function usesLiveToolSettings(tool: AnnotationTool, editingSelected: bool
 export function requiresToolConfirmation(tool: AnnotationTool, editingSelected: boolean): boolean {
   return !usesLiveToolSettings(tool, editingSelected);
 }
+
+// Fresh picker visits never highlight a remembered glyph. Editing an existing
+// object still highlights the glyph being edited.
+export function symbolPickerHighlight(glyph: string | undefined, editingSelected: boolean): string | undefined {
+  return editingSelected ? glyph : undefined;
+}

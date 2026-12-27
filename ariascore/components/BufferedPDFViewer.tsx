@@ -103,7 +103,7 @@ import { getContainedPageRect } from '../src/services/annotations/pageGeometry';
 import type { ReaderTapRef } from "../src/services/annotations/AnnotationObjectLayer";
 import { defaultSpanLength, isSpanGlyph, isVerticalSpan } from "../src/services/annotations/musicalSpans";
 import { configuredHairpinLength, hairpinForResize, isHairpinGlyph } from "../src/services/annotations/hairpins";
-import { annotationColorSwatches, defaultAnnotationPreferences, loadAnnotationPreferences, saveAnnotationPreferences } from "../src/services/annotations/annotationPreferences";
+import { annotationColorSwatches, defaultAnnotationPreferences, loadAnnotationPreferences, saveAnnotationPreferences, rememberToolPreferences } from "../src/services/annotations/annotationPreferences";
 import { orderedVisibleAnnotations, applyLayerOperation, clearAnnotations, type LayerOperation } from "../src/services/annotations/layerOperations";
 import { annotationLayerId, defaultAnnotationLayers, DEFAULT_LAYER_ID, type AnnotationLayer, isAnnotationObject, isDrawingTool, type Annotation, type AnnotationObject, type AnnotationPoint, type DrawingSettings, type LinkAnnotation, type StrokeAnnotation } from '../src/services/annotations/types';
 import {
@@ -3958,6 +3958,7 @@ const handleReaderMenuClose = () => {
     onOpen: handleReaderMenuOpen,
     onClose: handleReaderMenuClose,
     onChange: changeDrawingSettings,
+    onRememberTool: (options) => updateAnnotationPreferences(rememberToolPreferences(preferencesRef.current, options)),
     onActivate: activateAnnotationTool,
     visible: annotationsVisible,
     onToggleVisibility: () => setAnnotationsVisible((visible) => !visible),

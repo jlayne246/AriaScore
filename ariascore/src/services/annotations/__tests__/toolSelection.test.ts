@@ -1,4 +1,4 @@
-import { isQuickDrawingTool, requiresToolConfirmation, usesLiveToolSettings } from "../toolSelection";
+import { isQuickDrawingTool, requiresToolConfirmation, usesLiveToolSettings, symbolPickerHighlight } from "../toolSelection";
 import type { AnnotationTool } from "../types";
 
 describe("annotation tool activation", () => {
@@ -23,4 +23,10 @@ describe("annotation tool activation", () => {
     expect(usesLiveToolSettings(tool, true)).toBe(false);
     expect(requiresToolConfirmation(tool, true)).toBe(true);
   });
+});
+
+test("fresh picker ignores remembered glyph; existing object editing highlights it", () => {
+  expect(symbolPickerHighlight("dynamic-p", false)).toBeUndefined();
+  expect(symbolPickerHighlight("dynamic-p", true)).toBe("dynamic-p");
+  expect(symbolPickerHighlight(undefined, true)).toBeUndefined();
 });

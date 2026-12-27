@@ -144,6 +144,8 @@ export interface ReaderAnnotationsMenuProps {
     settings: DrawingSettings
   ) => void;
 
+  onRememberTool?: (settings: DrawingSettings) => void;
+
   visible?: boolean;
 
   onToggleVisibility?: () => void;
@@ -186,6 +188,7 @@ export default function ReaderAnnotationsMenu({
   currentAnnotationPage, clearPageCount = 0, clearScoreCount = 0, onClearAnnotations,
   layersOnly = false, layers, activeLayerId, layerCounts, onChangeLayers,
   onChange,
+  onRememberTool,
   onActivate,
 
   visible = true,
@@ -740,6 +743,14 @@ export default function ReaderAnnotationsMenu({
   ) => {
     setDraft(next);
 
+    // Browsing or configuring the symbol picker must not arm a symbol.
+    // An explicit tile tap or drag is what activates it.
+    if (!editingSelected && next.tool === "symbol") {
+      localSettings.current = { ...remembered, symbol: next };
+      onRememberTool?.(next);
+      return;
+    }
+
     if (
       usesLiveToolSettings(next.tool, editingSelected) &&
       validTool(next)
@@ -978,6 +989,8 @@ export default function ReaderAnnotationsMenu({
 
             category={category}
 
+            availableHeight={Math.max(1, menuMaxHeight - 54)}
+
             fontReady={fontReady}
 
             recentSymbols={
@@ -1107,6 +1120,8 @@ export default function ReaderAnnotationsMenu({
       : "",
   ].join(":");
 
+  const showingSymbolPicker = draft?.tool === "symbol" && !managingLayers && !managingLinks;
+
   const requiresConfirmation =
     !!draft && !managingLinks && !managingLayers &&
     requiresToolConfirmation(draft.tool, editingSelected);
@@ -1198,7 +1213,7 @@ export default function ReaderAnnotationsMenu({
 
             collapsable={false}
 
-            style={styles.panel}
+            style={[styles.panel, showingSymbolPicker && { height: menuMaxHeight }]}
           >
             <AnnotationMenuHeader
               title={panelTitle}
@@ -1237,7 +1252,9 @@ export default function ReaderAnnotationsMenu({
               }
             />
 
-            {managingLayers ? (editingLayerName || movingId || layerActionsId ? <ScrollView keyboardShouldPersistTaps="handled" style={styles.scroll}>{renderContent()}</ScrollView> : <View style={styles.scroll}>{renderContent()}</View>) : <ScrollView
+            {showingSymbolPicker ? (
+              <View key={panelVersion} style={styles.symbolPanel}>{renderContent()}</View>
+            ) : managingLayers ? (editingLayerName || movingId || layerActionsId ? <ScrollView keyboardShouldPersistTaps="handled" style={styles.scroll}>{renderContent()}</ScrollView> : <View style={styles.scroll}>{renderContent()}</View>) : <ScrollView
               key={contentKey}
 
               keyboardShouldPersistTaps="handled"
@@ -1246,7 +1263,7 @@ export default function ReaderAnnotationsMenu({
 
               style={styles.scroll}
             >
-              {!layersOnly && !managingLayers && !!onChangeLayers && !editingSelected && (
+              {!layersOnly && !managingLayers && !managingLinks && !draft && !!onChangeLayers && !editingSelected && (
                 <View style={styles.layersEntryContainer}>
                   <Pressable
                     accessibilityRole="button"
@@ -1360,6 +1377,8 @@ const styles = StyleSheet.create({
     maxHeight: "100%",
     overflow: "hidden",
   },
+
+  symbolPanel: { flex: 1, minHeight: 0 },
 
   scroll: {
     flexShrink: 1,

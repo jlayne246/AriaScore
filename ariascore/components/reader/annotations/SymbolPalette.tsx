@@ -55,6 +55,7 @@ interface Props {
   ids: string[];
 
   settings: DrawingSettings;
+  highlightedGlyph?: string;
 
   panelRef: React.RefObject<ViewInstance | null>;
 
@@ -80,6 +81,7 @@ interface TileProps extends Omit<Props, "ids"> {
 function SymbolTile({
   id,
   settings,
+  highlightedGlyph,
   panelRef,
   palmRejection,
   onSelect,
@@ -107,7 +109,7 @@ function SymbolTile({
   }
 
   const selected =
-    settings.glyph === id;
+    highlightedGlyph === id;
   const isSpan = isSpanGlyph(id);
 
   const options: DrawingSettings = {

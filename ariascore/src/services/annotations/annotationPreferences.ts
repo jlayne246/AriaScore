@@ -87,6 +87,19 @@ export function normalizeAnnotationPreferences(value: unknown): AnnotationPrefer
   };
 }
 
+// Update a tool's remembered options without switching the active tool.
+export function rememberToolPreferences(previous: AnnotationPreferences, settings: DrawingSettings): AnnotationPreferences {
+  const { tool, inputMode: _inputMode, palmRejectionEnabled: _palmRejectionEnabled, text: _text, ...options } = settings;
+  const color = settings.color;
+  return {
+    ...previous,
+    tools: { ...previous.tools, [tool]: options },
+    customColors: tool !== "eraser" && !annotationColorSwatches.includes(color)
+      ? [color, ...previous.customColors.filter(item => item !== color)].slice(0, 6)
+      : previous.customColors,
+  };
+}
+
 export async function loadAnnotationPreferences(): Promise<AnnotationPreferences> {
   const db = await openDatabase();
   const row = await db.getFirstAsync<{ value: string }>("SELECT value FROM reader_settings WHERE key = ?", settingKey);
