@@ -26,9 +26,9 @@ import {
   useZoomSinglePanGesture,
 } from "../reader/ZoomablePage";
 
-import { AnnotationObjectLayer, objectBounds, objectHit, type ReaderTapRef } from "./AnnotationObjectLayer";
+import { AnnotationObjectLayer, hairpinResizeTarget, objectBounds, objectHit, type ReaderTapRef } from "./AnnotationObjectLayer";
 import { isEditableSpan, resizeSpan, spanGeometry, type SpanEdge } from "./musicalSpans";
-import { hairpinGeometry, isStretchableHairpin, resizeHairpin, type HairpinEdge } from "./hairpins";
+import { hairpinEdgeAtPoint, isStretchableHairpin, resizeHairpin, type HairpinEdge } from "./hairpins";
 
 interface Props {
   pageIndex: number;
@@ -412,14 +412,10 @@ export function AnnotationCanvas({
         const end = Math.hypot(point.x * width - g.end.x, point.y * height - g.end.y);
         if (Math.min(start, end) <= 18) spanEdge = start <= end ? "start" : "end";
       }
-      if (selected && isStretchableHairpin(selected)) {
-        const g = hairpinGeometry(selected, width, height);
-        const left = Math.hypot(point.x * width - g.left, point.y * height - g.centerY);
-        const right = Math.hypot(point.x * width - g.right, point.y * height - g.centerY);
-        if (Math.min(left, right) <= 18) hairpinEdge = left <= right ? "left" : "right";
-      }
-      const resize = !!spanEdge || !!hairpinEdge || (!!box && !(selected && (isStretchableHairpin(selected) || isEditableSpan(selected))) && Math.hypot(point.x * width - box.left - box.width, point.y * height - box.top - box.height) <= 14);
-      const existing = resize ? selected : !pendingLink ? [...objects].reverse().find((object) => (editableLayerId === undefined || (object.layerId ?? "default") === editableLayerId) && objectHit(object, point, width, height)) : undefined;
+      const hairpinTarget = selected ? hairpinResizeTarget(selected,width,height) : undefined;
+      if (hairpinTarget) hairpinEdge = hairpinEdgeAtPoint(hairpinTarget,point,width,height);
+      const resize = !!spanEdge || !!hairpinEdge || (!!box && !hairpinTarget && !(selected && isEditableSpan(selected)) && Math.hypot(point.x * width - box.left - box.width, point.y * height - box.top - box.height) <= 14);
+      const existing = hairpinEdge ? hairpinTarget : resize ? selected : !pendingLink ? [...objects].reverse().find((object) => (editableLayerId === undefined || (object.layerId ?? "default") === editableLayerId) && objectHit(object, point, width, height)) : undefined;
       objectGesture.current = { start: point, existing, resize, hairpinEdge, spanEdge };
       return;
     }
