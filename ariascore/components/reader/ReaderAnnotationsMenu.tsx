@@ -1,4 +1,5 @@
 import type { ViewInstance } from "react-native";
+import { hairpinForResize } from "../../src/services/annotations/hairpins";
 
 import React, {
   useEffect,
@@ -396,6 +397,7 @@ export default function ReaderAnnotationsMenu({
         : object.type === "symbol"
           ? {
               glyph: object.glyph,
+              hairpinLength: hairpinForResize(object)?.hairpinLength,
             }
           : {
             linkAppearance: object.appearance,

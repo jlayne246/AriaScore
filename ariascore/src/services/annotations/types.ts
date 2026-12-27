@@ -125,6 +125,8 @@ export interface DrawingSettings {
   palmRejectionEnabled: boolean;
   eraserBehavior?: EraserBehavior;
   glyph?: string;
+  // Explicit hairpin length as a fraction of the page width.
+  hairpinLength?: number;
   text?: string;
   font?: TextFont;
   linkAppearance?: LinkAppearance;

@@ -1,5 +1,6 @@
 import { openDatabase } from "../../../utils/database";
 import { symbolsById } from "./symbols";
+import { configuredHairpinLength } from "./hairpins";
 import type { AnnotationTool, DrawingSettings } from "./types";
 
 import {
@@ -67,6 +68,7 @@ export function normalizeAnnotationPreferences(value: unknown): AnnotationPrefer
   tools.eraser.eraserBehavior = eraser === "all" || eraser === "objects" ? eraser : "strokes";
   const glyph = input.tools?.symbol?.glyph;
   if (glyph && symbolsById.has(glyph)) tools.symbol.glyph = glyph;
+  if (typeof input.tools?.symbol?.hairpinLength === "number") tools.symbol.hairpinLength = configuredHairpinLength(input.tools.symbol.hairpinLength);
   const font = input.tools?.text?.font;
   tools.text.font = font === "serif" || font === "monospace" ? font : "system";
   tools.link.linkAppearance = input.tools?.link?.linkAppearance === "hotspot" ? "hotspot" : "marker";
