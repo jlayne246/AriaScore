@@ -268,14 +268,14 @@ jobs:
   eas-store-ota:
     name: EAS Android ${{ matrix.channel }} OTA
     needs: validate
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/release/2.0.0-beta' && (contains(github.event.head_commit.message, '[store-ota]') || contains(github.event.head_commit.message, '[beta-preview-ota]') || contains(github.event.head_commit.message, '[beta-ota]')) }}
+    if: ${{ github.event_name == 'push' && ((github.ref == 'refs/heads/release/2.0.0-beta' && (contains(github.event.head_commit.message, '[store-ota]') || contains(github.event.head_commit.message, '[beta-preview-ota]') || contains(github.event.head_commit.message, '[beta-ota]'))) || (github.ref == 'refs/heads/release/annotation-library-preview-ota' && contains(github.event.head_commit.message, '[beta-preview-ota]'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: eas-preview
     strategy:
       fail-fast: false
       matrix:
-        channel: ${{ fromJSON(contains(github.event.head_commit.message, '[beta-preview-ota]') && '["preview"]' || (contains(github.event.head_commit.message, '[beta-ota]') && '["beta"]' || '["beta","production"]')) }}
+        channel: ${{ fromJSON((github.ref == 'refs/heads/release/annotation-library-preview-ota' || contains(github.event.head_commit.message, '[beta-preview-ota]')) && '["preview"]' || (contains(github.event.head_commit.message, '[beta-ota]') && '["beta"]' || '["beta","production"]')) }}
     concurrency:
       group: ariascore-eas-${{ matrix.channel }}
       cancel-in-progress: false
