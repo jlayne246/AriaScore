@@ -21,6 +21,8 @@ import type {
   AnnotationTool,
 } from "../../../src/services/annotations/types";
 
+import { isQuickDrawingTool } from "../../../src/services/annotations/toolSelection";
+
 import {
   ANNOTATION_TOOLS,
   type AnnotationToolDefinition,
@@ -52,70 +54,43 @@ interface Props {
 interface ToolRowProps {
   tool: AnnotationToolDefinition;
   selected: boolean;
+  onActivate: () => void;
   onConfigure: () => void;
 }
 
 function ToolRow({
   tool,
   selected,
+  onActivate,
   onConfigure,
 }: ToolRowProps) {
   const { colors } = useAppTheme();
 
+  const quick = isQuickDrawingTool(tool.id);
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Configure ${tool.label}`}
-      accessibilityState={{ selected }}
-      onPress={onConfigure}
-      style={[
-        styles.toolRow,
-        selected && {
-          backgroundColor: colors.selectedBackground,
-        },
-      ]}
-    >
-      <MaterialCommunityIcons
-        name={tool.icon}
-        size={23}
-        color={colors.accent}
-      />
-
-      <View style={styles.details}>
-        <Text
-          style={[
-            styles.toolTitle,
-            { color: colors.text },
-          ]}
-        >
-          {tool.label}
-        </Text>
-
-        <Text
-          numberOfLines={2}
-          style={[
-            styles.description,
-            { color: colors.secondaryText },
-          ]}
-        >
-          {tool.description}
-        </Text>
-      </View>
-
-      {selected && (
-        <Ionicons
-          name="checkmark"
-          size={17}
-          color={colors.accent}
-        />
+    <View style={[styles.toolRow, selected && { backgroundColor: colors.selectedBackground }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={quick ? `Use ${tool.label}` : `Configure ${tool.label}`}
+        accessibilityState={{ selected }}
+        onPress={quick ? onActivate : onConfigure}
+        style={styles.primaryAction}
+      >
+        <MaterialCommunityIcons name={tool.icon} size={23} color={colors.accent} />
+        <View style={styles.details}>
+          <Text style={[styles.toolTitle, { color: colors.text }]}>{tool.label}</Text>
+          <Text numberOfLines={2} style={[styles.description, { color: colors.secondaryText }]}>{tool.description}</Text>
+        </View>
+        {selected && <Ionicons name="checkmark" size={17} color={colors.accent} />}
+        {!quick && <Ionicons name="chevron-forward" size={18} color={colors.secondaryText} />}
+      </Pressable>
+      {quick && (
+        <Pressable accessibilityRole="button" accessibilityLabel={`Configure ${tool.label}`} onPress={onConfigure} style={styles.configurationButton}>
+          <Ionicons name="settings-outline" size={21} color={colors.accent}/>
+        </Pressable>
       )}
-
-      <Ionicons
-        name="chevron-forward"
-        size={18}
-        color={colors.secondaryText}
-      />
-    </Pressable>
+    </View>
   );
 }
 
@@ -153,6 +128,7 @@ export default function AnnotationToolList({
                 editing &&
                 activeTool === tool.id
             }
+            onActivate={() => onActivate(tool.id)}
             onConfigure={() =>
                 onConfigure(tool.id)
             }
@@ -309,10 +285,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     minHeight: 56,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
     borderRadius: 8,
-    gap: 10,
   },
 
   primaryAction: {

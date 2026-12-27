@@ -33,6 +33,7 @@ interface Props {
   confirmLabel?: string;
   confirmDisabled?: boolean;
   onConfirm?: () => void;
+  onClose?: () => void;
   onAdd?: () => void;
 }
 
@@ -48,6 +49,7 @@ export default function AnnotationMenuHeader({
   confirmLabel = "Confirm",
   confirmDisabled = false,
   onConfirm,
+  onClose,
   onAdd,
 }: Props) {
   const { colors } = useAppTheme();
@@ -124,6 +126,10 @@ export default function AnnotationMenuHeader({
                 : colors.accent
             }
           />
+        </Pressable>
+      ) : onClose ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Close annotation tools" onPress={onClose} style={styles.confirmButton}>
+          <Ionicons name="close" size={25} color={colors.accent}/>
         </Pressable>
       ) : (
         <View style={styles.iconContainer}>
