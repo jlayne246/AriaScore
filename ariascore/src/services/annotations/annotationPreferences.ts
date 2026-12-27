@@ -39,7 +39,7 @@ export const defaultAnnotationPreferences: AnnotationPreferences = {
   customColors: [],
   recentSymbols: [],
   favoriteSymbols: [],
-  palmRejectionEnabled: true,
+  palmRejectionEnabled: false,
 };
 
 const toolIds = Object.keys(defaultToolSettings) as AnnotationTool[];
@@ -83,7 +83,7 @@ export function normalizeAnnotationPreferences(value: unknown): AnnotationPrefer
     customColors: Array.isArray(input.customColors) ? [...new Set(input.customColors.filter(isColor).map((color) => color.toUpperCase()))].slice(0, 6) : [],
     recentSymbols: knownSymbols(input.recentSymbols, 12),
     favoriteSymbols: knownSymbols(input.favoriteSymbols, symbolsById.size),
-    palmRejectionEnabled: typeof input.palmRejectionEnabled === "boolean" ? input.palmRejectionEnabled : true,
+    palmRejectionEnabled: typeof input.palmRejectionEnabled === "boolean" ? input.palmRejectionEnabled : defaultAnnotationPreferences.palmRejectionEnabled,
   };
 }
 
