@@ -2665,7 +2665,7 @@ const handleReaderMenuClose = () => {
       opacity: settings.opacity, createdAt: now, updatedAt: now,
     };
     if (settings.tool === "symbol" && settings.glyph) {
-      commitObject({ ...base, type: "symbol", glyph: settings.glyph, ...(isHairpinGlyph(settings.glyph) ? { hairpinLength: configuredHairpinLength(settings.hairpinLength) } : {}), ...(isSpanGlyph(settings.glyph) ? { spanLength: configuredSpanLength(settings.glyph, settings.spanLength) } : {}) });
+      commitObject({ ...base, type: "symbol", glyph: settings.glyph, ...(isHairpinGlyph(settings.glyph) ? { hairpinLength: configuredHairpinLength(settings.hairpinLength) } : {}), ...(isSpanGlyph(settings.glyph) ? { spanLength: configuredSpanLength(settings.glyph, settings.spanLength, base.size) } : {}) });
       const previous = preferencesRef.current;
       const glyph = settings.glyph;
       updateAnnotationPreferences({
@@ -2709,7 +2709,7 @@ const handleReaderMenuClose = () => {
       const hairpinLength = isHairpinGlyph(glyph) ? configuredHairpinLength(settings.hairpinLength ?? hairpinForResize(selectedAnnotation)?.hairpinLength) : undefined;
       const spanLength = isSpanGlyph(glyph) ? configuredSpanLength(glyph,
         settings.spanLength ?? (isSpanGlyph(selectedAnnotation.glyph) && isVerticalSpan(glyph) === isVerticalSpan(selectedAnnotation.glyph)
-          ? selectedAnnotation.spanLength : undefined)
+          ? selectedAnnotation.spanLength : undefined), base.size
       ) : undefined;
       commitObject({ ...base, type: "symbol", glyph, hairpinLength, spanLength }, true);
     } else if (selectedAnnotation.type === "text") {

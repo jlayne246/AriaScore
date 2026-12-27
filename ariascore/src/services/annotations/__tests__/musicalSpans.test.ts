@@ -1,4 +1,4 @@
-import { configuredSpanLength, defaultSpanLength, isEditableSpan, resizeSpan, spanDefinitions, spanGeometry, MIN_SPAN_LENGTH, spanResizeHandles, spanEdgeAtPoint } from "../musicalSpans";
+import { configuredSpanLength, minimumSpanLength, defaultSpanLength, isEditableSpan, resizeSpan, spanDefinitions, spanGeometry, MIN_SPAN_LENGTH, spanResizeHandles, spanEdgeAtPoint } from "../musicalSpans";
 import type { SymbolAnnotation } from "../types";
 import { validateAnnotationRecords } from "../annotationBackup";
 
@@ -94,4 +94,37 @@ test("vertical cross-axis resize leaves arpeggio height and opposite edge fixed"
   expect(after.bounds.height).toBeCloseTo(before.bounds.height);
   expect(after.bounds.left + after.bounds.width).toBeCloseTo(before.bounds.left + before.bounds.width, 3);
   expect(after.bounds.width).toBeCloseTo(before.bounds.width + 35, 3);
+});
+
+test.each(["spanStaff1", "spanStaff4", "spanStaff5", "spanStaffTreble", "spanStaffBass", "spanStaffAlto", "spanGrandStaff"])("%s maintains staff spacing and fixed decoration geometry during width changes", glyph => {
+  const object = {...span(glyph), size: 0.065};
+  const width = 1000, height = 1400;
+  const initial = spanGeometry(object, width, height);
+  for (const edge of ["start", "end"] as const) {
+    for (const delta of [-0.4, 0.4]) {
+      const resized = resizeSpan(object, edge, delta, width, height);
+      const g = spanGeometry(resized, width, height);
+      expect(g.strokes.map(stroke => stroke.points[0].y)).toEqual(initial.strokes.map(stroke => stroke.points[0].y));
+      expect(g.marks).toHaveLength(initial.marks.length);
+      g.marks.forEach((m, i) => {
+        expect(m.glyph).toBe(initial.marks[i].glyph);
+        expect(m.size).toBeCloseTo(initial.marks[i].size);
+        expect(m.x - g.start.x).toBeCloseTo(initial.marks[i].x - initial.start.x);
+        expect(m.y).toBeCloseTo(initial.marks[i].y);
+      });
+      expect(g.strokes[0].points[0].x - g.start.x).toBeCloseTo(initial.strokes[0].points[0].x - initial.start.x);
+      expect(g.bounds.width / width).toBeGreaterThanOrEqual(minimumSpanLength(glyph, object.size, width, height) - 1e-9);
+      expect(edge === "start" ? g.end.x : g.start.x).toBeCloseTo(edge === "start" ? initial.end.x : initial.start.x);
+    }
+  }
+});
+test("grand staff clefs share their left edge and retain their correct staff-line anchors", () => {
+  const g = spanGeometry({...span("spanGrandStaff"), size: 0.065, spanLength: MIN_SPAN_LENGTH}, 1000, 1400);
+  const [treble, bass, brace] = g.marks;
+  const staffHeight = g.strokes[4].points[0].y - g.strokes[0].points[0].y;
+  expect(treble.x - staffHeight * 0.671 / 2).toBeCloseTo(bass.x - staffHeight * 0.689 / 2);
+  expect(treble.y + staffHeight * 0.220).toBeCloseTo(g.strokes[3].points[0].y);
+  expect(bass.y - staffHeight * 0.1865).toBeCloseTo(g.strokes[6].points[0].y);
+  expect(brace.x).toBeLessThan(g.strokes[0].points[0].x);
+  expect(configuredSpanLength("spanGrandStaff", MIN_SPAN_LENGTH, 0.065)).toBeCloseTo(g.bounds.width / 1000);
 });

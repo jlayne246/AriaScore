@@ -57,9 +57,24 @@ export function defaultSpanLength(id: string, size: number): number {
   return clamp(size * (isVerticalSpan(id) ? 2.5 : 4), 0.08, 0.65);
 }
 // New stamps have a primary length independent of their size or spacing.
-export function configuredSpanLength(id: string, length?: number): number {
-  return typeof length === "number" && Number.isFinite(length)
-    ? clamp(length, MIN_SPAN_LENGTH, 1) : defaultSpanLength(id, 28 / 500);
+// Clefs have a fixed left margin and scale with staff spacing, never span length.
+const staffClefMetrics: Record<string, {width: number; height: number; center: number}> = {
+  gClef: {width: 0.671, height: 1.756, center: 0.220},
+  fClef: {width: 0.689, height: 0.897, center: -0.1865},
+  cClef: {width: 0.699, height: 1.012, center: 0},
+};
+const staffInset = (d: SpanDefinition, detail: number) => d.grand ? detail * 0.55 : 0;
+export function minimumSpanLength(id: string, size: number, width = 1, height = 1): number {
+  const d = spanDefinitions[id];
+  if (d?.kind !== "staff" || (!d.grand && !d.mark)) return MIN_SPAN_LENGTH;
+  const detail = Math.min(clamp(size * width, width * 0.005, width * 0.144), height * 0.22);
+  const clefWidth = d.grand ? Math.max(staffClefMetrics.gClef.width, staffClefMetrics.fClef.width) : staffClefMetrics[d.mark!].width;
+  // Space for the brace, clef, fixed padding and at least one staff space after the clef.
+  return Math.max(MIN_SPAN_LENGTH, (staffInset(d, detail) + detail * 0.9 * (0.15 + clefWidth + 0.25)) / width);
+}
+export function configuredSpanLength(id: string, length?: number, size?: number): number {
+  const minimum = size === undefined ? MIN_SPAN_LENGTH : minimumSpanLength(id, size);
+  return clamp(typeof length === "number" && Number.isFinite(length) ? length : defaultSpanLength(id, 28 / 500), minimum, 1);
 }
 export function spanLengthLabel(id: string): string {
   return isVerticalSpan(id) ? "Vertical length" : "Horizontal length";
@@ -88,7 +103,7 @@ export function spanGeometry(object: PositionedSpan, width: number, height: numb
   if (!d) throw new Error("Unknown musical span: " + object.glyph);
   const vertical = d.kind === "arpeggio";
   const primary = vertical ? height : width, secondary = vertical ? width : height;
-  const length = clamp(object.spanLength, MIN_SPAN_LENGTH, 1) * primary;
+  const length = clamp(object.spanLength, minimumSpanLength(object.glyph, object.size, width, height), 1) * primary;
   const rawSize = clamp(object.size * width, width * 0.005, width * 0.144);
   const ink = Math.min(width * 0.0018, height * 0.002);
   const detail = Math.min(rawSize, secondary * 0.22);
@@ -133,7 +148,7 @@ export function spanGeometry(object: PositionedSpan, width: number, height: numb
   } else if (d.kind === "staff") {
     const staffHeight = detail * 0.9;
     const centers = d.grand ? [-staffHeight * 0.83, staffHeight * 0.83] : [0];
-    const inset = d.grand ? Math.min(length * 0.12, detail * 0.55) / length : 0;
+    const inset = staffInset(d, detail) / length;
     const lines = d.lines ?? 5;
     const staffInk = ink * 0.65;
     centers.forEach((center, j) => {
@@ -145,11 +160,11 @@ export function spanGeometry(object: PositionedSpan, width: number, height: numb
       if (clef) {
         // Bravura outlines use 1000 font units per four staff spaces.
         // Align the actual clef origin with its designated line, not the glyph box center.
-        const emHeight = clef === "gClef" ? 1.756 : clef === "fClef" ? 0.897 : 1.012;
-        const emCenter = clef === "gClef" ? 0.220 : clef === "fClef" ? -0.1865 : 0;
-        const clefSize = Math.min(length * 0.25, staffHeight * emHeight);
+        const metrics = staffClefMetrics[clef];
+        const clefSize = staffHeight * metrics.height;
         const anchor = center + (clef === "gClef" ? staffHeight / 4 : clef === "fClef" ? -staffHeight / 4 : 0);
-        mark(clef, inset + Math.min(0.2, clefSize * 0.54 / length), anchor - emCenter * clefSize / emHeight, clefSize);
+        // Position by the true outline width, aligning the left edges of both grand-staff clefs.
+        mark(clef, inset + staffHeight * (0.15 + metrics.width / 2) / length, anchor - metrics.center * staffHeight, clefSize);
       }
     });
     if (d.grand) {
@@ -225,8 +240,9 @@ export function resizeSpan(object: SymbolAnnotation & {spanLength: number}, edge
   const g = spanGeometry(object, width, height);
   const axis = g.vertical ? "y" : "x", dimension = g.vertical ? height : width;
   const a = g.start[axis] / dimension, b = g.end[axis] / dimension;
-  const start = edge === "start" ? clamp(a + delta, 0, b - MIN_SPAN_LENGTH) : a;
-  const end = edge === "end" ? clamp(b + delta, a + MIN_SPAN_LENGTH, 1) : b;
+  const minimum = minimumSpanLength(object.glyph, object.size, width, height);
+  const start = edge === "start" ? clamp(a + delta, 0, b - minimum) : a;
+  const end = edge === "end" ? clamp(b + delta, a + minimum, 1) : b;
   return {...object, spanLength: end - start, position: {...object.position, [axis]: (start + end) / 2}};
 }
 
