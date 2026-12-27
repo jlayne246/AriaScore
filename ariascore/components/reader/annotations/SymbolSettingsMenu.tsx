@@ -1,6 +1,6 @@
 
 import React from "react";
-import { configuredSpanLength, hasSpanCrossDimension, isSpanGlyph, isVerticalSpan, MIN_SPAN_LENGTH, spanLengthLabel, spanSizeLabel } from "../../../src/services/annotations/musicalSpans";
+import { configuredSpanLength, hasSpanCrossDimension, isSpanGlyph, isVerticalSpan, minimumSpanLength, spanLengthLabel, spanSizeLabel } from "../../../src/services/annotations/musicalSpans";
 import { configuredHairpinLength, isHairpinGlyph, MIN_HAIRPIN_LENGTH } from "../../../src/services/annotations/hairpins";
 
 import {
@@ -398,12 +398,12 @@ export default function SymbolSettingsMenu({
 
       {selectedSymbol && isSpanGlyph(selectedSymbol.id) && <AnnotationSettingSlider
         label={spanLengthLabel(selectedSymbol.id)}
-        value={configuredSpanLength(selectedSymbol.id, settings.spanLength) * 100}
-        minimumValue={MIN_SPAN_LENGTH * 100}
+        value={configuredSpanLength(selectedSymbol.id, settings.spanLength, settings.width / 500) * 100}
+        minimumValue={minimumSpanLength(selectedSymbol.id, settings.width / 500) * 100}
         maximumValue={100}
         step={0.5}
-        displayValue={`${(configuredSpanLength(selectedSymbol.id, settings.spanLength) * 100).toFixed(1)}% of page ${isVerticalSpan(selectedSymbol.id) ? "height" : "width"}`}
-        onChange={length => onChange({...settings, spanLength: configuredSpanLength(selectedSymbol.id, length / 100)})}
+        displayValue={`${(configuredSpanLength(selectedSymbol.id, settings.spanLength, settings.width / 500) * 100).toFixed(1)}% of page ${isVerticalSpan(selectedSymbol.id) ? "height" : "width"}`}
+        onChange={length => onChange({...settings, spanLength: configuredSpanLength(selectedSymbol.id, length / 100, settings.width / 500)})}
       />}
 
       {isHairpinGlyph(selectedSymbol?.id) && <AnnotationSettingSlider
