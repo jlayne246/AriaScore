@@ -23,3 +23,11 @@ test("configuring symbol defaults without selecting one preserves the active too
   expect(next.customColors).toContain("#123456");
   expect(next.palmRejectionEnabled).toBe(previous.palmRejectionEnabled);
 });
+
+test("span length persists independently of symbol size", () => {
+  const restored = normalizeAnnotationPreferences({ version: 1, tools: { symbol: { glyph: "spanStaff5", width: 42, spanLength: 0.36 } } });
+  expect(restored.tools.symbol.glyph).toBe("spanStaff5");
+  expect(restored.tools.symbol.width).toBe(42);
+  expect(restored.tools.symbol.spanLength).toBeCloseTo(0.36);
+  expect(normalizeAnnotationPreferences({ version: 1, tools: { symbol: { glyph: "accidentalFlat", spanLength: 0.36 } } }).tools.symbol.spanLength).toBeUndefined();
+});

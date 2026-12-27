@@ -115,6 +115,7 @@ function SymbolTile({
   const options: DrawingSettings = {
     ...settings,
     glyph: id,
+    spanLength: id === settings.glyph ? settings.spanLength : undefined,
   };
 
   const updatePreview = () => {

@@ -127,6 +127,8 @@ export interface DrawingSettings {
   glyph?: string;
   // Explicit hairpin length as a fraction of the page width.
   hairpinLength?: number;
+  // Explicit primary-axis length, relative to page width or height.
+  spanLength?: number;
   text?: string;
   font?: TextFont;
   linkAppearance?: LinkAppearance;

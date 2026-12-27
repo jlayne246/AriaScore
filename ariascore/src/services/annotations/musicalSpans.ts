@@ -37,7 +37,7 @@ export const spanDefinitions: Record<string, SpanDefinition> = {
   spanGrandStaff: { label: "Grand staff (treble and bass)", kind: "staff", lines: 5, grand: true },
 };
 
-export type SpanEdge = "start" | "end";
+export type SpanEdge = "start" | "end" | "cross-start" | "cross-end";
 export const MIN_SPAN_LENGTH = 0.025;
 type PositionedSpan = Pick<SymbolAnnotation, "glyph" | "size" | "position"> & { spanLength: number };
 type Point = Pick<AnnotationPoint, "x" | "y">;
@@ -56,6 +56,20 @@ export function defaultSpanLength(id: string, size: number): number {
   if (spanDefinitions[id]?.kind === "staff") return clamp(size * 12, 0.24, 0.75);
   return clamp(size * (isVerticalSpan(id) ? 2.5 : 4), 0.08, 0.65);
 }
+// New stamps have a primary length independent of their size or spacing.
+export function configuredSpanLength(id: string, length?: number): number {
+  return typeof length === "number" && Number.isFinite(length)
+    ? clamp(length, MIN_SPAN_LENGTH, 1) : defaultSpanLength(id, 28 / 500);
+}
+export function spanLengthLabel(id: string): string {
+  return isVerticalSpan(id) ? "Vertical length" : "Horizontal length";
+}
+export function hasSpanCrossDimension(id: string): boolean {
+  return isSpanGlyph(id) && spanDefinitions[id]?.lines !== 1;
+}
+export function isSpanCrossEdge(edge: SpanEdge): boolean {
+  return edge === "cross-start" || edge === "cross-end";
+}
 export function isEditableSpan(object: AnnotationObject): object is SymbolAnnotation & { spanLength: number } {
   return object.type === "symbol" && isSpanGlyph(object.glyph) && typeof object.spanLength === "number" &&
     Number.isFinite(object.spanLength) && object.spanLength >= MIN_SPAN_LENGTH - 1e-9 && object.spanLength <= 1;
@@ -63,7 +77,8 @@ export function isEditableSpan(object: AnnotationObject): object is SymbolAnnota
 export function spanSizeLabel(id: string | undefined): string {
   const kind = id ? spanDefinitions[id]?.kind : undefined;
   return kind === "staff" ? "Staff height / spacing" : kind === "curve" ? "Curve height" :
-    kind === "arpeggio" ? "Wave width" : "Symbol size / detail";
+    kind === "arpeggio" ? "Wave width" : kind === "volta" || kind === "pedal" ? "Bracket height" :
+    kind === "gliss" ? "Line height" : "Height / detail";
 }
 
 // Length is relative to page width (horizontal) or page height (vertical).
@@ -151,7 +166,62 @@ export function spanGeometry(object: PositionedSpan, width: number, height: numb
   return { bounds, start: p(0), end: p(1), vertical, strokes, marks };
 }
 
+export function spanResizeHandles(object: PositionedSpan, width: number, height: number): {edge: SpanEdge; point: Point}[] {
+  const g = spanGeometry(object, width, height);
+  const handles: {edge: SpanEdge; point: Point}[] = [{edge: "start", point: g.start}, {edge: "end", point: g.end}];
+  const b = g.bounds, cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+  if (hasSpanCrossDimension(object.glyph) && (g.vertical ? b.width : b.height) >= 24) {
+    handles.push(
+      {edge: "cross-start", point: g.vertical ? {x: b.left, y: cy} : {x: cx, y: b.top}},
+      {edge: "cross-end", point: g.vertical ? {x: b.left + b.width, y: cy} : {x: cx, y: b.top + b.height}}
+    );
+  }
+  return handles;
+}
+export function spanEdgeAtPoint(object: PositionedSpan, point: Point, width: number, height: number): SpanEdge | undefined {
+  const b = spanGeometry(object, width, height).bounds;
+  const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+  let nearest: SpanEdge | undefined, minDistance = Infinity;
+  for (const handle of spanResizeHandles(object, width, height)) {
+    const distance = Math.hypot(point.x * width - handle.point.x, point.y * height - handle.point.y);
+    const radius = Math.min(18, Math.max(4, Math.hypot(handle.point.x - cx, handle.point.y - cy) * 0.65));
+    if (distance <= radius && distance < minDistance) { nearest = handle.edge; minDistance = distance; }
+  }
+  return nearest;
+}
+
+function resizeSpanCross(object: SymbolAnnotation & {spanLength: number}, edge: SpanEdge, delta: number, width: number, height: number) {
+  if (!hasSpanCrossDimension(object.glyph) || delta === 0) return object;
+  const g = spanGeometry(object, width, height);
+  const dimension = g.vertical ? width : height;
+  const axis = g.vertical ? "x" : "y";
+  const start = g.vertical ? g.bounds.left : g.bounds.top;
+  const length = g.vertical ? g.bounds.width : g.bounds.height;
+  const end = start + length;
+  const d = spanDefinitions[object.glyph];
+  const ink = Math.min(width * 0.0018, height * 0.002);
+  const factor = d.grand ? 3.2 : d.kind === "staff" ? 1.8 : 1.4;
+  const crossLength = (size: number) => {
+    const detail = Math.min(clamp(size * width, width * 0.005, width * 0.144), dimension * 0.22);
+    return Math.min(dimension, Math.max(ink * 4, detail * factor, dimension * 0.02));
+  };
+  const minSize = 1 / 500, maxSize = 72 / 500;
+  const minLength = crossLength(minSize), maxLength = crossLength(maxSize);
+  const fromStart = edge === "cross-start";
+  const available = fromStart ? end : dimension - start;
+  const target = clamp(length + delta * dimension * (fromStart ? -1 : 1), minLength, Math.min(maxLength, available));
+  let low = minSize, high = maxSize;
+  for (let i = 0; i < 22; i++) {
+    const mid = (low + high) / 2;
+    if (crossLength(mid) < target) low = mid; else high = mid;
+  }
+  const size = (low + high) / 2, extent = crossLength(size);
+  const center = (fromStart ? end - extent / 2 : start + extent / 2) / dimension;
+  return {...object, size, position: {...object.position, [axis]: clamp(center, 0, 1)}};
+}
+
 export function resizeSpan(object: SymbolAnnotation & {spanLength: number}, edge: SpanEdge, delta: number, width: number, height: number) {
+  if (isSpanCrossEdge(edge)) return resizeSpanCross(object, edge, delta, width, height);
   const g = spanGeometry(object, width, height);
   const axis = g.vertical ? "y" : "x", dimension = g.vertical ? height : width;
   const a = g.start[axis] / dimension, b = g.end[axis] / dimension;
