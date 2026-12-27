@@ -128,3 +128,16 @@ test("grand staff clefs share their left edge and retain their correct staff-lin
   expect(brace.x).toBeLessThan(g.strokes[0].points[0].x);
   expect(configuredSpanLength("spanGrandStaff", MIN_SPAN_LENGTH, 0.065)).toBeCloseTo(g.bounds.width / 1000);
 });
+
+test.each(["spanStaffTreble", "spanStaffBass", "spanStaffAlto", "spanGrandStaff"])("%s scales decorations with staff spacing without changing staff length", glyph => {
+  const small = spanGeometry({...span(glyph), size: 0.025}, 1000, 1400);
+  const large = spanGeometry({...span(glyph), size: 0.065}, 1000, 1400);
+  const spacingRatio = (large.strokes[1].points[0].y - large.strokes[0].points[0].y) /
+    (small.strokes[1].points[0].y - small.strokes[0].points[0].y);
+  expect(large.bounds.width).toBeCloseTo(small.bounds.width);
+  expect(spacingRatio).toBeCloseTo(0.065 / 0.025);
+  large.marks.forEach((m, i) => {
+    expect(m.size / small.marks[i].size).toBeCloseTo(spacingRatio);
+    expect((m.x - large.start.x) / (small.marks[i].x - small.start.x)).toBeCloseTo(spacingRatio);
+  });
+});
