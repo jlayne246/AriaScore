@@ -115,7 +115,7 @@ export async function restorePractice(db:SQLiteDatabase,data:PracticeBackup|unde
     for(const [position,i] of r.items.entries())if(kept.has(i.target_id))await db.runAsync('INSERT INTO practice_routine_items(routine_id,position,target_id,minutes,entry_label) VALUES(?,?,?,?,?)',r.id,position,i.target_id,i.minutes,i.entry_label);
   }
   for(const a of data.activities??[])await db.runAsync('INSERT INTO practice_activity_logs(id,day,category,title,active_seconds,notes) VALUES(?,?,?,?,?,?)',a.id,a.day,a.category,a.title,a.active_seconds,a.notes);
-  for(const e of data.events??[])await db.runAsync('INSERT INTO music_events(id,title,day,kind,location,notes,repertoire_id,status) VALUES(?,?,?,?,?,?,?,?)',e.id,e.title,e.day,e.kind,e.location,e.notes,e.repertoire_id,e.status);
+  for(const e of data.events??[])await db.runAsync('INSERT INTO music_events(id,title,day,kind,location,notes,repertoire_id,status,start_time,end_time,series_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',e.id,e.title,e.day,e.kind,e.location,e.notes,e.repertoire_id,e.status,e.start_time??null,e.end_time??null,e.series_id??null);
   for(const m of data.members??[])if(kept.has(m.target_id))
     await db.runAsync('INSERT INTO practice_repertoire_members VALUES(?,?,?,?)',m.repertoire_id,m.position,m.target_id,m.label);
 

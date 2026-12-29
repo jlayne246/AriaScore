@@ -3,7 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { calendarDayLabel } from "../../src/services/practice/calendar";
-import type { MusicEvent } from "../../src/services/events/model";
+import { eventTimeLabel, type MusicEvent } from "../../src/services/events/model";
 
 interface Props {
   events: MusicEvent[];
@@ -51,7 +51,7 @@ export default function DashboardEventsSection({ events, onOpenDay }: Props) {
               <Text style={[styles.subtitle, { color: colors.secondaryText }]} numberOfLines={2}>
                 {event.kind}{event.location ? " · " + event.location : ""}
               </Text>
-              <Text style={[styles.subtitle, { color: colors.secondaryText }]}>{calendarDayLabel(event.day)}</Text>
+              <Text style={[styles.subtitle, { color: colors.secondaryText }]}>{calendarDayLabel(event.day)}{eventTimeLabel(event) ? " · " + eventTimeLabel(event) : ""}</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.secondaryText} />
           </TouchableOpacity>

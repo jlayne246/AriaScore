@@ -26,6 +26,7 @@ export type RootStackParamList = {
   Setlists: undefined;
   SetlistDetail: {
     setlistId: number;
+    startPerformance?: boolean;
   };
   Settings: undefined;
   SetlistSettings: {
