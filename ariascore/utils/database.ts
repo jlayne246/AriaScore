@@ -512,6 +512,8 @@ export const initDB = async (): Promise<void> => {
       await db.execAsync(PRACTICE_REPERTOIRE_SCHEMA);
       await migratePracticePriority(db);
       await db.execAsync(PRACTICE_JOURNAL_EVENTS_SCHEMA);
+      await ensureColumn(db, "music_events", "start_time", "ALTER TABLE music_events ADD COLUMN start_time TEXT;");
+      await ensureColumn(db, "music_events", "end_time", "ALTER TABLE music_events ADD COLUMN end_time TEXT;");
       // Recover interrupted timers from their last durable checkpoint.
       await db.runAsync("UPDATE practice_sessions SET status='paused' WHERE status='running'");
       await createLocalDeletionStore(db);

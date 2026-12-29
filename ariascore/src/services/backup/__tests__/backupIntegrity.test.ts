@@ -312,7 +312,7 @@ function annotationSnapshot() {
     expect(routineRepo.routinePlan((await routineRepo.listRoutines())[0],"2026-12-28",new Set([target.id])).items).toEqual([{targetId:target.id,minutes:"20",entryLabel:undefined},{targetId:target.id,minutes:"10",entryLabel:"Full run"}]);
     const day=practice.localToday();
     await activityRepo.saveActivity({day,category:"Technique",title:"Pedal scales",active_seconds:300,notes:"Steady tempo"},"activity");
-    await eventsRepo.saveEvent({day:"2027-01-03",kind:"Service",title:"Sunday Eucharist",location:"Church",notes:"",repertoire_id:repertoire,status:"planned"},"event");
+    await eventsRepo.saveEvent({day:"2027-01-03",kind:"Service",title:"Sunday Eucharist",location:"Church",notes:"",repertoire_id:repertoire,status:"planned",start_time:"09:00",end_time:"10:30"},"event");
     const groups=await repertoires.listRepertoires();
     expect(repertoires.contextualTarget(target,groups,"2026-12-28",await eventsRepo.listEvents()).deadline_on).toBe("2027-01-03");
     expect(await practice.getTarget(target.id)).toMatchObject({deadline_on:null,retention_due_on:null});
@@ -325,7 +325,7 @@ function annotationSnapshot() {
     await importer.restoreBackup(uri,restoreOptions);
     expect(await routineRepo.listRoutines()).toEqual([expect.objectContaining({id:routine,items:[{target_id:target.id,minutes:20,entry_label:null},{target_id:target.id,minutes:10,entry_label:"Full run"}]})]);
     expect(await activityRepo.listActivities()).toEqual([expect.objectContaining({id:"activity",active_seconds:300})]);
-    expect(await eventsRepo.listEvents()).toEqual([expect.objectContaining({id:"event",repertoire_id:repertoire})]);
+    expect(await eventsRepo.listEvents()).toEqual([expect.objectContaining({id:"event",repertoire_id:repertoire,start_time:"09:00",end_time:"10:30"})]);
     expect(await practice.getTarget(target.id)).toMatchObject({retention_interval_days:180});
     await db.runAsync("DELETE FROM practice_repertoires WHERE id=?",repertoire);
     expect(await eventsRepo.listEvents()).toEqual([expect.objectContaining({id:"event",repertoire_id:null})]);

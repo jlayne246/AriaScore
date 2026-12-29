@@ -6,6 +6,7 @@ import React, {
   useCallback,
   useMemo,
   useLayoutEffect,
+  useEffect,
 } from "react";
 
 import {
@@ -437,6 +438,12 @@ export default function SetlistDetailScreen({
       openEntry(firstEntry.id, true);
     }
   }, [openEntry]);
+
+  useEffect(() => {
+    if (!route.params.startPerformance || loading || loadError || !setlist) return;
+    navigation.setParams({ startPerformance: undefined });
+    openSetlist();
+  }, [route.params.startPerformance, loading, loadError, setlist, openSetlist, navigation]);
 
   // ----------------------------------
   // Add scores and excerpts.
