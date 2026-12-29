@@ -94,7 +94,7 @@ export default ({ config }) => {
 
         NSMicrophoneUsageDescription: "AriaScore uses the microphone to detect musical pitch for the chromatic tuner.",
         NSCameraUsageDescription:
-          "AriaScore uses the camera to detect facial gestures for hands-free page turning.",
+          "AriaScore uses the camera to scan sheet music and detect facial gestures for hands-free page turning.",
       },
 
       /*
@@ -123,7 +123,7 @@ export default ({ config }) => {
     },
 
     // Bump this runtime whenever native code or native dependencies change.
-    runtimeVersion: "2.0.0-scanner.2",
+    runtimeVersion: "2.0.0-ios-simulator.1",
 
     updates: {
       ...config.updates,

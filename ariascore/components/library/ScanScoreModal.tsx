@@ -766,7 +766,7 @@ export default function ScanScoreModal({ initialMode, onClose, onComplete }: Pro
       {cropPage ? <ScanCropEditor key={cropPage.id+":"+cropPage.uri} page={cropPage} onCancel={()=>setCropId(null)} onApply={crop=>{update(pagesRef.current.map(p=>p.id===cropPage.id?{...p,crop,cropNeeded:false}:p));setCropId(null);}}/> : scannerOpening ? <View style={{ flex:1,justifyContent:"center",alignItems:"center",gap:12,padding:24 }}>
         <ActivityIndicator color={colors.accent}/>
         <Text style={{color:colors.text,fontWeight:"600"}}>{busy || "Opening document scanner…"}</Text>
-        <Text style={{color:colors.secondaryText,textAlign:"center"}}>The first scan may take a little longer while the native scanner prepares.</Text>
+        <Text style={{color:colors.secondaryText,textAlign:"center"}}>{Platform.OS === "ios" ? "Opening the document camera. Allow camera access if requested." : "The first scan may take a little longer while the native scanner prepares."}</Text>
       </View> : startingPicker ? <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}><ActivityIndicator color={colors.accent} /><Text style={{ color: colors.secondaryText }}>Opening photo picker…</Text></View> : camera ? <Capture onPhoto={capture} autoDetect={autoDetect} onAutoDetect={setAutoDetect} onDone={finishCamera} enabled={!!retakeId||!limitReached} count={pages.length} onBusy={setCameraBusy}
         mode={captureMode} onMode={setCaptureMode} retaking={!!retakeId} latest={pages.find(p=>p.id===capturedIds[capturedIds.length-1])}
         onUndo={()=>{const page=pagesRef.current.find(p=>p.id===capturedIds[capturedIds.length-1]);if(page)remove(page);}}

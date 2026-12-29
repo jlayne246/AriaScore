@@ -1,0 +1,56 @@
+name: iOS Simulator preview (isolated)
+
+on:
+  push:
+    branches:
+      - release/ios-simulator-preview-20261229
+    paths:
+      - '.github/workflows/ios-simulator-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ariascore-eas-ios-simulator
+  cancel-in-progress: false
+
+jobs:
+  simulator:
+    if: github.ref == 'refs/heads/release/ios-simulator-preview-20261229'
+    name: Validate and build AriaScore iOS simulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: eas-preview
+    defaults:
+      run:
+        working-directory: ariascore
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ariascore/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Check TypeScript
+        run: npx --no-install tsc --noEmit
+      - name: Verify iOS and Android scanner wrappers
+        run: npm test -- --ci --runInBand documentScannerIOS.test.ts documentScanner.test.ts
+      - name: Verify native scanner and deployment configuration
+        run: |
+          npx --no-install expo-modules-autolinking resolve --platform apple --json > /tmp/apple-modules.json
+          node -e 'const m=require("/tmp/apple-modules.json"); if (!m.modules.some(x=>x.packageName==="ariascore-document-scanner")) throw new Error("VisionKit module missing");'
+          python3 scripts/check-ota-config.py
+          grep -q '"ios.deploymentTarget": "16.4"' ios/Podfile.properties.json
+          ! grep -q 'IPHONEOS_DEPLOYMENT_TARGET = 15.5' ios/AriaScorePreview.xcodeproj/project.pbxproj
+      - name: Set up EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - name: Build iOS simulator app
+        run: eas build --platform ios --profile ios-simulator --non-interactive --wait
