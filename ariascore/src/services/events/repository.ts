@@ -1,4 +1,5 @@
 import { randomUUID } from 'expo-crypto';
+import { invalidateReminders } from '../notifications/invalidation';
 import { initDB, openDatabase } from '../../../utils/database';
 import { createRepertoireInTransaction } from '../practice/repertoires';
 import { canChangeFollowing, occurrenceDays, validateEvent, type EventRepeat, type MusicEvent } from './model';
@@ -33,14 +34,14 @@ export async function saveEvent(fields:Omit<MusicEvent,'id'>,id=randomUUID(),lin
         await tx.runAsync('INSERT INTO music_events(id,title,day,kind,location,notes,repertoire_id,status,start_time,end_time,series_id,setlist_id,reminder_minutes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,day=excluded.day,kind=excluded.kind,location=excluded.location,notes=excluded.notes,repertoire_id=excluded.repertoire_id,status=excluded.status,start_time=excluded.start_time,end_time=excluded.end_time,series_id=excluded.series_id,setlist_id=excluded.setlist_id,reminder_minutes=excluded.reminder_minutes',i===0?id:randomUUID(),event.title,day,event.kind,event.location.trim(),event.notes.trim(),event.repertoire_id,event.status,event.start_time,event.end_time,event.series_id,event.setlist_id,event.reminder_minutes);
       }
     }
-  });return id;
+  });await invalidateReminders();return id;
 }
 export async function deleteEvent(id:string,followingFrom?:string){
   const conn=await db();
-  if(!followingFrom){await conn.runAsync('DELETE FROM music_events WHERE id=?',id);return;}
+  if(!followingFrom){await conn.runAsync('DELETE FROM music_events WHERE id=?',id);await invalidateReminders();return;}
   await conn.withExclusiveTransactionAsync(async tx=>{
     const old=await tx.getFirstAsync<MusicEvent>('SELECT * FROM music_events WHERE id=?',id);
     if(!old||!canChangeFollowing(old,followingFrom))throw new Error('Only upcoming planned occurrences can be deleted together.');
     await tx.runAsync('DELETE FROM music_events WHERE series_id=? AND day>=? AND status=?',old.series_id!,old.day,'planned');
-  });
+  });await invalidateReminders();
 }

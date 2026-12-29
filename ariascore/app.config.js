@@ -106,7 +106,7 @@ export default ({ config }) => {
 
     android: {
       ...config.android,
-      permissions: [...new Set([...(config.android?.permissions ?? []), "android.permission.RECORD_AUDIO"])],
+      permissions: [...new Set([...(config.android?.permissions ?? []), "android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS"])],
 
       adaptiveIcon: {
         foregroundImage:
@@ -123,7 +123,7 @@ export default ({ config }) => {
     },
 
     // Bump this runtime whenever native code or native dependencies change.
-    runtimeVersion: "2.0.0-scanner.2",
+    runtimeVersion: "2.0.0-notifications.1",
 
     updates: {
       ...config.updates,
@@ -186,6 +186,7 @@ export default ({ config }) => {
       ],
       "expo-image",
       "expo-sharing",
+      ["expo-notifications", { enableRemoteNotifications: false }],
       "expo-status-bar",
       "expo-sqlite",
       [

@@ -39,7 +39,11 @@ import TestComponent from "./components/TestTailwind";
 import { MenuProvider } from 'react-native-popup-menu';
 
 import { RootStackParamList } from './types';
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
+import { notificationAvailable,startReminderRuntime } from './src/services/notifications/native';
+import { syncReminders } from './src/services/notifications/scheduler';
+import { subscribeReminderInvalidation } from './src/services/notifications/invalidation';
+import type { ReminderRoute } from './src/services/notifications/model';
 import { runAutomaticSync, subscribeAutomaticSyncRequest } from "./src/services/cloud/drive/liveLibrary";
 import { subscribeInboxImports } from "./src/services/cloud/cloudActivity";
 import { initDB } from './utils/database';
@@ -104,6 +108,26 @@ function AppContent(){
 
 
     const [dbReady, setDbReady] = useState(false);
+    const pendingReminderRoute=useRef<ReminderRoute|null>(null);
+    const openReminder=(route:ReminderRoute)=>{
+      if(!navigationRef.isReady()){pendingReminderRoute.current=route;return;}
+      pendingReminderRoute.current=null;
+      if(route.kind==='event')navigationRef.navigate('Practice',{eventDay:route.day,eventId:route.eventId});
+      else navigationRef.navigate('Practice',{reminderOverview:true});
+    };
+    useEffect(()=>{
+      if(!dbReady||!notificationAvailable)return;
+      let alive=true;
+      let dispose:(()=>void)|undefined;
+      const sync=()=>syncReminders().catch(error=>console.warn('Reminder scheduling failed',error));
+      const off=subscribeReminderInvalidation(sync);
+      const state=AppState.addEventListener('change',value=>{if(value==='active')void sync();});
+      // Refill the rolling event queue and react to permission/timezone changes on foreground return.
+      void startReminderRuntime(route=>{if(alive)openReminder(route);},()=>navigationRef.getCurrentRoute()?.name!=='Reader')
+        .then(cleanup=>{if(alive)dispose=cleanup;else cleanup();}).catch(error=>console.warn('Notifications unavailable',error));
+      void sync();
+      return ()=>{alive=false;off();state.remove();dispose?.();};
+    },[dbReady]);
     useEffect(()=>subscribeInboxImports(count=>{if(Platform.OS==="android"&&AppState.currentState==="active")ToastAndroid.show(`${count} Inbox PDF${count===1?"":"s"} processed`,ToastAndroid.SHORT);}),[]);
     const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent();
     useEffect(()=>{
@@ -277,7 +301,7 @@ function AppContent(){
 
             <PortalProvider>
               <MenuProvider>
-                <NavigationContainer ref={navigationRef} theme={navigationTheme}>
+                <NavigationContainer ref={navigationRef} theme={navigationTheme} onReady={()=>{if(pendingReminderRoute.current)openReminder(pendingReminderRoute.current);}}>
                   <Stack.Navigator
                     initialRouteName="Dashboard"
                     screenOptions={{

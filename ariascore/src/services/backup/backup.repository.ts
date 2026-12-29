@@ -1,3 +1,4 @@
+import { invalidateReminders } from "../notifications/invalidation";
 import { snapshotPractice, restorePractice, validatePracticeBackup } from "../practice/backup";
 import type { SQLiteDatabase } from "expo-sqlite";
 
@@ -380,6 +381,7 @@ export class BackupRepository {
     });
 
     clearCachedCatalogue();
+    await invalidateReminders();
 
     return {
       restoredScoreCount: restoredMusicIds.size,

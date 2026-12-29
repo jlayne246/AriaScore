@@ -1,3 +1,4 @@
+import { invalidateReminders } from '../src/services/notifications/invalidation';
 /** 
  * This module allows the app to access a database that can be queried through a SQLite API
  * @see {@link https://docs.expo.dev/versions/latest/sdk/sqlite/}
@@ -1446,6 +1447,7 @@ export const resetDatabase = async () => {
   }
 
   await initDB();
+  await invalidateReminders();
   console.log("Database has been reset successfully");
   return true;
 };

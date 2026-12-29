@@ -1,0 +1,52 @@
+import { syncReminders } from '../scheduler';
+import { defaultReminderPreferences,reminderPlan,reminderFingerprint } from '../model';
+import { notificationAPI,reminderPermission,scheduleReminder,createReminderChannels } from '../native';
+import { loadReminderPreferences } from '../preferences';
+import { listEvents } from '../../events/repository';
+import type { MusicEvent } from '../../events/model';
+jest.mock('../native',()=>({notificationAPI:jest.fn(),reminderPermission:jest.fn(),scheduleReminder:jest.fn(),createReminderChannels:jest.fn()}));
+jest.mock('../preferences',()=>({loadReminderPreferences:jest.fn()}));
+jest.mock('../../events/repository',()=>({listEvents:jest.fn()}));
+const api={getAllScheduledNotificationsAsync:jest.fn(),cancelScheduledNotificationAsync:jest.fn(),getPresentedNotificationsAsync:jest.fn(),dismissNotificationAsync:jest.fn()};
+const event:MusicEvent={id:'event',title:'Service',kind:'Service',day:'2099-01-03',location:'',notes:'',repertoire_id:null,status:'planned',start_time:'09:00',reminder_minutes:60};
+const prefs={...defaultReminderPreferences(),eventsEnabled:true,practiceEnabled:true};
+beforeEach(()=>{
+  jest.clearAllMocks();
+  jest.mocked(notificationAPI).mockResolvedValue(api as never);
+  jest.mocked(reminderPermission).mockResolvedValue('granted');
+  jest.mocked(loadReminderPreferences).mockResolvedValue(prefs);
+  jest.mocked(listEvents).mockResolvedValue([event]);
+  api.getAllScheduledNotificationsAsync.mockResolvedValue([]);
+  api.getPresentedNotificationsAsync.mockResolvedValue([]);
+});
+test('old native build returns before loading preferences or asking permission',async()=>{
+  jest.mocked(notificationAPI).mockResolvedValue(null);
+  await syncReminders();
+  expect(loadReminderPreferences).not.toHaveBeenCalled();
+  expect(reminderPermission).not.toHaveBeenCalled();
+});
+test('startup never requests permission; denied permission cancels owned pending reminders only',async()=>{
+  const desired=reminderPlan([event],prefs,Date.now());
+  api.getAllScheduledNotificationsAsync.mockResolvedValue([...desired.map(r=>({identifier:r.id,content:{data:{fingerprint:reminderFingerprint(r)}}})),{identifier:'other',content:{data:{}}}]);
+  jest.mocked(reminderPermission).mockResolvedValue('denied');
+  await syncReminders();
+  expect(reminderPermission).toHaveBeenCalledWith();
+  expect(api.cancelScheduledNotificationAsync.mock.calls.flat()).toEqual(desired.map(r=>r.id));
+  expect(scheduleReminder).not.toHaveBeenCalled();
+  expect(listEvents).not.toHaveBeenCalled();
+});
+test('matching schedules are retained; editing/removing event updates only its own alarm',async()=>{
+  const desired=reminderPlan([event],prefs,Date.now());
+  api.getAllScheduledNotificationsAsync.mockResolvedValue(desired.map(r=>({identifier:r.id,content:{data:{fingerprint:reminderFingerprint(r)}}})));
+  await syncReminders();
+  expect(api.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
+  expect(scheduleReminder).not.toHaveBeenCalled();
+  jest.mocked(listEvents).mockResolvedValue([{...event,start_time:'10:00'}]);
+  await syncReminders();
+  expect(api.cancelScheduledNotificationAsync).toHaveBeenCalledWith(desired[1].id);
+  expect(createReminderChannels).toHaveBeenCalled();
+  expect(scheduleReminder).toHaveBeenCalledWith(api,expect.objectContaining({id:desired[1].id,at:new Date('2099-01-03T09:00:00').getTime()}));
+  jest.mocked(listEvents).mockResolvedValue([]);
+  await syncReminders();
+  expect(api.cancelScheduledNotificationAsync).toHaveBeenCalledWith(desired[1].id);
+});
