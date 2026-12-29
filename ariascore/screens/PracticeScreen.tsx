@@ -28,7 +28,7 @@ import * as activities from '../src/services/practice/activityRepository';
 import { ACTIVITY_TYPES, journalEntries, practiceSummary, practiceStreaks, type ActivityLog, type ActivityType, type JournalEntry } from '../src/services/practice/journal';
 import * as eventsRepo from '../src/services/events/repository';
 import { EVENT_TYPES, upcomingMusicEvents, eventTimeLabel, occurrenceDays, REPEAT_FREQUENCIES, MAX_EVENT_OCCURRENCES, canChangeFollowing, type RepeatFrequency, type MusicEvent } from '../src/services/events/model';
-import { NO_PROGRAMME, programmeChoices, selectedProgrammeKey, selectProgramme, filterProgrammeChoices, type EventDraft, type ProgrammeChoice } from '../src/services/events/selection';
+import { NO_PROGRAMME, programmeChoices, selectedProgrammeKey, selectProgramme, setProgrammePractice, filterProgrammeChoices, type EventDraft, type ProgrammeChoice } from '../src/services/events/selection';
 import * as practice from '../src/services/practice/repository';
 import type { ProfileFields, Score, Session, Target } from '../src/services/practice/repository';
 import type { Phase, Priority, Rating, ReviewOutcome, ReviewScheme } from '../src/services/practice/types';
@@ -191,7 +191,7 @@ function ProgrammeRow({choice,selected,onPress,selector=false}:{choice:Programme
 function EventProgrammePicker({choices,selected,onSelect}:{choices:ReturnType<typeof programmeChoices>;selected:string;onSelect:(choice:ProgrammeChoice)=>void}){
   const [query,setQuery]=useState('');
   const {colors}=useAppTheme();
-  const sections=[{title:'Repertoires',data:filterProgrammeChoices(choices.repertoires,query)},{title:'Setlists',data:filterProgrammeChoices(choices.setlists,query)}].filter(s=>s.data.length>0);
+  const sections=[{title:'Setlists',data:filterProgrammeChoices(choices.setlists,query)},{title:'Practice repertoires',data:filterProgrammeChoices(choices.repertoires,query)}].filter(s=>s.data.length>0);
   return <View style={{flexShrink:1,gap:10,minHeight:0}}>
     <View style={{flexDirection:'row',alignItems:'center',gap:8,borderRadius:10,borderWidth:1,borderColor:colors.border,paddingHorizontal:12,backgroundColor:colors.pageBackground}}>
       <Ionicons name="search-outline" size={19} color={colors.secondaryText}/>
@@ -207,14 +207,14 @@ function EventProgrammePicker({choices,selected,onSelect}:{choices:ReturnType<ty
       contentContainerStyle={{paddingBottom:8}}/>
   </View>;
 }
-function EventCard({event,repertoire,onOpen,onPerform,readiness,showDate=false}:{event:MusicEvent;repertoire?:RepertoireData;onOpen:()=>void;onPerform?:()=>void;readiness?:string;showDate?:boolean}){
+function EventCard({event,repertoire,setlist,onOpen,onPerform,readiness,showDate=false}:{event:MusicEvent;repertoire?:RepertoireData;setlist?:reps.PracticeSetlist;onOpen:()=>void;onPerform?:()=>void;readiness?:string;showDate?:boolean}){
   const {colors}=useAppTheme();
   const day=new Date(event.day+'T12:00:00');
   return <Card compact>
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={showDate?`View ${event.title}, ${dayLabel(event.day)}`:`View ${event.title}`} onPress={onOpen} style={{flexDirection:'row',alignItems:'center',gap:12,minHeight:56}}>
       {showDate&&<View style={{width:52,minHeight:56,borderRadius:10,backgroundColor:colors.surfaceSecondary,justifyContent:'center',alignItems:'center',paddingVertical:6}}><Text style={{color:colors.accent,fontWeight:'800',fontSize:21}}>{day.getDate()}</Text><Text style={{fontSize:11,color:colors.secondaryText,fontWeight:'600'}}>{day.toLocaleDateString(undefined,{month:'short'})}</Text>{day.getFullYear()!==new Date().getFullYear()&&<Text style={{fontSize:10,color:colors.secondaryText}}>{day.getFullYear()}</Text>}</View>}
       <View style={{flex:1,minWidth:0,gap:4}}><View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:6}}><Text style={{color:colors.text,fontSize:16,fontWeight:'700',flexShrink:1}}>{event.title}</Text>{!!event.series_id&&<Ionicons name="repeat-outline" size={17} color={colors.secondaryText}/>}<StatusTag label={event.kind} tone="blue"/>{event.status!=='planned'&&<StatusTag label={statusLabel(event.status)} tone={event.status==='completed'?'green':'neutral'}/>}</View>
-      {!!eventTimeLabel(event)&&<Body muted>{eventTimeLabel(event)}</Body>}{!!event.location&&<Body muted>{event.location}</Body>}{!!repertoire&&<Body muted>{repertoire.name}</Body>}
+      {!!eventTimeLabel(event)&&<Body muted>{eventTimeLabel(event)}</Body>}{!!event.location&&<Body muted>{event.location}</Body>}{!!(setlist||repertoire)&&<Body muted>{setlist?.name??repertoire?.name}</Body>}
       {!showDate&&!!event.notes&&<Text numberOfLines={2} style={{color:colors.secondaryText,fontSize:13}}>{event.notes}</Text>}</View>
       <Ionicons name="chevron-forward" size={20} color={colors.accent}/>
     </TouchableOpacity>
@@ -529,7 +529,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       {due.length>dueCount&&<Button label="Show more due targets" onPress={()=>setDueCount(n=>n+12)}/>}
       {(!!active.length||!!plan)&&<Button label={plan?'Open today’s practice session':'▶  Start practice session'} selected disabled={action.busy} onPress={openPlan}/>}<Button label="Practice routines" onPress={()=>setRoutinesOpen(true)}/></View><View style={{flex:width>=760?1:undefined,gap:12}}><Card><Heading>Daily goal</Heading><Body>{practiceTime(seconds)} / {goal} min</Body><Bar fraction={seconds/(Math.max(1,Number(goal)||30)*60)}/><Body muted>{seconds>=Number(goal)*60?'Goal reached':`${practiceTimeRemaining(Number(goal),seconds)} remaining`}</Body></Card>{activity}</View></View>
       <View style={styles.line}><View style={{flex:1}}><Heading>Upcoming events</Heading></View><IconAction icon="add-circle-outline" label="Add event" onPress={()=>openEvent()}/></View>
-      {upcomingEvents.length?upcomingEvents.slice(0,3).map(e=><EventCard key={e.id} event={e} showDate repertoire={collections.find(r=>r.id===e.repertoire_id)} onOpen={()=>openCalendar(e.day)}/>):<Card compact><Body muted>No upcoming events.</Body></Card>}
+      {upcomingEvents.length?upcomingEvents.slice(0,3).map(e=><EventCard key={e.id} event={e} showDate repertoire={collections.find(r=>r.id===e.repertoire_id)} setlist={setlists.find(s=>s.id===e.setlist_id)} onOpen={()=>openCalendar(e.day)}/>):<Card compact><Body muted>No upcoming events.</Body></Card>}
       <View style={styles.line}><View style={{flex:1}}><Heading>Upcoming practice</Heading></View><Button label="View calendar" onPress={()=>openCalendar(upcoming[0]?.[0]??today)}/></View>
       {upcoming.length?upcoming.slice(0,upcomingCount).map(([day,items])=><Card key={day}><TouchableOpacity accessibilityRole="button" accessibilityLabel={`View ${dayLabel(day)} in calendar`} onPress={()=>openCalendar(day)} style={styles.line}><View style={{flex:1}}><Heading>{dayLabel(day)}</Heading><Body muted>{plural(items.length,'target')}</Body></View><Ionicons name="chevron-forward" size={20} color={colors.accent}/></TouchableOpacity>{items.map(t=><TargetRow key={t.id} target={t} showTitle busy={action.busy||!!pending} onOpen={()=>profile(t)} onStart={()=>start(t)}/>)}</Card>):<Card><Body muted>No future practice scheduled yet.</Body></Card>}
       {upcoming.length>upcomingCount&&<Button label="Show more upcoming dates" onPress={()=>setUpcomingCount(n=>n+7)}/>}
@@ -540,10 +540,10 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       <View style={styles.line}><View style={{flex:1}}><Heading>{dayLabel(calendarDay)}</Heading></View><IconAction icon="add-circle-outline" label="Add event" onPress={()=>openEvent(calendarDay)}/></View>
       {events.filter(e=>e.day===calendarDay).map(e=>{
         const repertoire=collections.find(r=>r.id===e.repertoire_id);
-        const linkedSetlist=repertoire?.kind==='linked'?setlists.find(s=>s.id===repertoire.setlist_id):undefined;
+        const linkedSetlist=setlists.find(s=>s.id===(e.setlist_id??repertoire?.setlist_id));
         const members=repertoire?Array.from(new Map(collectionTargets(repertoire).filter(t=>!t.archived).map(t=>[t.id,t])).values()):[];
         const ready=members.filter(t=>t.proficiency!==null&&t.proficiency>=4).length;
-        return <EventCard key={e.id} event={e} repertoire={repertoire} onOpen={()=>setEventDetailId(e.id)}
+        return <EventCard key={e.id} event={e} repertoire={repertoire} setlist={linkedSetlist} onOpen={()=>setEventDetailId(e.id)}
           readiness={members.length?`${ready} of ${members.length} active targets at proficiency 4–5`:undefined}
           onPerform={linkedSetlist&&linkedSetlist.count>0&&e.status==='planned'?()=>navigation.push('SetlistDetail',{setlistId:linkedSetlist.id,startPerformance:true}):undefined}/>;
       })}
@@ -662,7 +662,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
     </PracticeFormScroll></Sheet>}
     {eventDetail&&(()=>{
       const repertoire=collections.find(r=>r.id===eventDetail.repertoire_id);
-      const linkedSetlist=repertoire?.kind==='linked'?setlists.find(s=>s.id===repertoire.setlist_id):undefined;
+      const linkedSetlist=setlists.find(s=>s.id===(eventDetail.setlist_id??repertoire?.setlist_id));
       const members=repertoire?Array.from(new Map(collectionTargets(repertoire).filter(t=>!t.archived).map(t=>[t.id,t])).values()):[];
       return <Sheet title="Event details" onClose={()=>setEventDetailId(null)} footer={<Button selected label="Edit event" onPress={()=>editEvent(eventDetail)}/>}>
         <PracticeFormScroll style={{maxHeight:460,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:8}}>
@@ -672,9 +672,9 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
           {!!eventDetail.location&&<Body>{eventDetail.location}</Body>}
           {!!eventDetail.notes&&<View style={{gap:5}}><Heading>Notes</Heading><Body>{eventDetail.notes}</Body></View>}
           <Heading>Programme</Heading>
-          {repertoire?<><Body>{repertoire.name}</Body>{members.length>0&&<><Bar fraction={members.filter(t=>t.proficiency!==null&&t.proficiency>=4).length/members.length}/><Body muted>{members.filter(t=>t.proficiency!==null&&t.proficiency>=4).length} of {members.length} active targets at proficiency 4–5</Body></>}
+          {(linkedSetlist||repertoire)?<><Body>{linkedSetlist?.name??repertoire?.name}</Body>{members.length>0&&<><Bar fraction={members.filter(t=>t.proficiency!==null&&t.proficiency>=4).length/members.length}/><Body muted>{members.filter(t=>t.proficiency!==null&&t.proficiency>=4).length} of {members.length} active targets at proficiency 4–5</Body></>}
             {linkedSetlist&&linkedSetlist.count>0&&eventDetail.status==='planned'&&<Button selected label="Start performance" onPress={()=>{setEventDetailId(null);navigation.push('SetlistDetail',{setlistId:linkedSetlist.id,startPerformance:true});}}/>}
-            <Button label="Open repertoire" onPress={()=>{setEventDetailId(null);setSelectedRep(repertoire.id);setTab('Repertoire');setVisibleCount(24);}}/>
+            {repertoire&&<Button label="Open repertoire" onPress={()=>{setEventDetailId(null);setSelectedRep(repertoire.id);setTab('Repertoire');setVisibleCount(24);}}/>}
             {linkedSetlist&&<Button label="Open setlist" onPress={()=>{setEventDetailId(null);navigation.navigate('SetlistDetail',{setlistId:linkedSetlist.id});}}/>}
           </>:<Body muted>No programme linked.</Body>}
         </PracticeFormScroll>
@@ -686,7 +686,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
         {!!eventDraft.id&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Delete event" disabled={action.busy} onPress={()=>seriesEditable?AppAlert.alert('Delete recurring event','Choose which occurrences to delete.',[{text:'Cancel',style:'cancel'},{text:'This event',onPress:()=>removeEvent()},{text:'This and following',style:'destructive',onPress:()=>removeEvent(true)}]):removeEvent()} style={{minHeight:44,width:46,alignItems:'center',justifyContent:'center'}}><Ionicons name="trash-outline" size={22} color={colors.danger}/></TouchableOpacity>}
         <View style={{flex:1}}><Button label={action.busy?'Saving…':'Save event'} selected disabled={action.busy||!eventDraft.title.trim()||!eventDraft.day||(!eventDraft.id&&!!repeat&&!repeatDays.length)} onPress={saveEvent}/></View>
       </View>:undefined}>
-      {eventPicker?<EventProgrammePicker choices={eventChoices} selected={selectedProgrammeKey(eventDraft)} onSelect={choice=>{Keyboard.dismiss();setEventDraft(d=>d?selectProgramme(d,choice):null);setEventPicker(false);}}/>:
+      {eventPicker?<EventProgrammePicker choices={eventChoices} selected={selectedProgrammeKey(eventDraft)} onSelect={choice=>{Keyboard.dismiss();setEventDraft(d=>d?(selectedProgrammeKey(d)===choice.key?d:selectProgramme(d,choice)):null);setEventPicker(false);}}/>:
       <PracticeFormScroll style={{maxHeight:460,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:8}}>
         <Field label="Event title" value={eventDraft.title} onChange={title=>setEventDraft({...eventDraft,title})} placeholder="e.g. Sunday Eucharist" sentenceCase/>
         <View style={{flexDirection:width>=680?'row':'column',gap:12}}><View style={{flex:1,minWidth:0}}>{editFollowing?<><Body>Date</Body><Body muted>{dayLabel(eventDraft.day)}</Body></>:<DateField label="Date" value={eventDraft.day} required onChange={day=>setEventDraft({...eventDraft,day})}/>} </View><View style={{flex:1,minWidth:0}}><Field label="Location (optional)" value={eventDraft.location} onChange={location=>setEventDraft({...eventDraft,location})} placeholder="e.g. St Andrew’s" sentenceCase/></View></View>
@@ -697,7 +697,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
         {!eventDraft.id&&<View style={{gap:6}}><Body>Repeat</Body><EventChips values={['Never',...REPEAT_FREQUENCIES] as const} value={repeatFrequency} label={v=>v==='Never'?'No repeat':v} onChange={setRepeatFrequency}/>{repeat&&<><Field label="Total occurrences (including first)" value={repeatCount} onChange={setRepeatCount} number/><Body muted>{repeatDays.length?plural(repeatDays.length,'event')+' · ends '+dayLabel(repeatDays[repeatDays.length-1]):'Enter a whole number from 2 to '+MAX_EVENT_OCCURRENCES+'.'}</Body></>}</View>}
         {seriesEditable&&<View style={{gap:6}}><Body>Apply changes to</Body><EventChips values={['This event','This and following'] as const} value={editFollowing?'This and following':'This event'} onChange={v=>{setEditFollowing(v==='This and following');if(v==='This and following'&&originalEvent)setEventDraft({...eventDraft,day:originalEvent.day,status:originalEvent.status});}}/>{editFollowing&&<Body muted>Updates details of this and later planned events, without changing their dates or status.</Body>}</View>}
         <View style={{gap:6}}><Body>Event type</Body><EventChips values={EVENT_TYPES} value={eventDraft.kind} onChange={kind=>setEventDraft({...eventDraft,kind})}/></View>
-        <View style={{gap:5}}><Body>Repertoire or setlist</Body><ProgrammeRow choice={eventSelection} selector onPress={()=>{Keyboard.dismiss();setEventPicker(true);}}/>{eventSelection.kind==='setlist'&&<Text style={{fontSize:12,color:colors.secondaryText}}>A linked practice repertoire will be created when you save.</Text>}</View>
+        <View style={{gap:5}}><Body>Programme</Body><ProgrammeRow choice={eventSelection} selector onPress={()=>{Keyboard.dismiss();setEventPicker(true);}}/>{eventSelection.kind==='setlist'&&<TouchableOpacity accessibilityRole="checkbox" accessibilityState={{checked:!!eventDraft.repertoire_id||eventDraft.pendingSetlistId!==undefined}} onPress={()=>setEventDraft(d=>d?setProgrammePractice(d,!(d.repertoire_id||d.pendingSetlistId!==undefined)):null)} style={{flexDirection:'row',alignItems:'center',gap:10,minHeight:44,paddingHorizontal:4}}><Ionicons name={eventDraft.repertoire_id||eventDraft.pendingSetlistId!==undefined?'checkbox':'square-outline'} size={23} color={colors.accent}/><View style={{flex:1}}><Body>Link to Practice</Body><Body muted>Use the setlist as a practice repertoire and preparation deadline.</Body></View></TouchableOpacity>}</View>
         <Field label="Notes (optional)" value={eventDraft.notes} onChange={notes=>setEventDraft({...eventDraft,notes})} multiline sentenceCase minHeight={64} placeholder="Add notes"/>
         {!!eventDraft.id&&!editFollowing&&<View style={{gap:6}}><Body>Status</Body><EventChips values={['planned','completed','cancelled'] as const} value={eventDraft.status} label={statusLabel} onChange={status=>setEventDraft({...eventDraft,status})}/></View>}
       </PracticeFormScroll>}

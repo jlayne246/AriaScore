@@ -4,7 +4,7 @@ export type EventType=typeof EVENT_TYPES[number];
 export interface MusicEvent {
   id:string; title:string; day:string; kind:EventType; location:string; notes:string;
   start_time?:string|null; end_time?:string|null; series_id?:string|null;
-  repertoire_id:string|null; status:'planned'|'completed'|'cancelled';
+  repertoire_id:string|null; setlist_id?:number|null; status:'planned'|'completed'|'cancelled';
 }
 export function validateEvent(event:MusicEvent){
   if(!event||typeof event.id!=='string'||!event.id||typeof event.title!=='string'||!event.title.trim()||
@@ -12,6 +12,7 @@ export function validateEvent(event:MusicEvent){
     !['planned','completed','cancelled'].includes(event.status)||
     !(event.repertoire_id===null||typeof event.repertoire_id==='string'&&!!event.repertoire_id))throw new Error('Enter a valid event title and details.');
   daysBetween(event.day,event.day);
+  if(event.setlist_id!=null&&(!Number.isSafeInteger(event.setlist_id)||event.setlist_id<1))throw new Error('Invalid event setlist.');
   if(event.series_id!=null&&(typeof event.series_id!=='string'||!event.series_id.trim()))throw new Error('Invalid event series.');
   if((event.start_time!=null && !isEventTime(event.start_time)) || (event.end_time!=null && !isEventTime(event.end_time)))
     throw new Error('Enter times in 24-hour HH:mm format.');

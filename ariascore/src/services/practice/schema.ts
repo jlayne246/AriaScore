@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS music_events (
  id TEXT PRIMARY KEY, title TEXT NOT NULL CHECK(length(trim(title))>0), day TEXT NOT NULL,
  kind TEXT NOT NULL, location TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
  start_time TEXT, end_time TEXT, series_id TEXT,
+ setlist_id INTEGER REFERENCES setlists(id) ON DELETE SET NULL,
  repertoire_id TEXT REFERENCES practice_repertoires(id) ON DELETE SET NULL,
  status TEXT NOT NULL DEFAULT 'planned' CHECK(status IN ('planned','completed','cancelled'))
 );
