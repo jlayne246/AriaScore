@@ -1,4 +1,4 @@
-import { assignSection, moveSection, renameSection, sameSectionSlots, sectionGroups } from "../sections";
+import { assignSection, createSection, moveSection, renameSection, sameSectionSlots, sectionGroups } from "../sections";
 
 const score = (id: number, section_name: string | null = null) => ({ id, section_name, music_id: 1, start_page: id });
 const fixture = [score(1), score(2, "Service"), score(3, "Service"), score(4, "After"), score(5)];
@@ -36,4 +36,23 @@ test("reorder an entire section without scrambling scores", () => {
 test("dragging within a section is allowed but crossing section boundaries is not", () => {
   expect(sameSectionSlots(fixture,[fixture[0],fixture[2],fixture[1],fixture[3],fixture[4]])).toBe(true);
   expect(sameSectionSlots(fixture,[fixture[1],fixture[0],fixture[2],fixture[3],fixture[4]])).toBe(false);
+});
+
+
+test("create section from multiple scores in performance order, not tap order", () => {
+  const result = createSection([score(1),score(2),score(3),score(4)], [4,2], "  Anthems  ");
+  expect(ids(result)).toEqual([1,2,4,3]);
+  expect(sectionGroups(result).map(g=>[g.name,ids(g.entries)])).toEqual([[null,[1]],["Anthems",[2,4]],[null,[3]]]);
+});
+test("bulk creation retains existing section and excerpt identities", () => {
+  const result = createSection(fixture, [5,2], "Prelude");
+  expect(ids(result)).toEqual([1,3,2,5,4]);
+  expect(result[2]).toEqual({...fixture[1],section_name:"Prelude"});
+  expect(result[3]).toEqual({...fixture[4],section_name:"Prelude"});
+});
+test("bulk creation rejects empty, stale and duplicate-name selections", () => {
+  expect(()=>createSection(fixture, [], "Music")).toThrow();
+  expect(()=>createSection(fixture, [99], "Music")).toThrow();
+  expect(()=>createSection(fixture, [1], "service")).toThrow();
+  expect(()=>createSection(fixture, [1], " ")).toThrow();
 });

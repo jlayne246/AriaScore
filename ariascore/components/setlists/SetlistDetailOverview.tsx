@@ -24,6 +24,7 @@ interface Props {
   onOpen: () => void;
   onEditNotes: () => void;
   onAddScores: () => void;
+  onAddSection: () => void;
 }
 
 export default function SetlistDetailOverview({
@@ -36,6 +37,7 @@ export default function SetlistDetailOverview({
   onOpen,
   onEditNotes,
   onAddScores,
+  onAddSection,
 }: Props) {
   const { colors } = useAppTheme();
 
@@ -143,6 +145,18 @@ export default function SetlistDetailOverview({
           Performance Order
         </Text>
 
+        <View style={styles.headerActions}>
+        <TouchableOpacity
+          onPress={onAddSection}
+          disabled={disabled}
+          accessibilityRole="button"
+          accessibilityLabel="Add section"
+          accessibilityState={{ disabled }}
+          style={[styles.addButton, { opacity: disabled ? 0.4 : 1 }]}
+        >
+          <Ionicons name="albums-outline" size={20} color={colors.accent} />
+          <Text style={[styles.addLabel, { color: colors.accent }]}>Add Section</Text>
+        </TouchableOpacity>
         <TouchableOpacity
           onPress={onAddScores}
           accessibilityRole="button"
@@ -166,6 +180,7 @@ export default function SetlistDetailOverview({
             Add Scores
           </Text>
         </TouchableOpacity>
+        </View>
       </View>
     </View>
   );
@@ -219,14 +234,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     marginTop: 4,
-    gap: 8,
+    flexWrap: "wrap",
+    columnGap: 12,
+    rowGap: 0,
   },
 
   sectionTitle: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 0,
     fontSize: 18,
     fontWeight: "600",
   },
+
+  headerActions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", marginLeft: "auto", columnGap: 14 },
 
   addButton: {
     flexDirection: "row",

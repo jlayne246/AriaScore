@@ -67,7 +67,7 @@ import SetlistDetailHeader from "../components/setlists/SetlistDetailHeader";
 import SetlistDetailOverview from "../components/setlists/SetlistDetailOverview";
 import SetlistEntryCard from "../components/setlists/SetlistEntryCard";
 import { applyEntryOrder, createSetlistOrderWriter } from "../utils/setlists/reordering";
-import { assignSection, moveSection, renameSection, sameSectionSlots, sectionGroups, sectionName } from "../utils/setlists/sections";
+import { assignSection, createSection, moveSection, renameSection, sameSectionSlots, sectionGroups, sectionName } from "../utils/setlists/sections";
 import SetlistSectionModal from "../components/setlists/SetlistSectionModal";
 import SetlistFormModal from "../components/setlists/SetlistFormModal";
 import SetlistNotesModal from "../components/setlists/SetlistNotesModal";
@@ -105,7 +105,7 @@ export default function SetlistDetailScreen({
     useState<SetlistEntryWithMusic[]>([]);
 
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
-  const [sectionEditor, setSectionEditor] = useState<{ mode: "assign"; entryId: number } | { mode: "rename"; name: string } | null>(null);
+  const [sectionEditor, setSectionEditor] = useState<{ mode: "assign"; entryId: number } | { mode: "rename"; name: string } | { mode: "create" } | null>(null);
   const sections = useMemo(() => sectionGroups(entries), [entries]);
   const hasSections = sections.some(group => group.name !== null);
   const sectionNames = useMemo(() => [...new Set(sections.flatMap(group => group.name ? [group.name] : []))], [sections]);
@@ -734,11 +734,11 @@ export default function SetlistDetailScreen({
     } finally { entryMutation.current = false; }
   };
 
-  const saveSection = async (name: string | null) => {
+  const saveSection = async (name: string | null, entryIds: number[] = []) => {
     if (!sectionEditor) return;
     await changeSections(current => sectionEditor.mode === "assign"
       ? assignSection(current, sectionEditor.entryId, name)
-      : renameSection(current, sectionEditor.name, name));
+      : sectionEditor.mode === "rename" ? renameSection(current, sectionEditor.name, name) : createSection(current, entryIds, name ?? ""));
     setCollapsedSections(new Set());
     setSectionEditor(null);
   };
@@ -1111,6 +1111,7 @@ export default function SetlistDetailScreen({
               onAddScores={() =>
                 setAddScoresVisible(true)
               }
+              onAddSection={() => setSectionEditor({ mode: "create" })}
             />
           }
 
@@ -1212,7 +1213,8 @@ export default function SetlistDetailScreen({
       {setlist && exportEntries && <SetlistPdfExportModal title={setlist.name} entries={exportEntries} onClose={() => setExportEntries(null)} />}
       {sectionEditor && <SetlistSectionModal
         mode={sectionEditor.mode}
-        current={sectionEditor.mode === "rename" ? sectionEditor.name : sectionName(entries.find(e => e.id === sectionEditor.entryId) ?? { id: -1 })}
+        current={sectionEditor.mode === "rename" ? sectionEditor.name : sectionEditor.mode === "assign" ? sectionName(entries.find(e => e.id === sectionEditor.entryId) ?? { id: -1 }) : null}
+        entries={sectionEditor.mode === "create" ? entries.map(e => ({ id: e.id, title: e.entry_title?.trim() || e.music.metadata?.title?.trim() || e.music.title || "Untitled Score", section: sectionName(e) })) : undefined}
         names={sectionNames}
         onClose={() => setSectionEditor(null)}
         onSave={saveSection}
@@ -1223,9 +1225,9 @@ export default function SetlistDetailScreen({
 }
 
 const styles = StyleSheet.create({
-  sectionHeader: { flexDirection: "row", alignItems: "center", marginHorizontal: 16, marginBottom: 10, borderRadius: 10, paddingLeft: 10, gap: 2 },
+  sectionHeader: { flexDirection: "row", alignItems: "center", marginHorizontal: 16, marginBottom: 10, borderRadius: 10, paddingLeft: 10, paddingRight: 4, gap: 0 },
   sectionTitleButton: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7, minHeight: 54 },
-  sectionIcon: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  sectionIcon: { width: 36, minHeight: 44, alignItems: "center", justifyContent: "center" },
   container: {
     flex: 1,
   },

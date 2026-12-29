@@ -51,6 +51,7 @@ type Props = {
     (id: number | undefined) => void;
 
   onOpen?: () => void;
+  onMoveToSection?: () => void;
 
   deleteTitle?: string;
   deleteMessage?: string;
@@ -142,6 +143,7 @@ const MusicItemCard: React.FC<Props> = ({
   practiceHeader,
   onShare,
   onOpen,
+  onMoveToSection,
   deleteTitle,
   deleteMessage, hideDelete=false,
   displayTitle,
@@ -475,6 +477,12 @@ const MusicItemCard: React.FC<Props> = ({
             onPress={() => onOpen?.()}
           />
 
+
+          {onMoveToSection && <MusicMenuItem
+            icon="albums-outline"
+            label="Move to Section"
+            onPress={() => { pendingExport.current = onMoveToSection; }}
+          />}
 
           {cloudActions?.map(action=><MusicMenuItem key={action.label} icon={action.icon} label={action.label} onPress={action.onPress} disabled={action.disabled} destructive={action.destructive}/>)}
           {onToggleFavourite && !cloudOnly && (

@@ -137,6 +137,7 @@ export default function SetlistEntryCard({
           displayPageCount={excerptPageCount}
 
           onOpen={onOpen}
+          onMoveToSection={onSection}
           onDelete={onRemove}
 
           deleteTitle={
@@ -207,13 +208,7 @@ export default function SetlistEntryCard({
                 : "Add entry notes"}
             </Text>
 
-            {onSection && <TouchableOpacity onPress={onSection} accessibilityRole="button"
-            accessibilityLabel={`Change section for ${displayTitle}`} style={[styles.editButton, { flexDirection: "row", gap: 4, paddingHorizontal: 6 }]}>
-            <Ionicons name="albums-outline" size={17} color={colors.accent} />
-            <Text style={{ color: colors.accent, fontSize: 12 }}>Section</Text>
-          </TouchableOpacity>}
-
-          {hasNotes && (
+            {hasNotes && (
               <Ionicons
                 name={
                   notesExpanded
@@ -285,6 +280,7 @@ const styles = StyleSheet.create({
 
   notesPreview: {
     flex: 1,
+    minWidth: 0,
     minHeight: 38,
     flexDirection: "row",
     alignItems: "flex-start",

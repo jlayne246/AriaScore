@@ -61,3 +61,15 @@ export function moveSection<T extends SectionEntry>(entries: readonly T[], key: 
 export function sameSectionSlots<T extends SectionEntry>(previous: readonly T[], next: readonly T[]): boolean {
   return previous.length === next.length && previous.every((e, i) => sectionName(e) === sectionName(next[i]));
 }
+
+/** Create one section from selected entries, in performance order, without
+ * modifying unselected entries' relative order or silently merging sections. */
+export function createSection<T extends SectionEntry>(entries: readonly T[], entryIds: readonly number[], rawName: string): T[] {
+  const name = rawName.trim();
+  if (!name || name.length > 100) throw Error("Enter a section name of up to 100 characters.");
+  if (entries.some(e => sectionName(e)?.toLowerCase() === name.toLowerCase())) throw Error("A section with that name already exists.");
+  const selected = new Set(entryIds);
+  const ordered = entries.filter(e => selected.has(e.id));
+  if (!ordered.length || ordered.length !== selected.size) throw Error("Select at least one available score.");
+  return ordered.reduce<T[]>((result, entry) => assignSection(result, entry.id, name), [...entries]);
+}
