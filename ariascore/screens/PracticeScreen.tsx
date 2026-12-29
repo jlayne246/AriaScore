@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, FlatList, Keyboard, Modal, Platform, ScrollView, SectionList, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Keyboard, Modal, Platform, SectionList, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,6 +28,7 @@ import * as activities from '../src/services/practice/activityRepository';
 import { ACTIVITY_TYPES, journalEntries, practiceSummary, practiceStreaks, type ActivityLog, type ActivityType, type JournalEntry } from '../src/services/practice/journal';
 import * as eventsRepo from '../src/services/events/repository';
 import { exportCalendar } from '../src/services/events/exportCalendar';
+import { toTimeInput, fromTimeInput, stepTimeInput, suggestedEndTime, timeInputError, type TimeInput } from '../src/services/events/timeInput';
 import { useEventClock } from '../src/services/events/useEventClock';
 import { EVENT_TYPES, upcomingMusicEvents, eventTimeLabel, occurrenceDays, REPEAT_FREQUENCIES, MAX_EVENT_OCCURRENCES, canChangeFollowing, duplicateEventDraft, eventReminderLabel, REMINDER_MINUTES, reminderIsDue, prioritizeEventReminders, type RepeatFrequency, type MusicEvent } from '../src/services/events/model';
 import { newEventDraft, NO_PROGRAMME, programmeChoices, selectedProgrammeKey, selectProgramme, setProgrammePractice, filterProgrammeChoices, type EventDraft, type ProgrammeChoice } from '../src/services/events/selection';
@@ -139,32 +140,56 @@ function Bar({fraction}:{fraction:number}){
 function IconAction({icon,label,onPress,disabled=false}:{icon:React.ComponentProps<typeof Ionicons>['name'];label:string;onPress:()=>void;disabled?:boolean}){
   const {colors}=useAppTheme();return <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={{width:46,height:46,alignItems:'center',justifyContent:'center',opacity:disabled ? .4 : 1}}><Ionicons name={icon} size={27} color={colors.accent}/></TouchableOpacity>;
 }
-function Sheet({title,onClose,children,footer,onBack,closeDisabled=false}:{title:string;onClose:()=>void;children:React.ReactNode;footer?:React.ReactNode;onBack?:()=>void;closeDisabled?:boolean}){
+function Sheet({title,onClose,children,footer,onBack,closeDisabled=false,expanded=false}:{title:string;onClose:()=>void;children:React.ReactNode;footer?:React.ReactNode;onBack?:()=>void;closeDisabled?:boolean;expanded?:boolean}){
   const {colors}=useAppTheme();const insets=useSafeAreaInsets();
   const close=()=>{if(closeDisabled)return;Keyboard.dismiss();(onBack??onClose)();};
-  return <Modal visible animationType="slide" transparent onRequestClose={close}><PracticeKeyboardViewport style={{backgroundColor:'rgba(0,0,0,.45)'}} contentStyle={{justifyContent:'flex-end'}}><View style={{backgroundColor:colors.surface,borderTopLeftRadius:22,borderTopRightRadius:22,padding:16,paddingBottom:insets.bottom+16,maxHeight:'90%',flexShrink:1,width:'100%',maxWidth:720,alignSelf:'center',gap:12}}><View style={styles.line}>{onBack&&<IconAction icon="chevron-back" label="Back" onPress={close} disabled={closeDisabled}/>}<View style={{flex:1}}><Heading>{title}</Heading></View>{!onBack&&<IconAction icon="close" label="Close" onPress={close} disabled={closeDisabled}/>}</View>{children}{footer&&<View style={{paddingTop:10,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:colors.separator}}>{footer}</View>}</View></PracticeKeyboardViewport></Modal>;
+  return <Modal visible animationType="slide" transparent onRequestClose={close}><PracticeKeyboardViewport style={{backgroundColor:'rgba(0,0,0,.45)'}} contentStyle={{justifyContent:'flex-end'}}><View style={{backgroundColor:colors.surface,borderTopLeftRadius:22,borderTopRightRadius:22,padding:16,paddingBottom:insets.bottom+16,maxHeight:expanded?'94%':'90%',height:expanded?'94%':undefined,flexShrink:1,width:'100%',maxWidth:720,alignSelf:'center',gap:12}}><View style={styles.line}>{onBack&&<IconAction icon="chevron-back" label="Back" onPress={close} disabled={closeDisabled}/>}<View style={{flex:1}}><Heading>{title}</Heading></View>{!onBack&&<IconAction icon="close" label="Close" onPress={close} disabled={closeDisabled}/>}</View>{children}{footer&&<View style={{paddingTop:10,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:colors.separator}}>{footer}</View>}</View></PracticeKeyboardViewport></Modal>;
 }
 function DateField({label,value,onChange,required=false}:{label:string;value:string;onChange:(s:string)=>void;required?:boolean}){
   const {colors}=useAppTheme();const [open,setOpen]=useState(false),[month,setMonth]=useState(new Date());
   const first=new Date(month.getFullYear(),month.getMonth(),1),count=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
   return <View style={{gap:5}}><Body>{label}</Body><View style={styles.line}><TouchableOpacity accessibilityRole="button" accessibilityLabel={label} style={{flex:1,padding:12,minHeight:44,borderWidth:1,borderColor:colors.border,borderRadius:10,flexDirection:'row',alignItems:'center',gap:8,backgroundColor:colors.pageBackground}} onPress={()=>{Keyboard.dismiss();setMonth(value?new Date(value+'T12:00:00'):new Date());setOpen(true);}}>{required&&<Ionicons name="calendar-outline" size={17} color={colors.accent}/>}<Text style={{flex:1,color:colors.text}}>{value?dayLabel(value):required?'Choose date':'Choose date (optional)'}</Text></TouchableOpacity>{!required&&!!value&&<IconAction icon="close-circle-outline" label="Clear date" onPress={()=>onChange('')}/>}</View>{open&&<Sheet title={label} onClose={()=>setOpen(false)}><View style={styles.line}><IconAction icon="chevron-back" label="Previous month" onPress={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}/><Text style={{flex:1,textAlign:'center',color:colors.text,fontWeight:'700'}}>{month.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</Text><IconAction icon="chevron-forward" label="Next month" onPress={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}/></View><View style={{flexDirection:'row',flexWrap:'wrap'}}>{['S','M','T','W','T','F','S'].map((d,i)=><Text key={i} style={{width:'14.2857%',textAlign:'center',color:colors.secondaryText}}>{d}</Text>)}{Array.from({length:first.getDay()+count},(_,i)=>{const n=i-first.getDay()+1;const date=practice.localToday(new Date(month.getFullYear(),month.getMonth(),n));return <TouchableOpacity key={i} disabled={n<1} onPress={()=>{onChange(date);setOpen(false);}} style={{width:'14.2857%',height:44,alignItems:'center',justifyContent:'center',backgroundColor:n>0&&date===value?colors.accent:'transparent',borderRadius:8}}><Text style={{color:date===value?colors.onAccent:colors.text}}>{n>0?n:''}</Text></TouchableOpacity>;})}</View><Button label="Today" onPress={()=>{onChange(practice.localToday());setOpen(false);}}/></Sheet>}</View>;
 }
-function TimeField({label,value,onChange,disabled=false}:{label:string;value:string|null|undefined;onChange:(s:string|null)=>void;disabled?:boolean}){
+function TimeNumber({label,value,onChange,onStep,stepLabel,valid}:{label:string;value:string;onChange:(value:string)=>void;onStep:(direction:number)=>void;stepLabel:string;valid:boolean}){
+  const {colors}=useAppTheme(),focus=usePracticeFieldFocus();
+  const ref=useRef<React.ComponentRef<typeof TextInput>>(null);
+  const step=(direction:number)=><TouchableOpacity accessibilityRole="button" accessibilityLabel={(direction>0?'Increase ':'Decrease ')+label.toLowerCase()+' by '+stepLabel} disabled={!valid} onPress={()=>onStep(direction)} style={{minHeight:44,width:'100%',alignItems:'center',justifyContent:'center',opacity:valid?1:.35}}>
+    <Ionicons name={direction>0?'chevron-up':'chevron-down'} size={23} color={colors.accent}/>
+  </TouchableOpacity>;
+  return <View style={{flex:1,minWidth:0,alignItems:'center',gap:3}}>
+    <Text style={{color:colors.secondaryText,fontSize:13,fontWeight:'600'}}>{label}</Text>
+    {step(1)}
+    <TextInput ref={ref} accessibilityLabel={label} value={value} onChangeText={s=>onChange(s.replace(/\D/g,'').slice(0,2))}
+      onFocus={()=>{if(ref.current)focus?.focus(ref.current);}} onBlur={()=>{if(ref.current)focus?.blur(ref.current);}}
+      keyboardType="number-pad" selectTextOnFocus maxLength={2} returnKeyType="done" onSubmitEditing={()=>Keyboard.dismiss()}
+      style={{width:'100%',minHeight:56,borderRadius:10,borderWidth:1,borderColor:colors.border,backgroundColor:colors.pageBackground,color:colors.text,fontSize:30,fontWeight:'700',fontVariant:['tabular-nums'],textAlign:'center',padding:4}}/>
+    {step(-1)}
+  </View>;
+}
+function TimeField({label,value,onChange,disabled=false,after}:{label:string;value:string|null|undefined;onChange:(s:string|null)=>void;disabled?:boolean;after?:string|null}){
   const {colors}=useAppTheme();
-  const [open,setOpen]=useState(false),[hour,setHour]=useState(9),[minute,setMinute]=useState(0);
-  const pad=(n:number)=>String(n).padStart(2,'0');
-  const time=pad(hour)+':'+pad(minute);
-  const column=(title:string,total:number,selected:number,set:(n:number)=>void)=><View style={{flex:1,gap:5}}>
-    <Body>{title}</Body><ScrollView style={{maxHeight:220}} nestedScrollEnabled keyboardShouldPersistTaps="handled" contentContainerStyle={{flexDirection:'row',flexWrap:'wrap',gap:4}}>
-      {Array.from({length:total},(_,i)=><TouchableOpacity key={i} accessibilityRole="radio" accessibilityLabel={title+' '+pad(i)} accessibilityState={{checked:i===selected}} onPress={()=>set(i)} style={{width:'22%',minHeight:44,borderRadius:8,alignItems:'center',justifyContent:'center',backgroundColor:i===selected?colors.accent:colors.surfaceSecondary}}><Text style={{color:i===selected?colors.onAccent:colors.text,fontWeight:'600'}}>{pad(i)}</Text></TouchableOpacity>)}
-    </ScrollView></View>;
+  const [open,setOpen]=useState(false),[input,setInput]=useState<TimeInput>(()=>toTimeInput('09:00'));
+  const time=fromTimeInput(input);
+  const error=timeInputError(time,after);
+  const change=(field:'hour'|'minute',value:string)=>setInput(old=>({...old,[field]:value}));
+  const step=(delta:number)=>setInput(old=>stepTimeInput(old,delta));
+  const close=()=>{Keyboard.dismiss();setOpen(false);};
   return <View style={{gap:5}}><Body>{label}</Body><View style={{flexDirection:'row',alignItems:'center',gap:4}}>
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={label+', '+(eventTimeLabel({start_time:value})??'not set')} disabled={disabled} onPress={()=>{Keyboard.dismiss();const [h,m]=(value??'09:00').split(':').map(Number);setHour(h);setMinute(m);setOpen(true);}} style={{flex:1,minHeight:44,padding:12,borderWidth:1,borderColor:colors.border,borderRadius:10,backgroundColor:colors.pageBackground,flexDirection:'row',alignItems:'center',gap:8,opacity:disabled ? .45 : 1}}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={label+', '+(eventTimeLabel({start_time:value})??'not set')} accessibilityState={{disabled}} disabled={disabled} onPress={()=>{Keyboard.dismiss();setInput(toTimeInput(value??(after?suggestedEndTime(after):'09:00')));setOpen(true);}} style={{flex:1,minHeight:44,padding:12,borderWidth:1,borderColor:colors.border,borderRadius:10,backgroundColor:colors.pageBackground,flexDirection:'row',alignItems:'center',gap:8,opacity:disabled ? .45 : 1}}>
       <Ionicons name="time-outline" size={18} color={colors.accent}/><Text style={{flex:1,color:colors.text}}>{eventTimeLabel({start_time:value})??'Not set'}</Text>
     </TouchableOpacity>{value&&<IconAction icon="close-circle-outline" label={'Clear '+label.toLowerCase()} onPress={()=>onChange(null)}/>}</View>
-    {open&&<Sheet title={label} onClose={()=>setOpen(false)} footer={<Button selected label={'Set '+eventTimeLabel({start_time:time})} onPress={()=>{onChange(time);setOpen(false);}}/>}>
-      <Text style={{fontSize:26,fontWeight:'700',textAlign:'center',color:colors.text}}>{eventTimeLabel({start_time:time})}</Text>
-      <View style={{flexDirection:'row',gap:12}}>{column('Hour (24-hour)',24,hour,setHour)}{column('Minute',60,minute,setMinute)}</View>
+    {open&&<Sheet title={label} onClose={close} footer={<Button selected label={time?'Set '+eventTimeLabel({start_time:time}):'Set time'} disabled={!!error} onPress={()=>{if(time&&!error){onChange(time);close();}}}/>}>
+      <PracticeFormScroll style={{flexShrink:1,minHeight:0}} contentContainerStyle={{gap:10,paddingBottom:4}}>
+        <View style={{width:'100%',maxWidth:340,alignSelf:'center',flexDirection:'row',alignItems:'center',gap:8}}>
+          <TimeNumber label="Hour" value={input.hour} onChange={v=>change('hour',v)} onStep={d=>step(d*60)} stepLabel="one hour" valid={!!time}/>
+          <Text style={{fontSize:30,fontWeight:'700',color:colors.secondaryText}}>:</Text>
+          <TimeNumber label="Minute" value={input.minute} onChange={v=>change('minute',v)} onStep={d=>step(d*5)} stepLabel="five minutes" valid={!!time}/>
+          <View style={{gap:4,marginLeft:4}}>
+            {(['AM','PM'] as const).map(period=><TouchableOpacity key={period} accessibilityRole="radio" accessibilityLabel={period} accessibilityState={{checked:input.period===period}} onPress={()=>setInput(old=>({...old,period}))} style={{minHeight:44,minWidth:62,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:input.period===period?colors.accent:colors.surfaceSecondary}}><Text style={{fontWeight:'700',color:input.period===period?colors.onAccent:colors.text}}>{period}</Text></TouchableOpacity>)}
+          </View>
+        </View>
+        <Text style={{color:error?colors.danger:colors.secondaryText,textAlign:'center',fontSize:13}} accessibilityLiveRegion="polite">{error??'Tap the numbers to enter a time directly.'}</Text>
+      </PracticeFormScroll>
     </Sheet>}
   </View>;
 }
@@ -194,13 +219,13 @@ function EventProgrammePicker({choices,selected,onSelect}:{choices:ReturnType<ty
   const [query,setQuery]=useState('');
   const {colors}=useAppTheme();
   const sections=[{title:'Setlists',data:filterProgrammeChoices(choices.setlists,query)},{title:'Practice repertoires',data:filterProgrammeChoices(choices.repertoires,query)}].filter(s=>s.data.length>0);
-  return <View style={{flexShrink:1,gap:10,minHeight:0}}>
+  return <View style={{flex:1,gap:10,minHeight:0}}>
     <View style={{flexDirection:'row',alignItems:'center',gap:8,borderRadius:10,borderWidth:1,borderColor:colors.border,paddingHorizontal:12,backgroundColor:colors.pageBackground}}>
       <Ionicons name="search-outline" size={19} color={colors.secondaryText}/>
       <TextInput accessibilityLabel="Search repertoire and setlists" placeholder="Search repertoire or setlists" placeholderTextColor={colors.tertiaryText} value={query} onChangeText={setQuery} style={{flex:1,color:colors.text,minHeight:44}}/>
       {!!query&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear search" onPress={()=>setQuery('')} style={{minWidth:32,minHeight:44,alignItems:'center',justifyContent:'center'}}><Ionicons name="close-circle" size={20} color={colors.secondaryText}/></TouchableOpacity>}
     </View>
-    <SectionList style={{maxHeight:410,flexShrink:1}} sections={sections} stickySectionHeadersEnabled={false}
+    <SectionList style={{flex:1,minHeight:0}} sections={sections} stickySectionHeadersEnabled={false}
       keyExtractor={item=>item.key} keyboardShouldPersistTaps="handled"
       ListHeaderComponent={!query.trim()?<ProgrammeRow choice={NO_PROGRAMME} selected={selected===NO_PROGRAMME.key} onPress={()=>onSelect(NO_PROGRAMME)}/>:undefined}
       renderSectionHeader={({section})=><Text style={{color:colors.secondaryText,fontWeight:'700',fontSize:12,paddingTop:15,paddingBottom:5}}>{section.title}</Text>}
@@ -709,18 +734,18 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       </Sheet>;
     })()}
     {eventDraft&&eventChoices&&<Sheet title={eventPicker?'Select programme':eventDraft.id?'Edit event':'Create event'} onClose={closeEvent}
-      onBack={eventPicker?()=>setEventPicker(false):undefined} closeDisabled={action.busy}
+      onBack={eventPicker?()=>setEventPicker(false):undefined} closeDisabled={action.busy} expanded
       footer={!eventPicker?<View style={{flexDirection:'row',alignItems:'center',gap:8}}>
         {!!eventDraft.id&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Delete event" disabled={action.busy} onPress={()=>seriesEditable?AppAlert.alert('Delete recurring event','Choose which occurrences to delete.',[{text:'Cancel',style:'cancel'},{text:'This event',onPress:()=>removeEvent()},{text:'This and following',style:'destructive',onPress:()=>removeEvent(true)}]):removeEvent()} style={{minHeight:44,width:46,alignItems:'center',justifyContent:'center'}}><Ionicons name="trash-outline" size={22} color={colors.danger}/></TouchableOpacity>}
         <View style={{flex:1}}><Button label={action.busy?'Saving…':'Save event'} selected disabled={action.busy||!eventDraft.title.trim()||!eventDraft.day||(!eventDraft.id&&!!repeat&&!repeatDays.length)} onPress={saveEvent}/></View>
       </View>:undefined}>
       {eventPicker?<EventProgrammePicker choices={eventChoices} selected={selectedProgrammeKey(eventDraft)} onSelect={choice=>{Keyboard.dismiss();setEventDraft(d=>d?(selectedProgrammeKey(d)===choice.key?d:selectProgramme(d,choice)):null);setEventPicker(false);}}/>:
-      <PracticeFormScroll style={{maxHeight:460,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:8}}>
+      <PracticeFormScroll style={{flex:1,minHeight:0}} contentContainerStyle={{gap:12,paddingBottom:12}}>
         <Field label="Event title" value={eventDraft.title} onChange={title=>setEventDraft({...eventDraft,title})} placeholder="e.g. Sunday Eucharist" sentenceCase/>
         <View style={{flexDirection:width>=680?'row':'column',gap:12}}><View style={{flex:1,minWidth:0}}>{editFollowing?<><Body>Date</Body><Body muted>{dayLabel(eventDraft.day)}</Body></>:<DateField label="Date" value={eventDraft.day} required onChange={day=>setEventDraft({...eventDraft,day})}/>} </View><View style={{flex:1,minWidth:0}}><Field label="Location (optional)" value={eventDraft.location} onChange={location=>setEventDraft({...eventDraft,location})} placeholder="e.g. St Andrew’s" sentenceCase/></View></View>
         <View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>
           <View style={{flex:1,minWidth:120}}><TimeField label="Start time" value={eventDraft.start_time} onChange={start_time=>setEventDraft({...eventDraft,start_time,end_time:start_time&&eventDraft.end_time&&eventDraft.end_time>start_time?eventDraft.end_time:null})}/></View>
-          <View style={{flex:1,minWidth:120}}><TimeField label="End time" value={eventDraft.end_time} disabled={!eventDraft.start_time} onChange={end_time=>{if(end_time&&eventDraft.start_time&&end_time<=eventDraft.start_time){AppAlert.alert('Invalid end time','Choose a time later than the start time on the same date.');return;}setEventDraft({...eventDraft,end_time});}}/></View>
+          <View style={{flex:1,minWidth:120}}><TimeField label="End time" value={eventDraft.end_time} after={eventDraft.start_time} disabled={!eventDraft.start_time||eventDraft.start_time==='23:59'} onChange={end_time=>setEventDraft({...eventDraft,end_time})}/></View>
         </View>
         {!eventDraft.id&&<View style={{gap:6}}><Body>Repeat</Body><EventChips values={['Never',...REPEAT_FREQUENCIES] as const} value={repeatFrequency} label={v=>v==='Never'?'No repeat':v} onChange={setRepeatFrequency}/>{repeat&&<><Field label="Total occurrences (including first)" value={repeatCount} onChange={setRepeatCount} number/><Body muted>{repeatDays.length?plural(repeatDays.length,'event')+' · ends '+dayLabel(repeatDays[repeatDays.length-1]):'Enter a whole number from 2 to '+MAX_EVENT_OCCURRENCES+'.'}</Body></>}</View>}
         {seriesEditable&&<View style={{gap:6}}><Body>Apply changes to</Body><EventChips values={['This event','This and following'] as const} value={editFollowing?'This and following':'This event'} onChange={v=>{setEditFollowing(v==='This and following');if(v==='This and following'&&originalEvent)setEventDraft({...eventDraft,day:originalEvent.day,status:originalEvent.status});}}/>{editFollowing&&<Body muted>Updates details of this and later planned events, without changing their dates or status.</Body>}</View>}

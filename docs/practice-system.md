@@ -690,3 +690,7 @@ Close the feature-development cycle here. Prioritise real-world practice and per
 ### Event creation shortcuts
 
 The dashboard application menu can create the first event even when the Upcoming Events section is hidden. When upcoming events exist, the section also exposes Add Event beside View Calendar. Setlist card and detail overflow menus use the same event editor, with the source setlist selected and its name suggested as an editable title; Practice linking remains off. An active repertoire's Create Event action instead explicitly associates that repertoire. The existing Practice Overview and selected-calendar-date actions remain available. No record or practice link is written until the event is saved.
+
+### Event editor usability
+
+Create/Edit Event and the programme selector now use a tall, keyboard-aware sheet (94% of the available viewport) with an independently scrolling body and pinned save controls. Time selection uses editable 12-hour hour/minute inputs, AM/PM, one-hour and five-minute adjustment arrows, and validates exact minute values and same-day end times before confirmation. A new end-time picker starts one hour after the chosen start (capped at 23:59); stored times remain unchanged in HH:mm format. The dashboard groups its event actions into a distinct tinted Add Event control and a separate View Calendar link; the group wraps below the heading on narrow screens.

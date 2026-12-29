@@ -23,26 +23,28 @@ export default function DashboardEventsSection({ events, onOpenDay, onCreateEven
     <View style={styles.container}>
       <View style={styles.header}>
         <Text style={[styles.heading, { color: colors.text }]}>Upcoming Events</Text>
-        <TouchableOpacity
-          style={styles.calendarAction}
-          onPress={onCreateEvent}
-          accessibilityRole="button"
-          accessibilityLabel="Create event"
-          activeOpacity={0.7}
-        >
-          <Ionicons name="add-outline" size={19} color={colors.accent} />
-          <Text style={[styles.actionText, { color: colors.accent }]}>Add Event</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.calendarAction}
-          onPress={() => onOpenDay(events[0].day)}
-          accessibilityRole="button"
-          accessibilityLabel="View event calendar"
-          activeOpacity={0.7}
-        >
-          <Text style={[styles.actionText, { color: colors.accent }]}>View Calendar</Text>
-          <Ionicons name="chevron-forward" size={15} color={colors.accent} />
-        </TouchableOpacity>
+        <View style={styles.actions}>
+          <TouchableOpacity
+            style={[styles.addAction, { backgroundColor: colors.selectedBackground }]}
+            onPress={onCreateEvent}
+            accessibilityRole="button"
+            accessibilityLabel="Create event"
+            activeOpacity={0.7}
+          >
+            <Ionicons name="add-outline" size={20} color={colors.accent} />
+            <Text style={[styles.actionText, { color: colors.accent }]}>Add Event</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.calendarAction}
+            onPress={() => onOpenDay(events[0].day)}
+            accessibilityRole="button"
+            accessibilityLabel="View event calendar"
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.actionText, { color: colors.accent }]}>View Calendar</Text>
+            <Ionicons name="chevron-forward" size={15} color={colors.accent} />
+          </TouchableOpacity>
+        </View>
       </View>
       {visible.slice(0, 3).map(event => {
         const date = new Date(event.day + "T12:00:00");
@@ -79,10 +81,12 @@ export default function DashboardEventsSection({ events, onOpenDay, onCreateEven
 
 const styles = StyleSheet.create({
   container: { gap: 8 },
-  header: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
-  heading: { flex: 1, minWidth: 140, fontSize: 20, fontWeight: "600" },
-  calendarAction: { flexDirection: "row", alignItems: "center", minHeight: 44, gap: 4 },
-  actionText: { fontSize: 14, fontWeight: "500" },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", columnGap: 16, rowGap: 4 },
+  heading: { flexGrow: 1, flexShrink: 1, minWidth: 165, fontSize: 20, fontWeight: "600" },
+  actions: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 12, maxWidth: "100%", marginLeft: "auto" },
+  addAction: { flexDirection: "row", alignItems: "center", justifyContent: "center", minHeight: 44, paddingHorizontal: 12, gap: 6, borderRadius: 9 },
+  calendarAction: { flexDirection: "row", alignItems: "center", justifyContent: "center", minHeight: 44, paddingHorizontal: 8, gap: 6 },
+  actionText: { fontSize: 14, fontWeight: "600" },
   row: { flexDirection: "row", alignItems: "center", borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 12, gap: 12 },
   dateTile: { minWidth: 54, minHeight: 58, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   month: { fontSize: 12, fontWeight: "600" },
