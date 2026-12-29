@@ -4,6 +4,7 @@ import { readerPaper, readerColorMatrix, invertedInk, type ReaderPageColorMode }
 import MetronomePanel from "./reader/MetronomePanel";
 import PitchKeyboardPanel from "./reader/PitchKeyboardPanel";
 import ScoreAudioPanel from "./reader/ScoreAudioPanel";
+import { createAudioLibraryStore } from "./reader/AudioLibraryContent";
 import ScorePulseOverlay from "./reader/ScorePulseOverlay";
 import { Animated, Easing } from "react-native";
 import type { ViewInstance } from "react-native";
@@ -994,6 +995,17 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const [keyboardOpen,setKeyboardOpen] = useState(!!initialKeyboardDock);
   const [audioMode,setAudioMode]=useState<"playback"|"recording"|null>(null);
   const [audioExpanded,setAudioExpanded]=useState(true);
+  const [audioManaging,setAudioManaging]=useState(false);
+  const audioLibraryStore=useMemo(createAudioLibraryStore,[]);
+  const closeAudioMenuRef=useRef<(()=>void)|null>(null);
+  const closeAudioLibrary=useCallback(()=>{closeAudioMenuRef.current=null;setAudioManaging(false);},[]);
+  const openAudioLibrary=(close:()=>void)=>{
+    closeAudioMenuRef.current=close;setAudioManaging(true);setAudioMode("playback");
+    setMetronomeOpen(false);setPitchOpen(false);setKeyboardOpen(false);
+  };
+  const onAudioTrackSelected=()=>{
+    const close=closeAudioMenuRef.current;closeAudioLibrary();setAudioExpanded(true);close?.();
+  };
   const [keyboardHeight,setKeyboardHeight] = useState(initialDockHeight);
   const [keyboardMounted,setKeyboardMounted] = useState(!!initialKeyboardDock);
   const showKeyboardDock=keyboardOpen||keyboardMounted;
@@ -4564,6 +4576,9 @@ const handleDeleteBookmark = async (
             musicUtilitiesMenu={
               <ReaderMusicUtilitiesMenu
                 onSelectAction={handleMusicUtilityAction}
+                audioLibraryStore={audioLibraryStore}
+                onOpenAudioLibrary={openAudioLibrary}
+                onCloseAudioLibrary={closeAudioLibrary}
 
                 disabled={
                   annotationMode ||
@@ -4653,6 +4668,9 @@ const handleDeleteBookmark = async (
                 scoreMusicId={musicId}
                 onSelectAction={handleReaderToolAction}
                 onSelectMusicUtility={handleMusicUtilityAction}
+                audioLibraryStore={audioLibraryStore}
+                onOpenAudioLibrary={openAudioLibrary}
+                onCloseAudioLibrary={closeAudioLibrary}
 
                 onJumpToPage={(page) => {
                   goToPage(page);
@@ -5315,7 +5333,7 @@ const handleDeleteBookmark = async (
         />
       )} */}
       <MetronomePanel practiceTempo={practiceTempo} pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused&&!audioMode} onOpen={() => { setAudioMode(null);setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
-      {audioMode&&<ScoreAudioPanel key={musicId} musicId={musicId} mode={audioMode} focused={isFocused} expanded={audioExpanded} viewport={readerSize} onExpand={()=>setAudioExpanded(true)} onCollapse={()=>setAudioExpanded(false)} onClose={()=>setAudioMode(null)}/>}
+      {audioMode&&<ScoreAudioPanel key={musicId} musicId={musicId} mode={audioMode} focused={isFocused} expanded={audioExpanded} viewport={readerSize} managementStore={audioLibraryStore} managementOpen={audioManaging} onTrackSelected={onAudioTrackSelected} onExpand={()=>setAudioExpanded(true)} onCollapse={()=>setAudioExpanded(false)} onClose={()=>{closeAudioLibrary();setAudioMode(null);}}/>}
       <PitchKeyboardPanel visible={pitchOpen||showKeyboardDock} mode={showKeyboardDock?"keyboard":"pitch"} focused={isFocused&&(showKeyboardDock?keyboardOpen:pitchOpen)} dockHeight={dockHeight} dockInteractive={keyboardOpen} dockAnchored={keyboardOpen&&dockSettled} initialKeyboardPreferences={initialKeyboardDock?.preferences} onKeyboardPreferences={captureKeyboardPreferences} onDockHeight={handleDockHeight} onClose={()=>{setPitchOpen(false);setKeyboardOpen(false);}} />
     </View>
   );

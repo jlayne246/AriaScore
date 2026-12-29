@@ -1,9 +1,11 @@
 
-import React, { useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   View,
   Text,
+  ScrollView,
+  TouchableOpacity,
   StyleSheet,
   useWindowDimensions,
 } from "react-native";
@@ -21,6 +23,7 @@ import {
   renderers,
 } from "react-native-popup-menu";
 
+import { AudioLibraryContent, type AudioLibraryStore } from "./AudioLibraryContent";
 import {useAppTheme} from "../../utils/theme/useAppTheme";
 import { ThemeColors } from "../../utils/theme/types";
 
@@ -33,7 +36,13 @@ export type MusicUtilityAction =
   | "audio-playback"
   | "audio-recording";
 
-interface ReaderMusicUtilitiesMenuProps {
+export interface AudioLibraryMenuProps {
+  audioLibraryStore?: AudioLibraryStore;
+  onOpenAudioLibrary?: (close: () => void) => void;
+  onCloseAudioLibrary?: () => void;
+}
+
+interface ReaderMusicUtilitiesMenuProps extends AudioLibraryMenuProps {
   disabled?: boolean;
 
   onOpen?: () => void;
@@ -152,8 +161,8 @@ export function ReaderMusicUtilityItems({ available }: { available: boolean }) {
 
     <UtilityItem
       icon="headphones"
-      label="Audio Playback"
-      description="Play associated audio tracks"
+      label="Associated Audio"
+      description="Choose or manage practice tracks"
       action="audio-playback"
       available={available}
     />
@@ -174,9 +183,10 @@ const ReaderMusicUtilitiesMenu = ({
   onOpen,
   onClose,
   onSelectAction,
+  audioLibraryStore, onOpenAudioLibrary, onCloseAudioLibrary,
 }: ReaderMusicUtilitiesMenuProps) => {
   const { colors } = useAppTheme();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
 
   const styles = useMemo(
       () => createStyles(colors),
@@ -188,9 +198,15 @@ const ReaderMusicUtilitiesMenu = ({
     width - 24
   );
 
+  const menuRef = useRef<Menu>(null);
+  const [audioOpen,setAudioOpen] = useState(false);
+  const audioOpenRef=useRef(false);
+  const leaveAudio=()=>{if(!audioOpenRef.current)return;audioOpenRef.current=false;setAudioOpen(false);onCloseAudioLibrary?.();};
+  useEffect(()=>()=>{if(audioOpenRef.current)onCloseAudioLibrary?.();},[]);
   const pendingAction = useRef<MusicUtilityAction | null>(null);
   return (
     <Menu
+      ref={menuRef}
       renderer={Popover}
       rendererProps={{
         placement: "bottom",
@@ -201,6 +217,7 @@ const ReaderMusicUtilitiesMenu = ({
 
       onOpen={onOpen}
       onClose={() => {
+        leaveAudio();
         const action = pendingAction.current;
         pendingAction.current = null;
         onClose?.();
@@ -208,6 +225,11 @@ const ReaderMusicUtilitiesMenu = ({
       }}
 
       onSelect={(action: MusicUtilityAction) => {
+        if(action==="audio-playback"&&audioLibraryStore&&onOpenAudioLibrary){
+          audioOpenRef.current=true;setAudioOpen(true);
+          onOpenAudioLibrary(()=>{void menuRef.current?.close();});
+          return false;
+        }
         pendingAction.current = action;
       }}
     >
@@ -245,19 +267,15 @@ const ReaderMusicUtilitiesMenu = ({
         <View style={styles.container}>
           <View style={styles.header}>
             <Text style={styles.heading}>
-              Music Utilities
+              {audioOpen?"Associated Audio":"Music Utilities"}
             </Text>
 
-            <Ionicons
-              name="musical-notes-outline"
-              size={22}
-              color={colors.accent}
-            />
+            {audioOpen?<TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to music utilities" onPress={leaveAudio} style={{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"}}><Ionicons name="chevron-back" size={22} color={colors.accent}/></TouchableOpacity>:<Ionicons name="musical-notes-outline" size={22} color={colors.accent}/>}
           </View>
 
           <View style={styles.divider} />
 
-          <ReaderMusicUtilityItems available={!!onSelectAction} />
+          {audioOpen&&audioLibraryStore?<ScrollView keyboardShouldPersistTaps="handled" style={{maxHeight:height*0.6}}><AudioLibraryContent store={audioLibraryStore}/></ScrollView>:<ReaderMusicUtilityItems available={!!onSelectAction} />}
         </View>
       </MenuOptions>
     </Menu>

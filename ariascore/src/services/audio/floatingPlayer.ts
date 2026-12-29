@@ -26,3 +26,14 @@ export function snapPlayer(point:PlayerPoint,viewport:PlayerViewport,size:Player
 export function audioCloseAction(mode:'playback'|'recording',hasTrack:boolean):'collapse'|'close' {
   return mode==='playback'&&hasTrack?'collapse':'close';
 }
+
+/** Menu visibility is deliberately not part of the playback session state. */
+export function audioPlayerPresentation(mode:'playback'|'recording',hasTrack:boolean,expanded:boolean,focused:boolean) {
+  if(!focused)return 'hidden';
+  if(mode==='recording')return 'recording';
+  if(!hasTrack)return 'hidden';
+  return expanded?'expanded':'collapsed';
+}
+export function shouldLoadAudioTrack(activeId:string|undefined,requestedId:string){
+  return activeId!==requestedId;
+}

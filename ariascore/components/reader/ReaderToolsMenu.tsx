@@ -1,5 +1,5 @@
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   View,
@@ -20,8 +20,9 @@ import {
   renderers,
 } from "react-native-popup-menu";
 
+import { AudioLibraryContent } from "./AudioLibraryContent";
 import type { Annotation } from "../../src/services/annotations/types";
-import { ReaderMusicUtilityItems, isMusicUtilityAction, type MusicUtilityAction } from "./ReaderMusicUtilitiesMenu";
+import { ReaderMusicUtilityItems, isMusicUtilityAction, type MusicUtilityAction, type AudioLibraryMenuProps } from "./ReaderMusicUtilitiesMenu";
 import ScoreExportFlow, { type ExportStage } from "./ScoreExportFlow";
 import ReaderDisplayOptions, {
   type ReaderDisplayOptionsProps,
@@ -46,7 +47,7 @@ export type ReaderToolAction =
   | "favorite";
 
 interface ReaderToolsMenuProps
-  extends ReaderDisplayOptionsProps {
+  extends ReaderDisplayOptionsProps, AudioLibraryMenuProps {
 
   scoreUri: string;
   scoreTitle: string;
@@ -198,6 +199,7 @@ const ReaderToolsMenu = ({
   onClose,
   onSelectAction,
   onSelectMusicUtility,
+  audioLibraryStore, onOpenAudioLibrary, onCloseAudioLibrary,
 
   currentPage,
     totalPages,
@@ -217,7 +219,7 @@ const ReaderToolsMenu = ({
   );
 
   const [activeView, setActiveView] =
-    useState<"tools" | "display" | "jump" | "export" | "music">(
+    useState<"tools" | "display" | "jump" | "export" | "music" | "audio">(
         "tools"
     );
 
@@ -225,6 +227,10 @@ const ReaderToolsMenu = ({
   const [exportFormat, setExportFormat] = useState<"pdf" | "annotated">("pdf");
   const [exportBusy, setExportBusy] = useState(false);
   const exportLock = useRef(false);
+  const menuRef = useRef<Menu>(null);
+  const audioOpenRef=useRef(false);
+  const leaveAudio=()=>{if(!audioOpenRef.current)return;audioOpenRef.current=false;onCloseAudioLibrary?.();};
+  useEffect(()=>()=>{if(audioOpenRef.current)onCloseAudioLibrary?.();},[]);
   const pendingMusicAction = useRef<MusicUtilityAction | null>(null);
   const menuWidth = Math.min(
     activeView === "export" ? 400 : 330,
@@ -233,6 +239,7 @@ const ReaderToolsMenu = ({
 
   return (
     <Menu
+      ref={menuRef}
       renderer={Popover}
       rendererProps={{
         placement: "bottom",
@@ -249,6 +256,7 @@ const ReaderToolsMenu = ({
       }}
 
       onClose={() => {
+        leaveAudio();
         const action = pendingMusicAction.current;
         pendingMusicAction.current = null;
         setActiveView("tools");
@@ -264,6 +272,11 @@ const ReaderToolsMenu = ({
       ) => {
         if (typeof selection === "string") {
             if (isMusicUtilityAction(selection)) {
+              if(selection==="audio-playback"&&audioLibraryStore&&onOpenAudioLibrary){
+                audioOpenRef.current=true;setActiveView("audio");
+                onOpenAudioLibrary(()=>{void menuRef.current?.close();});
+                return false;
+              }
               pendingMusicAction.current = selection;
             } else {
               onSelectAction(selection);
@@ -320,7 +333,8 @@ const ReaderToolsMenu = ({
                     style={styles.backButton}
                     disabled={activeView === "export" && exportBusy}
                     onPress={() => {
-                      if (activeView !== "export") setActiveView("tools");
+                      if (activeView === "audio") {leaveAudio();setActiveView("music");}
+                      else if (activeView !== "export") setActiveView("tools");
                       else if (exportStage === "destination") setExportStage("options");
                       else if (exportStage === "options") setExportStage("format");
                       else setActiveView("tools");
@@ -337,7 +351,7 @@ const ReaderToolsMenu = ({
                 <Text style={styles.heading}>
                     {activeView === "display"
                     ? "Display Options"
-                    : activeView === "export" ? ({ format: "Export Score", options: exportFormat === "annotated" ? "Annotated PDF" : "PDF", destination: exportFormat === "annotated" ? "Export Annotated PDF" : "Export PDF", complete: "Export Complete" }[exportStage]) : activeView === "music" ? "Music Utilities" : "Jump to Page"}
+                    : activeView === "export" ? ({ format: "Export Score", options: exportFormat === "annotated" ? "Annotated PDF" : "PDF", destination: exportFormat === "annotated" ? "Export Annotated PDF" : "Export PDF", complete: "Export Complete" }[exportStage]) : activeView === "music" ? "Music Utilities" : activeView === "audio" ? "Associated Audio" : "Jump to Page"}
                 </Text>
                 </View>
             ) : (
@@ -393,6 +407,8 @@ const ReaderToolsMenu = ({
                 minimumPage={minimumPage}
                 maximumPage={maximumPage}
                 />
+            ) : activeView === "audio" && audioLibraryStore ? (
+                <AudioLibraryContent store={audioLibraryStore}/>
             ) : activeView === "music" ? (
                 <ReaderMusicUtilityItems available={!!onSelectMusicUtility} />
             ) : activeView === "export" ? (
