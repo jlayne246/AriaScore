@@ -96,3 +96,39 @@ export async function migratePracticePriority(db:SQLiteDatabase){
     }
   });
 }
+
+// Independent musicianship activity logs and dated performance contexts.
+export const PRACTICE_JOURNAL_EVENTS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS practice_routines (
+ id TEXT PRIMARY KEY, name TEXT NOT NULL CHECK(length(trim(name))>0)
+);
+CREATE TABLE IF NOT EXISTS practice_routine_items (
+ routine_id TEXT NOT NULL REFERENCES practice_routines(id) ON DELETE CASCADE,
+ position INTEGER NOT NULL CHECK(position>=0),
+ target_id TEXT NOT NULL REFERENCES practice_targets(id) ON DELETE CASCADE,
+ minutes INTEGER NOT NULL CHECK(minutes BETWEEN 1 AND 1440), entry_label TEXT,
+ PRIMARY KEY(routine_id,position)
+);
+CREATE TRIGGER IF NOT EXISTS routine_target_deleted BEFORE DELETE ON practice_targets BEGIN
+ DELETE FROM practice_routine_items WHERE target_id=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS routine_deleted BEFORE DELETE ON practice_routines BEGIN
+ DELETE FROM practice_routine_items WHERE routine_id=OLD.id;
+END;
+CREATE TABLE IF NOT EXISTS practice_activity_logs (
+ id TEXT PRIMARY KEY, day TEXT NOT NULL, category TEXT NOT NULL,
+ title TEXT NOT NULL CHECK(length(trim(title))>0),
+ active_seconds INTEGER NOT NULL CHECK(active_seconds BETWEEN 1 AND 86400), notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_activity_day ON practice_activity_logs(day);
+CREATE TABLE IF NOT EXISTS music_events (
+ id TEXT PRIMARY KEY, title TEXT NOT NULL CHECK(length(trim(title))>0), day TEXT NOT NULL,
+ kind TEXT NOT NULL, location TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+ repertoire_id TEXT REFERENCES practice_repertoires(id) ON DELETE SET NULL,
+ status TEXT NOT NULL DEFAULT 'planned' CHECK(status IN ('planned','completed','cancelled'))
+);
+CREATE INDEX IF NOT EXISTS idx_events_day ON music_events(day);
+CREATE TRIGGER IF NOT EXISTS event_repertoire_deleted BEFORE DELETE ON practice_repertoires BEGIN
+ UPDATE music_events SET repertoire_id=NULL WHERE repertoire_id=OLD.id;
+END;
+`;

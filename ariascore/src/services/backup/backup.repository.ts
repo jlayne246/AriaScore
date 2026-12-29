@@ -416,6 +416,10 @@ export class BackupRepository {
     }
   }
 
+  await this.db.runAsync("DELETE FROM music_events");
+  await this.db.runAsync("DELETE FROM practice_routine_items");
+  await this.db.runAsync("DELETE FROM practice_routines");
+  await this.db.runAsync("DELETE FROM practice_activity_logs");
   await this.db.runAsync("DELETE FROM practice_repertoire_members");
   await this.db.runAsync("DELETE FROM practice_repertoires");
   await this.db.runAsync("DELETE FROM practice_sessions");

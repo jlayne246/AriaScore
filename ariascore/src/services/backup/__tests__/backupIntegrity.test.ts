@@ -1,3 +1,6 @@
+import * as routineRepo from '../../practice/routines';
+import * as activityRepo from '../../practice/activityRepository';
+import * as eventsRepo from '../../events/repository';
 import * as practice from "../../practice/repository";
 import { migratePracticePriority } from '../../practice/schema';
 import { weightedMinutes } from '../../practice/priority';
@@ -224,7 +227,7 @@ function annotationSnapshot() {
   afterAll(() => jest.restoreAllMocks());
 
   beforeEach(async () => {
-    await db.execAsync("DELETE FROM practice_repertoire_members; DELETE FROM practice_repertoires; DELETE FROM practice_sessions; DELETE FROM practice_targets;");
+    await db.execAsync("DELETE FROM music_events; DELETE FROM practice_routine_items; DELETE FROM practice_routines; DELETE FROM practice_activity_logs; DELETE FROM practice_repertoire_members; DELETE FROM practice_repertoires; DELETE FROM practice_sessions; DELETE FROM practice_targets;");
     await db.execAsync("DELETE FROM setlist_folders WHERE parent_id IS NOT NULL");
     await db.execAsync("DELETE FROM setlist_folders");
     for (const table of ["music", "setlists", "labels", "reader_settings"]) {
@@ -296,6 +299,37 @@ function annotationSnapshot() {
     expect(await practice.listTargets()).toEqual([]);
     expect(await practice.pendingSession()).toBeNull();
     expect(await practice.history()).toEqual([expect.objectContaining({target_id:null,score_title:"Pen",active_seconds:150})]);
+  });
+
+  test("journal and events round-trip, influence planning only and unlink safely", async()=>{
+    const score=(await practice.listScores()).find(s=>s.id===1)!;
+    const target=await practice.createTarget(score,"Whole score",null,null,null);
+    const repertoire=await repertoires.createRepertoire("custom","Sunday music");
+    await repertoires.addMember(repertoire,target.id);
+    const routine=await routineRepo.createRoutine("Saturday organ practice",[{target_id:target.id,minutes:20,entry_label:null},{target_id:target.id,minutes:10,entry_label:"Full run"}]);
+    expect(routineRepo.routinePlan((await routineRepo.listRoutines())[0],"2026-12-28",new Set([target.id])).items).toEqual([{targetId:target.id,minutes:"20",entryLabel:undefined},{targetId:target.id,minutes:"10",entryLabel:"Full run"}]);
+    const day=practice.localToday();
+    await activityRepo.saveActivity({day,category:"Technique",title:"Pedal scales",active_seconds:300,notes:"Steady tempo"},"activity");
+    await eventsRepo.saveEvent({day:"2027-01-03",kind:"Service",title:"Sunday Eucharist",location:"Church",notes:"",repertoire_id:repertoire,status:"planned"},"event");
+    const groups=await repertoires.listRepertoires();
+    expect(repertoires.contextualTarget(target,groups,"2026-12-28",await eventsRepo.listEvents()).deadline_on).toBe("2027-01-03");
+    expect(await practice.getTarget(target.id)).toMatchObject({deadline_on:null,retention_due_on:null});
+    await practice.saveProfile(target.id,{...practice.defaultProfile,phase:"maintenance"});
+    await db.runAsync("UPDATE practice_targets SET retention_interval_days=180 WHERE id=?",target.id);
+    const {uri}=await exporter.createBackup();
+    await activityRepo.deleteActivity("activity");
+    await routineRepo.deleteRoutine(routine);
+    await eventsRepo.deleteEvent("event");
+    await importer.restoreBackup(uri,restoreOptions);
+    expect(await routineRepo.listRoutines()).toEqual([expect.objectContaining({id:routine,items:[{target_id:target.id,minutes:20,entry_label:null},{target_id:target.id,minutes:10,entry_label:"Full run"}]})]);
+    expect(await activityRepo.listActivities()).toEqual([expect.objectContaining({id:"activity",active_seconds:300})]);
+    expect(await eventsRepo.listEvents()).toEqual([expect.objectContaining({id:"event",repertoire_id:repertoire})]);
+    expect(await practice.getTarget(target.id)).toMatchObject({retention_interval_days:180});
+    await db.runAsync("DELETE FROM practice_repertoires WHERE id=?",repertoire);
+    expect(await eventsRepo.listEvents()).toEqual([expect.objectContaining({id:"event",repertoire_id:null})]);
+    expect(await practice.getTarget(target.id)).not.toBeNull();
+    await db.runAsync("DELETE FROM practice_targets WHERE id=?",target.id);
+    expect(await routineRepo.listRoutines()).toEqual([expect.objectContaining({id:routine,items:[]})]);
   });
 
   test("linked and imported repertoires share excerpt targets, preserve order and round-trip", async()=>{
