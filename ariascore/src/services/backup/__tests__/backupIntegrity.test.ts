@@ -332,6 +332,24 @@ function annotationSnapshot() {
     expect(await routineRepo.listRoutines()).toEqual([expect.objectContaining({id:routine,items:[]})]);
   });
 
+  test("event programme linking is atomic and reuses linked repertoires", async()=>{
+    const event={day:"2027-01-03",kind:"Service" as const,title:"Sunday Eucharist",location:"",notes:"",repertoire_id:null,status:"planned" as const};
+    await expect(eventsRepo.saveEvent({...event,title:""},"invalid",7)).rejects.toThrow();
+    expect(await repertoires.listRepertoires()).toEqual([]);
+    await db.execAsync("CREATE TRIGGER abort_test_event BEFORE INSERT ON music_events BEGIN SELECT RAISE(ABORT, 'test save error'); END;");
+    try {
+      await expect(eventsRepo.saveEvent(event,"failed",7)).rejects.toThrow();
+      expect(await repertoires.listRepertoires()).toEqual([]);
+      expect(await practice.listTargets()).toEqual([]);
+    } finally {await db.execAsync("DROP TRIGGER abort_test_event");}
+    await eventsRepo.saveEvent(event,"one",7);
+    await eventsRepo.saveEvent({...event,title:"Evening service"},"two",7);
+    const groups=await repertoires.listRepertoires();
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatchObject({kind:"linked",setlist_id:7});
+    expect((await eventsRepo.listEvents()).map(e=>e.repertoire_id)).toEqual([groups[0].id,groups[0].id]);
+  });
+
   test("linked and imported repertoires share excerpt targets, preserve order and round-trip", async()=>{
     const score=(await practice.listScores()).find(s=>s.id===2)!;
     const excerpt=await practice.createTarget(score,"My excerpt",2,4,null,5);

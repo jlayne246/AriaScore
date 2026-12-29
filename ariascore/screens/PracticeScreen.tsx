@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, FlatList, Keyboard, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Keyboard, Modal, ScrollView, SectionList, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,6 +28,7 @@ import * as activities from '../src/services/practice/activityRepository';
 import { ACTIVITY_TYPES, journalEntries, practiceSummary, practiceStreaks, type ActivityLog, type ActivityType, type JournalEntry } from '../src/services/practice/journal';
 import * as eventsRepo from '../src/services/events/repository';
 import { EVENT_TYPES, type MusicEvent } from '../src/services/events/model';
+import { NO_PROGRAMME, programmeChoices, selectedProgrammeKey, selectProgramme, filterProgrammeChoices, type EventDraft, type ProgrammeChoice } from '../src/services/events/selection';
 import * as practice from '../src/services/practice/repository';
 import type { ProfileFields, Score, Session, Target } from '../src/services/practice/repository';
 import type { Phase, Priority, Rating, ReviewOutcome, ReviewScheme } from '../src/services/practice/types';
@@ -74,13 +75,13 @@ function Button({label,onPress,selected=false,disabled=false}:{label:string;onPr
     <Text style={{color:selected?colors.onAccent:colors.text,fontWeight:'600',textAlign:'center'}}>{label}</Text>
   </TouchableOpacity>;
 }
-function Field({label,value,onChange,number=false,placeholder,multiline=false}:{label:string;value:string;onChange:(s:string)=>void;number?:boolean;placeholder?:string;multiline?:boolean}){
+function Field({label,value,onChange,number=false,placeholder,multiline=false,sentenceCase=false,minHeight=44}:{label:string;value:string;onChange:(s:string)=>void;number?:boolean;placeholder?:string;multiline?:boolean;sentenceCase?:boolean;minHeight?:number}){
   const {colors}=useAppTheme();const input=useRef<React.ComponentRef<typeof TextInput>>(null);const focus=usePracticeFieldFocus();
   return <View style={{gap:5}}><Body>{label}</Body><TextInput ref={input} accessibilityLabel={label} value={value} onChangeText={onChange}
     onFocus={()=>{if(input.current)focus?.focus(input.current);}} onBlur={()=>{if(input.current)focus?.blur(input.current);}}
     onContentSizeChange={()=>{if(multiline&&input.current?.isFocused())focus?.focus(input.current);}}
-    placeholder={placeholder} placeholderTextColor={colors.tertiaryText} keyboardType={number?'number-pad':'default'} multiline={multiline} autoCapitalize="none"
-    style={{color:colors.text,backgroundColor:colors.pageBackground,borderColor:colors.border,borderWidth:1,borderRadius:10,padding:12,minHeight:44}}/></View>;
+    placeholder={placeholder} placeholderTextColor={colors.tertiaryText} keyboardType={number?'number-pad':'default'} multiline={multiline} autoCapitalize={sentenceCase?'sentences':'none'} textAlignVertical={multiline?'top':'center'}
+    style={{color:colors.text,backgroundColor:colors.pageBackground,borderColor:colors.border,borderWidth:1,borderRadius:10,padding:12,minHeight}}/></View>;
 }
 function Options<T extends string|number|null>({values,value,onChange,label,tone}:{values:T[];value:T;onChange:(v:T)=>void;label?:(v:T)=>string;tone?:(v:T)=>PracticeTone}){
   const {isDark}=useAppTheme();
@@ -136,15 +137,70 @@ function Bar({fraction}:{fraction:number}){
 function IconAction({icon,label,onPress,disabled=false}:{icon:React.ComponentProps<typeof Ionicons>['name'];label:string;onPress:()=>void;disabled?:boolean}){
   const {colors}=useAppTheme();return <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={{width:46,height:46,alignItems:'center',justifyContent:'center',opacity:disabled ? .4 : 1}}><Ionicons name={icon} size={27} color={colors.accent}/></TouchableOpacity>;
 }
-function Sheet({title,onClose,children}:{title:string;onClose:()=>void;children:React.ReactNode}){
+function Sheet({title,onClose,children,footer,onBack,closeDisabled=false}:{title:string;onClose:()=>void;children:React.ReactNode;footer?:React.ReactNode;onBack?:()=>void;closeDisabled?:boolean}){
   const {colors}=useAppTheme();const insets=useSafeAreaInsets();
-  const close=()=>{Keyboard.dismiss();onClose();};
-  return <Modal visible animationType="slide" transparent onRequestClose={close}><PracticeKeyboardViewport style={{backgroundColor:'rgba(0,0,0,.45)'}} contentStyle={{justifyContent:'flex-end'}}><View style={{backgroundColor:colors.surface,borderTopLeftRadius:22,borderTopRightRadius:22,padding:16,paddingBottom:insets.bottom+16,maxHeight:'90%',flexShrink:1,width:'100%',maxWidth:720,alignSelf:'center',gap:12}}><View style={styles.line}><View style={{flex:1}}><Heading>{title}</Heading></View><IconAction icon="close" label="Close" onPress={close}/></View>{children}</View></PracticeKeyboardViewport></Modal>;
+  const close=()=>{if(closeDisabled)return;Keyboard.dismiss();(onBack??onClose)();};
+  return <Modal visible animationType="slide" transparent onRequestClose={close}><PracticeKeyboardViewport style={{backgroundColor:'rgba(0,0,0,.45)'}} contentStyle={{justifyContent:'flex-end'}}><View style={{backgroundColor:colors.surface,borderTopLeftRadius:22,borderTopRightRadius:22,padding:16,paddingBottom:insets.bottom+16,maxHeight:'90%',flexShrink:1,width:'100%',maxWidth:720,alignSelf:'center',gap:12}}><View style={styles.line}>{onBack&&<IconAction icon="chevron-back" label="Back" onPress={close} disabled={closeDisabled}/>}<View style={{flex:1}}><Heading>{title}</Heading></View>{!onBack&&<IconAction icon="close" label="Close" onPress={close} disabled={closeDisabled}/>}</View>{children}{footer&&<View style={{paddingTop:10,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:colors.separator}}>{footer}</View>}</View></PracticeKeyboardViewport></Modal>;
 }
-function DateField({label,value,onChange}:{label:string;value:string;onChange:(s:string)=>void}){
+function DateField({label,value,onChange,required=false}:{label:string;value:string;onChange:(s:string)=>void;required?:boolean}){
   const {colors}=useAppTheme();const [open,setOpen]=useState(false),[month,setMonth]=useState(new Date());
   const first=new Date(month.getFullYear(),month.getMonth(),1),count=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
-  return <View style={{gap:5}}><Body>{label}</Body><View style={styles.line}><TouchableOpacity style={{flex:1,padding:12,borderWidth:1,borderColor:colors.border,borderRadius:10}} onPress={()=>{Keyboard.dismiss();setMonth(value?new Date(value+'T12:00:00'):new Date());setOpen(true);}}><Text style={{color:colors.text}}>{value?dayLabel(value):'Choose date (optional)'}</Text></TouchableOpacity>{!!value&&<IconAction icon="close-circle-outline" label="Clear date" onPress={()=>onChange('')}/>}</View>{open&&<Sheet title={label} onClose={()=>setOpen(false)}><View style={styles.line}><IconAction icon="chevron-back" label="Previous month" onPress={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}/><Text style={{flex:1,textAlign:'center',color:colors.text,fontWeight:'700'}}>{month.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</Text><IconAction icon="chevron-forward" label="Next month" onPress={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}/></View><View style={{flexDirection:'row',flexWrap:'wrap'}}>{['S','M','T','W','T','F','S'].map((d,i)=><Text key={i} style={{width:'14.2857%',textAlign:'center',color:colors.secondaryText}}>{d}</Text>)}{Array.from({length:first.getDay()+count},(_,i)=>{const n=i-first.getDay()+1;const date=practice.localToday(new Date(month.getFullYear(),month.getMonth(),n));return <TouchableOpacity key={i} disabled={n<1} onPress={()=>{onChange(date);setOpen(false);}} style={{width:'14.2857%',height:44,alignItems:'center',justifyContent:'center',backgroundColor:n>0&&date===value?colors.accent:'transparent',borderRadius:8}}><Text style={{color:date===value?colors.onAccent:colors.text}}>{n>0?n:''}</Text></TouchableOpacity>;})}</View><Button label="Today" onPress={()=>{onChange(practice.localToday());setOpen(false);}}/></Sheet>}</View>;
+  return <View style={{gap:5}}><Body>{label}</Body><View style={styles.line}><TouchableOpacity accessibilityRole="button" accessibilityLabel={label} style={{flex:1,padding:12,minHeight:44,borderWidth:1,borderColor:colors.border,borderRadius:10,flexDirection:'row',alignItems:'center',gap:8,backgroundColor:colors.pageBackground}} onPress={()=>{Keyboard.dismiss();setMonth(value?new Date(value+'T12:00:00'):new Date());setOpen(true);}}>{required&&<Ionicons name="calendar-outline" size={17} color={colors.accent}/>}<Text style={{flex:1,color:colors.text}}>{value?dayLabel(value):required?'Choose date':'Choose date (optional)'}</Text></TouchableOpacity>{!required&&!!value&&<IconAction icon="close-circle-outline" label="Clear date" onPress={()=>onChange('')}/>}</View>{open&&<Sheet title={label} onClose={()=>setOpen(false)}><View style={styles.line}><IconAction icon="chevron-back" label="Previous month" onPress={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}/><Text style={{flex:1,textAlign:'center',color:colors.text,fontWeight:'700'}}>{month.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</Text><IconAction icon="chevron-forward" label="Next month" onPress={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}/></View><View style={{flexDirection:'row',flexWrap:'wrap'}}>{['S','M','T','W','T','F','S'].map((d,i)=><Text key={i} style={{width:'14.2857%',textAlign:'center',color:colors.secondaryText}}>{d}</Text>)}{Array.from({length:first.getDay()+count},(_,i)=>{const n=i-first.getDay()+1;const date=practice.localToday(new Date(month.getFullYear(),month.getMonth(),n));return <TouchableOpacity key={i} disabled={n<1} onPress={()=>{onChange(date);setOpen(false);}} style={{width:'14.2857%',height:44,alignItems:'center',justifyContent:'center',backgroundColor:n>0&&date===value?colors.accent:'transparent',borderRadius:8}}><Text style={{color:date===value?colors.onAccent:colors.text}}>{n>0?n:''}</Text></TouchableOpacity>;})}</View><Button label="Today" onPress={()=>{onChange(practice.localToday());setOpen(false);}}/></Sheet>}</View>;
+}
+function EventChips<T extends string>({values,value,label,onChange}:{values:readonly T[];value:T;label?:(v:T)=>string;onChange:(v:T)=>void}){
+  const {colors}=useAppTheme();
+  return <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{values.map(v=>{
+    const checked=v===value;
+    return <TouchableOpacity key={v} accessibilityRole="radio" accessibilityState={{checked}} onPress={()=>onChange(v)}
+      style={{minHeight:44,justifyContent:'center',paddingHorizontal:12,borderRadius:9,borderWidth:1,borderColor:checked?colors.accent:colors.separator,backgroundColor:checked?colors.accent:colors.surfaceSecondary}}>
+      <Text style={{color:checked?colors.onAccent:colors.text,fontWeight:'600',fontSize:13}}>{label?.(v)??v}</Text>
+    </TouchableOpacity>;
+  })}</View>;
+}
+const statusLabel=(status:MusicEvent['status'])=>status.charAt(0).toUpperCase()+status.slice(1);
+function ProgrammeRow({choice,selected,onPress,selector=false}:{choice:ProgrammeChoice;selected?:boolean;onPress:()=>void;selector?:boolean}){
+  const {colors}=useAppTheme();
+  return <TouchableOpacity onPress={onPress} accessibilityRole={selector?'button':'radio'} accessibilityLabel={selector?'Choose repertoire or setlist: '+choice.title:choice.title} accessibilityState={selector?undefined:{checked:!!selected}}
+    style={{flexDirection:'row',gap:12,alignItems:'center',paddingVertical:10,paddingHorizontal:selector?12:6,minHeight:56,borderWidth:selector?1:0,borderBottomWidth:selector?1:StyleSheet.hairlineWidth,borderColor:colors.border,borderRadius:selector?10:0,backgroundColor:selector?colors.pageBackground:'transparent'}}>
+    <View style={{width:36,height:36,borderRadius:9,backgroundColor:colors.surfaceSecondary,alignItems:'center',justifyContent:'center'}}>
+      <Ionicons name={choice.kind==='none'?'link-outline':choice.kind==='setlist'?'list-outline':'folder-open-outline'} size={21} color={colors.accent}/>
+    </View>
+    <View style={{flex:1,minWidth:0,gap:2}}><Text style={{fontSize:15,fontWeight:'600',color:colors.text}}>{choice.title}</Text><Text style={{fontSize:12,color:colors.secondaryText}}>{choice.subtitle}</Text></View>
+    <Ionicons name={selector?'chevron-forward':selected?'checkmark-circle':'ellipse-outline'} size={selector?20:23} color={selector||selected?colors.accent:colors.secondaryText}/>
+  </TouchableOpacity>;
+}
+function EventProgrammePicker({choices,selected,onSelect}:{choices:ReturnType<typeof programmeChoices>;selected:string;onSelect:(choice:ProgrammeChoice)=>void}){
+  const [query,setQuery]=useState('');
+  const {colors}=useAppTheme();
+  const sections=[{title:'Repertoires',data:filterProgrammeChoices(choices.repertoires,query)},{title:'Setlists',data:filterProgrammeChoices(choices.setlists,query)}].filter(s=>s.data.length>0);
+  return <View style={{flexShrink:1,gap:10,minHeight:0}}>
+    <View style={{flexDirection:'row',alignItems:'center',gap:8,borderRadius:10,borderWidth:1,borderColor:colors.border,paddingHorizontal:12,backgroundColor:colors.pageBackground}}>
+      <Ionicons name="search-outline" size={19} color={colors.secondaryText}/>
+      <TextInput accessibilityLabel="Search repertoire and setlists" placeholder="Search repertoire or setlists" placeholderTextColor={colors.tertiaryText} value={query} onChangeText={setQuery} style={{flex:1,color:colors.text,minHeight:44}}/>
+      {!!query&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear search" onPress={()=>setQuery('')} style={{minWidth:32,minHeight:44,alignItems:'center',justifyContent:'center'}}><Ionicons name="close-circle" size={20} color={colors.secondaryText}/></TouchableOpacity>}
+    </View>
+    <SectionList style={{maxHeight:410,flexShrink:1}} sections={sections} stickySectionHeadersEnabled={false}
+      keyExtractor={item=>item.key} keyboardShouldPersistTaps="handled"
+      ListHeaderComponent={!query.trim()?<ProgrammeRow choice={NO_PROGRAMME} selected={selected===NO_PROGRAMME.key} onPress={()=>onSelect(NO_PROGRAMME)}/>:undefined}
+      renderSectionHeader={({section})=><Text style={{color:colors.secondaryText,fontWeight:'700',fontSize:12,paddingTop:15,paddingBottom:5}}>{section.title}</Text>}
+      renderItem={({item})=><ProgrammeRow choice={item} selected={item.key===selected} onPress={()=>onSelect(item)}/>}
+      ListEmptyComponent={<View style={{paddingVertical:16}}><Body muted>{query.trim()?'No matching programmes.':'No repertoire or setlists available yet.'}</Body></View>}
+      contentContainerStyle={{paddingBottom:8}}/>
+  </View>;
+}
+function EventCard({event,repertoire,onOpen,onRepertoire,showDate=false}:{event:MusicEvent;repertoire?:RepertoireData;onOpen:()=>void;onRepertoire?:()=>void;showDate?:boolean}){
+  const {colors}=useAppTheme();
+  const day=new Date(event.day+'T12:00:00');
+  return <Card compact>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={showDate?`View ${event.title}, ${dayLabel(event.day)}`:`Edit ${event.title}`} onPress={onOpen} style={{flexDirection:'row',alignItems:'center',gap:12,minHeight:56}}>
+      {showDate&&<View style={{width:52,minHeight:56,borderRadius:10,backgroundColor:colors.surfaceSecondary,justifyContent:'center',alignItems:'center',paddingVertical:6}}><Text style={{color:colors.accent,fontWeight:'800',fontSize:21}}>{day.getDate()}</Text><Text style={{fontSize:11,color:colors.secondaryText,fontWeight:'600'}}>{day.toLocaleDateString(undefined,{month:'short'})}</Text>{day.getFullYear()!==new Date().getFullYear()&&<Text style={{fontSize:10,color:colors.secondaryText}}>{day.getFullYear()}</Text>}</View>}
+      <View style={{flex:1,minWidth:0,gap:4}}><View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:6}}><Text style={{color:colors.text,fontSize:16,fontWeight:'700',flexShrink:1}}>{event.title}</Text><StatusTag label={event.kind} tone="blue"/>{event.status!=='planned'&&<StatusTag label={statusLabel(event.status)} tone={event.status==='completed'?'green':'neutral'}/>}</View>
+      {!!event.location&&<Body muted>{event.location}</Body>}{!!repertoire&&<Body muted>{repertoire.name}</Body>}
+      {!showDate&&!!event.notes&&<Text numberOfLines={2} style={{color:colors.secondaryText,fontSize:13}}>{event.notes}</Text>}</View>
+      <Ionicons name="chevron-forward" size={20} color={colors.accent}/>
+    </TouchableOpacity>
+    {onRepertoire&&<TouchableOpacity accessibilityRole="button" onPress={onRepertoire} style={{alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:6,paddingVertical:8,minHeight:44}}><Ionicons name="folder-open-outline" size={16} color={colors.accent}/><Text style={{fontWeight:'600',color:colors.accent,fontSize:13}}>Open repertoire</Text></TouchableOpacity>}
+  </Card>;
 }
 function TargetRow({target:t,onOpen,onStart,busy,showTitle=false,current=false,plannedMinutes,headerPlay=false,profileAction=false}:{target:Target;onOpen:()=>void;onStart:()=>void;busy:boolean;showTitle?:boolean;current?:boolean;plannedMinutes?:string;headerPlay?:boolean;profileAction?:boolean}){
   const {colors}=useAppTheme();const p=practice.planning(t);const parts=JSON.parse(t.parts_json) as string[]|null;
@@ -273,7 +329,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const pauseActivity=useCallback(()=>setActivityTimer(old=>old?.startedAt!=null?{startedAt:null,elapsedMs:Math.max(0,Date.now()-old.startedAt)+old.elapsedMs}:old),[]);
   useEffect(()=>{if(activityTimer?.startedAt==null)return;const clock=setInterval(()=>setTimerNow(Date.now()),250);const listener=AppState.addEventListener('change',state=>{if(state!=='active')pauseActivity();});return()=>{clearInterval(clock);listener.remove();};},[activityTimer?.startedAt,pauseActivity]);
   useFocusEffect(useCallback(()=>()=>pauseActivity(),[pauseActivity]));
-  const [eventDraft,setEventDraft]=useState<(Omit<MusicEvent,'id'>&{id?:string})|null>(null);
+  const [eventDraft,setEventDraft]=useState<EventDraft|null>(null),[eventPicker,setEventPicker]=useState(false);
   const [historyFilter,setHistoryFilter]=useState<'All'|'Scores'|'Activities'>('All');
   const [collections,setCollections]=useState<RepertoireData[]>([]),[selectedRep,setSelectedRep]=useState<string|null>(null);
   const [addMenu,setAddMenu]=useState(false),[visibleCount,setVisibleCount]=useState(24),[dueCount,setDueCount]=useState(12);
@@ -367,7 +423,12 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const openActivity=(day=today)=>{setActivityTimer(null);setActivityDraft({day,category:'Technique',title:'',minutes:'',notes:''});};
   const timerSeconds=activityTimer?Math.floor((activityTimer.elapsedMs+(activityTimer.startedAt===null?0:Math.max(0,timerNow-activityTimer.startedAt)))/1000):0;
   const closeActivity=()=>{if(activityTimer){pauseActivity();AppAlert.alert('Discard activity?','Unsaved timer progress will be lost.',[{text:'Keep editing',style:'cancel'},{text:'Discard',style:'destructive',onPress:()=>{setActivityTimer(null);setActivityDraft(null);}}]);}else setActivityDraft(null);};
-  const openEvent=(day=today)=>setEventDraft({day,kind:'Service',title:'',location:'',notes:'',repertoire_id:null,status:'planned'});
+  const openEvent=(day=today)=>{setEventPicker(false);setEventDraft({day,kind:'Service',title:'',location:'',notes:'',repertoire_id:null,status:'planned'});};
+  const editEvent=(event:MusicEvent)=>{setEventPicker(false);setEventDraft(event);};
+  const closeEvent=()=>{if(!action.busy){setEventDraft(null);setEventPicker(false);}};
+  const eventChoices=useMemo(()=>eventDraft?programmeChoices(collections,setlists,eventDraft):null,[collections,setlists,eventDraft]);
+  const eventSelection=eventDraft&&eventChoices?[NO_PROGRAMME,...eventChoices.repertoires,...eventChoices.setlists].find(c=>c.key===selectedProgrammeKey(eventDraft))??NO_PROGRAMME:NO_PROGRAMME;
+  const saveEvent=()=>void action.run(async()=>{if(!eventDraft)return;const {id,pendingSetlistId,...fields}=eventDraft;await eventsRepo.saveEvent(fields,id,pendingSetlistId??null);setEventDraft(null);setEventPicker(false);Keyboard.dismiss();await refresh();openCalendar(fields.day);});
   const editActivity=(id:string)=>{const a=activityLogs.find(v=>v.id===id);if(a){setActivityTimer(null);setActivityDraft({...a,minutes:String(a.active_seconds/60)});}};
   const daySeconds=useCallback((day:string)=>(completed.get(day)??[]).reduce((n,s)=>n+s.active_seconds,0),[completed]);
   const week=useMemo(()=>Array.from({length:7},(_,i)=>{const day=addDays(monday,i);return {day,seconds:daySeconds(day)};}),[monday,daySeconds]);
@@ -434,8 +495,8 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       {due.length===0?<Card><Body muted>{active.length?'You’re up to date. Practise any score from Repertoire.':'Add a score to your practice repertoire to get started.'}</Body><Button label="Open repertoire" onPress={()=>{setTab('Repertoire');backToRepertoires();}}/></Card>:renderScoreCards(due.slice(0,dueCount),true)}
       {due.length>dueCount&&<Button label="Show more due targets" onPress={()=>setDueCount(n=>n+12)}/>}
       {(!!active.length||!!plan)&&<Button label={plan?'Open today’s practice session':'▶  Start practice session'} selected disabled={action.busy} onPress={openPlan}/>}<Button label="Practice routines" onPress={()=>setRoutinesOpen(true)}/></View><View style={{flex:width>=760?1:undefined,gap:12}}><Card><Heading>Daily goal</Heading><Body>{practiceTime(seconds)} / {goal} min</Body><Bar fraction={seconds/(Math.max(1,Number(goal)||30)*60)}/><Body muted>{seconds>=Number(goal)*60?'Goal reached':`${practiceTimeRemaining(Number(goal),seconds)} remaining`}</Body></Card>{activity}</View></View>
-      <View style={styles.line}><View style={{flex:1}}><Heading>Upcoming events</Heading></View><Button label="Add event" onPress={()=>openEvent()}/></View>
-      {upcomingEvents.length?upcomingEvents.slice(0,3).map(e=><Card key={e.id}><TouchableOpacity onPress={()=>openCalendar(e.day)} accessibilityRole="button"><Heading>{e.title}</Heading><Body muted>{dayLabel(e.day)} · {e.kind}{e.location?' · '+e.location:''}</Body><Body muted>{collections.find(r=>r.id===e.repertoire_id)?.name??'No repertoire linked'}</Body></TouchableOpacity></Card>):<Card><Body muted>Plan a service, rehearsal or performance and link its repertoire.</Body></Card>}
+      <View style={styles.line}><View style={{flex:1}}><Heading>Upcoming events</Heading></View><IconAction icon="add-circle-outline" label="Add event" onPress={()=>openEvent()}/></View>
+      {upcomingEvents.length?upcomingEvents.slice(0,3).map(e=><EventCard key={e.id} event={e} showDate repertoire={collections.find(r=>r.id===e.repertoire_id)} onOpen={()=>openCalendar(e.day)}/>):<Card compact><Body muted>No upcoming events.</Body></Card>}
       <View style={styles.line}><View style={{flex:1}}><Heading>Upcoming practice</Heading></View><Button label="View calendar" onPress={()=>openCalendar(upcoming[0]?.[0]??today)}/></View>
       {upcoming.length?upcoming.slice(0,upcomingCount).map(([day,items])=><Card key={day}><TouchableOpacity accessibilityRole="button" accessibilityLabel={`View ${dayLabel(day)} in calendar`} onPress={()=>openCalendar(day)} style={styles.line}><View style={{flex:1}}><Heading>{dayLabel(day)}</Heading><Body muted>{plural(items.length,'target')}</Body></View><Ionicons name="chevron-forward" size={20} color={colors.accent}/></TouchableOpacity>{items.map(t=><TargetRow key={t.id} target={t} showTitle busy={action.busy||!!pending} onOpen={()=>profile(t)} onStart={()=>start(t)}/>)}</Card>):<Card><Body muted>No future practice scheduled yet.</Body></Card>}
       {upcoming.length>upcomingCount&&<Button label="Show more upcoming dates" onPress={()=>setUpcomingCount(n=>n+7)}/>}
@@ -443,10 +504,8 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
     {tab==='Calendar'&&<>
       <View style={styles.line}><View style={{flex:1}}><Heading>Practice calendar</Heading></View><Button label="Today" onPress={()=>selectCalendarDay(today)}/></View>
       <PracticeCalendar today={today} selected={calendarDay} month={calendarMonth} onSelect={selectCalendarDay} onMonth={changeCalendarMonth} scheduled={scheduled} completed={completed} events={eventsByDay}/>
-      <View style={styles.line}><View style={{flex:1}}><Heading>{dayLabel(calendarDay)}</Heading></View><Button label="Add event" onPress={()=>openEvent(calendarDay)}/></View>
-      {events.filter(e=>e.day===calendarDay).map(e=><Card key={e.id}><Heading>{e.title}</Heading><Body muted>{e.kind} · {e.status}{e.location?' · '+e.location:''}</Body>{!!e.notes&&<Body>{e.notes}</Body>}
-        <Body muted>{collections.find(r=>r.id===e.repertoire_id)?.name??'No repertoire linked'}</Body>
-        <View style={styles.row}><Button label="Edit event" onPress={()=>setEventDraft(e)}/>{e.repertoire_id&&collections.some(r=>r.id===e.repertoire_id)&&<Button label="Open repertoire" onPress={()=>{setSelectedRep(e.repertoire_id);setTab('Repertoire');setVisibleCount(24);}}/>}</View></Card>)}
+      <View style={styles.line}><View style={{flex:1}}><Heading>{dayLabel(calendarDay)}</Heading></View><IconAction icon="add-circle-outline" label="Add event" onPress={()=>openEvent(calendarDay)}/></View>
+      {events.filter(e=>e.day===calendarDay).map(e=><EventCard key={e.id} event={e} repertoire={collections.find(r=>r.id===e.repertoire_id)} onOpen={()=>editEvent(e)} onRepertoire={e.repertoire_id&&collections.some(r=>r.id===e.repertoire_id)?()=>{setSelectedRep(e.repertoire_id);setTab('Repertoire');setVisibleCount(24);}:undefined}/>)}
       {calendarDay<=today&&<Button label="Log practice activity" onPress={()=>openActivity(calendarDay)}/>}
       <Body muted>{plural(scheduled.get(calendarDay)?.length??0,'scheduled target')} · {plural(completed.get(calendarDay)?.length??0,'logged activity','logged activities')}</Body>
       {scheduled.get(calendarDay)?.length?renderScoreCards(scheduled.get(calendarDay)!):<Card><Body muted>No targets currently scheduled for this date.</Body></Card>}
@@ -560,21 +619,22 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
       <Button selected label="Save activity" disabled={action.busy||!!activityTimer} onPress={()=>void action.run(async()=>{const {id,minutes,...fields}=activityDraft;await activities.saveActivity({...fields,active_seconds:Math.round(Number(minutes)*60)},id);setActivityDraft(null);await refresh();})}/>
       {!!activityDraft.id&&<Button label="Delete activity" disabled={action.busy} onPress={()=>AppAlert.alert('Delete activity?','This removes the entry from practice statistics.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>void action.run(async()=>{await activities.deleteActivity(activityDraft.id!);setActivityDraft(null);await refresh();})}])}/>}
     </PracticeFormScroll></Sheet>}
-    {eventDraft&&<Sheet title={eventDraft.id?'Edit event':'Create event'} onClose={()=>setEventDraft(null)}><PracticeFormScroll style={{maxHeight:520,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:16}}>
-      <Field label="Event title" value={eventDraft.title} onChange={title=>setEventDraft({...eventDraft,title})} placeholder="e.g. Sunday Eucharist"/>
-      <DateField label="Event date" value={eventDraft.day} onChange={day=>setEventDraft({...eventDraft,day})}/>
-      <Options values={[...EVENT_TYPES]} value={eventDraft.kind} onChange={kind=>setEventDraft({...eventDraft,kind})}/>
-      <Field label="Location" value={eventDraft.location} onChange={location=>setEventDraft({...eventDraft,location})} placeholder="Optional"/>
-      <Heading>Repertoire</Heading><Button label="No repertoire" selected={eventDraft.repertoire_id===null} onPress={()=>setEventDraft({...eventDraft,repertoire_id:null})}/>
-      {collections.filter(r=>!r.archived||r.id===eventDraft.repertoire_id).map(r=><Button key={r.id} label={r.name+(r.kind==='linked'?' (linked setlist)':'')} selected={eventDraft.repertoire_id===r.id} onPress={()=>setEventDraft({...eventDraft,repertoire_id:r.id})}/>)}
-      {setlists.filter(l=>!collections.some(r=>r.kind==='linked'&&r.setlist_id===l.id&&!r.archived)).length>0&&<><Body muted>Or link a setlist as a new practice repertoire:</Body>{setlists.filter(l=>!collections.some(r=>r.kind==='linked'&&r.setlist_id===l.id&&!r.archived)).map(l=><Button key={l.id} label={'Link '+l.name} disabled={action.busy} onPress={()=>void action.run(async()=>{const id=await reps.createRepertoire('linked','',l.id);await refresh();setEventDraft(d=>d?{...d,repertoire_id:id}:null);})}/>)}</>}
-      {!collections.length&&!setlists.length&&<Body muted>Create a repertoire or setlist first, then attach it here.</Body>}
-      <Body muted>Planned events add a preparation deadline without changing the target’s retention history.</Body>
-      <Field label="Notes" value={eventDraft.notes} onChange={notes=>setEventDraft({...eventDraft,notes})} multiline/>
-      <Body>Status</Body><Options values={['planned','completed','cancelled'] as MusicEvent['status'][]} value={eventDraft.status} onChange={status=>setEventDraft({...eventDraft,status})}/>
-      <Button label="Save event" selected disabled={action.busy} onPress={()=>void action.run(async()=>{const {id,...fields}=eventDraft;await eventsRepo.saveEvent(fields,id);setEventDraft(null);await refresh();openCalendar(fields.day);})}/>
-      {!!eventDraft.id&&<Button label="Delete event" disabled={action.busy} onPress={()=>AppAlert.alert('Delete event?','The associated repertoire and practice history will remain.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>void action.run(async()=>{await eventsRepo.deleteEvent(eventDraft.id!);setEventDraft(null);await refresh();})}])}/>}
-    </PracticeFormScroll></Sheet>}
+    {eventDraft&&eventChoices&&<Sheet title={eventPicker?'Select programme':eventDraft.id?'Edit event':'Create event'} onClose={closeEvent}
+      onBack={eventPicker?()=>setEventPicker(false):undefined} closeDisabled={action.busy}
+      footer={!eventPicker?<View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+        {!!eventDraft.id&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Delete event" disabled={action.busy} onPress={()=>AppAlert.alert('Delete event?','The associated repertoire and practice history will remain.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>void action.run(async()=>{await eventsRepo.deleteEvent(eventDraft.id!);setEventDraft(null);setEventPicker(false);await refresh();})}])} style={{minHeight:44,width:46,alignItems:'center',justifyContent:'center'}}><Ionicons name="trash-outline" size={22} color={colors.danger}/></TouchableOpacity>}
+        <View style={{flex:1}}><Button label={action.busy?'Saving…':'Save event'} selected disabled={action.busy||!eventDraft.title.trim()||!eventDraft.day} onPress={saveEvent}/></View>
+      </View>:undefined}>
+      {eventPicker?<EventProgrammePicker choices={eventChoices} selected={selectedProgrammeKey(eventDraft)} onSelect={choice=>{Keyboard.dismiss();setEventDraft(d=>d?selectProgramme(d,choice):null);setEventPicker(false);}}/>:
+      <PracticeFormScroll style={{maxHeight:460,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:8}}>
+        <Field label="Event title" value={eventDraft.title} onChange={title=>setEventDraft({...eventDraft,title})} placeholder="e.g. Sunday Eucharist" sentenceCase/>
+        <View style={{flexDirection:width>=680?'row':'column',gap:12}}><View style={{flex:1,minWidth:0}}><DateField label="Date" value={eventDraft.day} required onChange={day=>setEventDraft({...eventDraft,day})}/></View><View style={{flex:1,minWidth:0}}><Field label="Location (optional)" value={eventDraft.location} onChange={location=>setEventDraft({...eventDraft,location})} placeholder="e.g. St Andrew’s" sentenceCase/></View></View>
+        <View style={{gap:6}}><Body>Event type</Body><EventChips values={EVENT_TYPES} value={eventDraft.kind} onChange={kind=>setEventDraft({...eventDraft,kind})}/></View>
+        <View style={{gap:5}}><Body>Repertoire or setlist</Body><ProgrammeRow choice={eventSelection} selector onPress={()=>{Keyboard.dismiss();setEventPicker(true);}}/>{eventSelection.kind==='setlist'&&<Text style={{fontSize:12,color:colors.secondaryText}}>A linked practice repertoire will be created when you save.</Text>}</View>
+        <Field label="Notes (optional)" value={eventDraft.notes} onChange={notes=>setEventDraft({...eventDraft,notes})} multiline sentenceCase minHeight={64} placeholder="Add notes"/>
+        {!!eventDraft.id&&<View style={{gap:6}}><Body>Status</Body><EventChips values={['planned','completed','cancelled'] as const} value={eventDraft.status} label={statusLabel} onChange={status=>setEventDraft({...eventDraft,status})}/></View>}
+      </PracticeFormScroll>}
+    </Sheet>}
     {adding&&<Sheet title={sectionScore?'Choose named section':excerptScore?'Create practice excerpt':'Add from library'} onClose={()=>{if(!action.busy){setAdding(false);setExcerptScore(null);setSectionScore(null);}}}>
       {excerptScore?<PracticeFormScroll style={{maxHeight:480,flexShrink:1}} contentContainerStyle={{gap:12,paddingBottom:16}}>
         <MusicItemCard item={excerptScore} practiceHeader/>

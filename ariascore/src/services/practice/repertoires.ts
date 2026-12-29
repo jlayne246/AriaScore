@@ -52,22 +52,26 @@ async function materialise(tx:SQLiteDatabase,id:string,setlistId:number){
   await tx.runAsync('DELETE FROM practice_repertoire_members WHERE repertoire_id=?',id);
   for(const m of members)await tx.runAsync('INSERT INTO practice_repertoire_members VALUES(?,?,?,?)',m.repertoire_id,m.position,m.target_id,m.label);
 }
-export async function createRepertoire(kind:RepertoireKind,name:string,setlistId:number|null=null){
-  const conn=await db();let id=randomUUID();
-  await conn.withExclusiveTransactionAsync(async tx=>{
-    if(kind!=='custom'){
-      const source=await tx.getFirstAsync<{name:string}>('SELECT name FROM setlists WHERE id=?',setlistId);
-      if(!source)throw new Error('Setlist unavailable.');
-      name=name.trim()||source.name;
-      if(kind==='linked'){
-        const existing=await tx.getFirstAsync<{id:string}>("SELECT id FROM practice_repertoires WHERE kind='linked' AND setlist_id=?",setlistId);
-        if(existing){id=existing.id;await tx.runAsync('UPDATE practice_repertoires SET archived=0 WHERE id=?',id);await materialise(tx,id,setlistId!);return;}
-      }
+/** Can participate in a larger transaction (e.g. saving an event and linking its programme). */
+export async function createRepertoireInTransaction(tx:SQLiteDatabase,kind:RepertoireKind,name:string,setlistId:number|null=null){
+  const id=randomUUID();
+  if(kind!=='custom'){
+    const source=await tx.getFirstAsync<{name:string}>('SELECT name FROM setlists WHERE id=?',setlistId);
+    if(!source)throw new Error('Setlist unavailable.');
+    name=name.trim()||source.name;
+    if(kind==='linked'){
+      const existing=await tx.getFirstAsync<{id:string}>("SELECT id FROM practice_repertoires WHERE kind='linked' AND setlist_id=?",setlistId);
+      if(existing){await tx.runAsync('UPDATE practice_repertoires SET archived=0 WHERE id=?',existing.id);await materialise(tx,existing.id,setlistId!);return existing.id;}
     }
-    if(!name.trim())throw new Error('Enter a repertoire name.');
-    await tx.runAsync('INSERT INTO practice_repertoires(id,name,kind,setlist_id) VALUES(?,?,?,?)',id,name.trim(),kind,kind==='linked'?setlistId:null);
-    if(kind!=='custom')await materialise(tx,id,setlistId!);
-  });
+  }
+  if(!name.trim())throw new Error('Enter a repertoire name.');
+  await tx.runAsync('INSERT INTO practice_repertoires(id,name,kind,setlist_id) VALUES(?,?,?,?)',id,name.trim(),kind,kind==='linked'?setlistId:null);
+  if(kind!=='custom')await materialise(tx,id,setlistId!);
+  return id;
+}
+export async function createRepertoire(kind:RepertoireKind,name:string,setlistId:number|null=null){
+  const conn=await db();let id='';
+  await conn.withExclusiveTransactionAsync(async tx=>{id=await createRepertoireInTransaction(tx,kind,name,setlistId);});
   return id;
 }
 export async function listRepertoires(sync=false):Promise<RepertoireData[]>{
