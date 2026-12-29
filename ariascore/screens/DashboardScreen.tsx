@@ -502,6 +502,10 @@ const DashboardScreen = () => {
         action: DashboardMenuAction
       ) => {
         switch (action) {
+          case "CreateEvent":
+            navigation.push("Practice", { createEvent: true });
+            break;
+
           case "Settings":
             navigation.navigate(
               "Settings"
@@ -771,6 +775,7 @@ const DashboardScreen = () => {
 
           <DashboardEventsSection
             events={dashboardData.upcomingEvents}
+            onCreateEvent={() => navigation.push("Practice", { createEvent: true })}
             onOpenDay={eventDay => navigation.navigate("Practice", { eventDay })}
           />
 

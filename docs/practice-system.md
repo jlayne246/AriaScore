@@ -686,3 +686,7 @@ The current Practice module supports shared score/excerpt targets, adaptive or c
 - Automated regression: 504 tests in 68 suites passed; TypeScript and Git whitespace validation passed. On-device validation of the calendar import/share UI, reminder display, and actual calendar notification delivery remains outstanding.
 
 Close the feature-development cycle here. Prioritise real-world practice and performance feedback, usability corrections, reliability and native integration. Defer native notification scheduling, bidirectional calendar sync, advanced recurrence, overnight times and research-driven scheduling changes until justified by a future build and device testing.
+
+### Event creation shortcuts
+
+The dashboard application menu can create the first event even when the Upcoming Events section is hidden. When upcoming events exist, the section also exposes Add Event beside View Calendar. Setlist card and detail overflow menus use the same event editor, with the source setlist selected and its name suggested as an editable title; Practice linking remains off. An active repertoire's Create Event action instead explicitly associates that repertoire. The existing Practice Overview and selected-calendar-date actions remain available. No record or practice link is written until the event is saved.

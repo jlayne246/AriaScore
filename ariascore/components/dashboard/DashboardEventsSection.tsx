@@ -10,9 +10,10 @@ import { useEventClock } from '../../src/services/events/useEventClock';
 interface Props {
   events: MusicEvent[];
   onOpenDay: (day: string) => void;
+  onCreateEvent: () => void;
 }
 
-export default function DashboardEventsSection({ events, onOpenDay }: Props) {
+export default function DashboardEventsSection({ events, onOpenDay, onCreateEvent }: Props) {
   const { colors } = useAppTheme();
   const now=useEventClock();
   const visible=prioritizeEventReminders(events,now);
@@ -22,6 +23,16 @@ export default function DashboardEventsSection({ events, onOpenDay }: Props) {
     <View style={styles.container}>
       <View style={styles.header}>
         <Text style={[styles.heading, { color: colors.text }]}>Upcoming Events</Text>
+        <TouchableOpacity
+          style={styles.calendarAction}
+          onPress={onCreateEvent}
+          accessibilityRole="button"
+          accessibilityLabel="Create event"
+          activeOpacity={0.7}
+        >
+          <Ionicons name="add-outline" size={19} color={colors.accent} />
+          <Text style={[styles.actionText, { color: colors.accent }]}>Add Event</Text>
+        </TouchableOpacity>
         <TouchableOpacity
           style={styles.calendarAction}
           onPress={() => onOpenDay(events[0].day)}
@@ -69,7 +80,7 @@ export default function DashboardEventsSection({ events, onOpenDay }: Props) {
 const styles = StyleSheet.create({
   container: { gap: 8 },
   header: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
-  heading: { flex: 1, fontSize: 20, fontWeight: "600" },
+  heading: { flex: 1, minWidth: 140, fontSize: 20, fontWeight: "600" },
   calendarAction: { flexDirection: "row", alignItems: "center", minHeight: 44, gap: 4 },
   actionText: { fontSize: 14, fontWeight: "500" },
   row: { flexDirection: "row", alignItems: "center", borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 12, gap: 12 },

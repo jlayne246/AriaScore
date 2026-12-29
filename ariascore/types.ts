@@ -8,7 +8,7 @@ export type RootStackParamList = {
     initialFilter?: LibraryFilter;
     initialScanMode?: 'camera' | 'photos';
   };
-  Practice: { addSetlistId?: number; eventDay?: string } | undefined;
+  Practice: { addSetlistId?: number; eventDay?: string; createEvent?: true | { setlistId: number } } | undefined;
   PracticeSettings: undefined;
   PracticeProfile: { targetId: string };
   PracticeReview: { sessionId: string; nextTargetId?: string };

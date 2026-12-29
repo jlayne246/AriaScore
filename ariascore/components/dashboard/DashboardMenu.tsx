@@ -29,6 +29,7 @@ type IconName =
   React.ComponentProps<typeof Ionicons>["name"];
 
 export type DashboardMenuAction =
+  | "CreateEvent"
   | "Settings"
   | "Backups"
   | "About"
@@ -136,6 +137,12 @@ const DashboardMenu = ({
           },
         }}
       >
+        <DashboardMenuItem
+          icon="calendar-outline"
+          label="Create Event"
+          action="CreateEvent"
+        />
+
         <DashboardMenuItem
           icon="settings-outline"
           label="Settings"

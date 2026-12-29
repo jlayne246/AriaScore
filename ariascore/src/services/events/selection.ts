@@ -2,6 +2,19 @@ import type { RepertoireData, PracticeSetlist } from '../practice/repertoires';
 import type { MusicEvent } from './model';
 
 export type EventDraft = Omit<MusicEvent,'id'>&{id?:string; pendingSetlistId?:number};
+/** Build a fresh event without creating any practice records. A repertoire origin
+ * explicitly links that repertoire; a setlist origin stays independent. */
+export function newEventDraft(day:string,source?:
+  | {kind:'setlist';id:number;title:string}
+  | {kind:'repertoire';id:string;title:string;setlistId?:number|null}):EventDraft {
+  return {
+    day, kind:'Service', title:source?.title??'', location:'', notes:'',
+    repertoire_id:source?.kind==='repertoire'?source.id:null,
+    setlist_id:source?.kind==='setlist'?source.id:source?.setlistId??null,
+    status:'planned', start_time:null, end_time:null,
+  };
+}
+
 export type ProgrammeChoice =
   | {kind:'none';key:'none';title:string;subtitle:string}
   | {kind:'repertoire';key:string;id:string;title:string;subtitle:string}

@@ -30,7 +30,7 @@ import * as eventsRepo from '../src/services/events/repository';
 import { exportCalendar } from '../src/services/events/exportCalendar';
 import { useEventClock } from '../src/services/events/useEventClock';
 import { EVENT_TYPES, upcomingMusicEvents, eventTimeLabel, occurrenceDays, REPEAT_FREQUENCIES, MAX_EVENT_OCCURRENCES, canChangeFollowing, duplicateEventDraft, eventReminderLabel, REMINDER_MINUTES, reminderIsDue, prioritizeEventReminders, type RepeatFrequency, type MusicEvent } from '../src/services/events/model';
-import { NO_PROGRAMME, programmeChoices, selectedProgrammeKey, selectProgramme, setProgrammePractice, filterProgrammeChoices, type EventDraft, type ProgrammeChoice } from '../src/services/events/selection';
+import { newEventDraft, NO_PROGRAMME, programmeChoices, selectedProgrammeKey, selectProgramme, setProgrammePractice, filterProgrammeChoices, type EventDraft, type ProgrammeChoice } from '../src/services/events/selection';
 import * as practice from '../src/services/practice/repository';
 import type { ProfileFields, Score, Session, Target } from '../src/services/practice/repository';
 import type { Phase, Priority, Rating, ReviewOutcome, ReviewScheme } from '../src/services/practice/types';
@@ -451,7 +451,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const openActivity=(day=today)=>{setActivityTimer(null);setActivityDraft({day,category:'Technique',title:'',minutes:'',notes:''});};
   const timerSeconds=activityTimer?Math.floor((activityTimer.elapsedMs+(activityTimer.startedAt===null?0:Math.max(0,timerNow-activityTimer.startedAt)))/1000):0;
   const closeActivity=()=>{if(activityTimer){pauseActivity();AppAlert.alert('Discard activity?','Unsaved timer progress will be lost.',[{text:'Keep editing',style:'cancel'},{text:'Discard',style:'destructive',onPress:()=>{setActivityTimer(null);setActivityDraft(null);}}]);}else setActivityDraft(null);};
-  const openEvent=(day=today)=>{setEventPicker(false);setRepeatFrequency('Never');setRepeatCount('4');setEditFollowing(false);setEventDraft({day,kind:'Service',title:'',location:'',notes:'',repertoire_id:null,status:'planned',start_time:null,end_time:null});};
+  const openEvent=useCallback((day=today,source?:Parameters<typeof newEventDraft>[1])=>{setEventDetailId(null);setEventPicker(false);setRepeatFrequency('Never');setRepeatCount('4');setEditFollowing(false);setEventDraft(newEventDraft(day,source));},[today]);
   const editEvent=(event:MusicEvent)=>{setEventDetailId(null);setEventPicker(false);setRepeatFrequency('Never');setEditFollowing(false);setEventDraft(event);};
   const duplicateEvent=(event:MusicEvent)=>{setEventDetailId(null);setEventPicker(false);setRepeatFrequency('Never');setRepeatCount('4');setEditFollowing(false);setEventDraft(duplicateEventDraft(event,event.day>=today?event.day:today));};
   const exportEvents=(selected:readonly MusicEvent[])=>{
@@ -508,6 +508,17 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   useEffect(()=>{if(route.params?.eventDay){
     selectCalendarDay(route.params.eventDay);setTab('Calendar');navigation.setParams({eventDay:undefined});
   }},[route.params?.eventDay,navigation,selectCalendarDay]);
+  useEffect(()=>{
+    const request=route.params?.createEvent;
+    // Wait for the programme data to load, rather than displaying an unlinked draft.
+    if(!request||loading||error)return;
+    navigation.setParams({createEvent:undefined});
+    selectCalendarDay(today);setTab('Calendar');
+    if(request===true){openEvent(today);return;}
+    const source=setlists.find(s=>s.id===request.setlistId);
+    if(!source){AppAlert.alert('Setlist unavailable','The setlist could not be found. You can still create an event from the calendar.');return;}
+    openEvent(today,{kind:'setlist',id:source.id,title:source.name});
+  },[route.params?.createEvent,loading,error,navigation,selectCalendarDay,openEvent,setlists,today]);
   const openCalendar=(day:string=today)=>{selectCalendarDay(day);setTab('Calendar');};
   const changeCalendarMonth=useCallback((month:string)=>{setCalendarMonth(month);setCalendarDay(monthOf(today)===month?today:month);},[today]);
   const renderScoreCards=(items:Target[],planned=false)=>groupBy(items,t=>t.music_id).map(([id,group])=><PracticeScoreCard key={id} item={scoreById.get(Number(id))} targets={group} onOpen={profile} onStart={start} busy={action.busy||!!pending} plannedMinutes={planned?t=>plan?.items.find(i=>i.targetId===t.id&&!i.skipped)?.minutes:undefined}/>);
@@ -602,6 +613,9 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
           {collection.members.some(m=>targetById.get(m.target_id)?.archived)&&<Body muted>Archived targets are excluded from practice plans.</Body>}
         </Card>
         {!collection.archived&&<>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Create event from repertoire" onPress={()=>openEvent(today,{kind:'repertoire',id:collection.id,title:collection.name,setlistId:collection.kind==='linked'&&setlists.some(s=>s.id===collection.setlist_id)?collection.setlist_id:null})} style={{minHeight:44,flexDirection:'row',alignItems:'center',gap:8,justifyContent:'center',borderRadius:10,backgroundColor:colors.surfaceSecondary}}>
+            <Ionicons name="calendar-outline" size={20} color={colors.accent}/><Text style={{color:colors.accent,fontWeight:'600'}}>Create Event</Text>
+          </TouchableOpacity>
           {plan?.repertoireId===collection.id&&<Button selected label="Continue current practice plan" onPress={()=>setPlanOpen(true)}/>}
           <View style={{flexDirection:'row',gap:8}}>
             <ModeCard icon="calendar-outline" label="Scheduled practice" description="Due targets first" primary disabled={!!pending||action.busy||!!collection.syncError||!memberTargets.some(t=>practice.planning(t).isDue)} onPress={()=>openCollectionPlan(collection,'Scheduled practice')}/>

@@ -24,6 +24,7 @@ interface Props {
 
   onOpen: () => void;
   onAddToPractice?: () => void;
+  onCreateEvent?: () => void;
   onEdit: () => void;
   onSettings: () => void;
   onOrganise: () => void;
@@ -152,6 +153,7 @@ function SetlistCard({
 
   onOpen,
   onAddToPractice,
+  onCreateEvent,
   onEdit,
   onSettings,
   onOrganise,
@@ -237,6 +239,7 @@ function SetlistCard({
   ];
 
   if(onAddToPractice)actions.splice(1,0,{id:"practice",label:"Add to Practice",icon:"musical-notes-outline",afterClose:true,onPress:onAddToPractice});
+  if(onCreateEvent)actions.splice(1,0,{id:"event",label:"Create Event",icon:"calendar-outline",afterClose:true,onPress:onCreateEvent});
   if(cloudActions?.length)actions.push(...cloudActions);
   if (onRemoveFromFolder) {
     actions.push({

@@ -1,4 +1,4 @@
-import { programmeChoices, selectedProgrammeKey, selectProgramme, setProgrammePractice, filterProgrammeChoices, NO_PROGRAMME, type EventDraft } from '../selection';
+import { newEventDraft, programmeChoices, selectedProgrammeKey, selectProgramme, setProgrammePractice, filterProgrammeChoices, NO_PROGRAMME, type EventDraft } from '../selection';
 import type { RepertoireData } from '../../practice/repertoires';
 
 const draft:EventDraft={title:'Sunday Eucharist',kind:'Service',status:'planned',day:'2027-01-03',location:'',notes:'',repertoire_id:null};
@@ -29,4 +29,31 @@ test('setlist selection defaults to no practice, with an explicit reversible opt
   expect(selected.pendingSetlistId).toBeUndefined();
   expect(selectedProgrammeKey(selectProgramme(selected,NO_PROGRAMME))).toBe('none');
   expect(draft.repertoire_id).toBeNull();
+});
+
+
+test('dashboard and calendar creation start with a clean unlinked draft on the requested date',()=>{
+  const created=newEventDraft('2027-01-10');
+  expect(created).toMatchObject({day:'2027-01-10',title:'',status:'planned',repertoire_id:null,setlist_id:null,start_time:null,end_time:null});
+  expect(created).not.toHaveProperty('id');
+  expect(created).not.toHaveProperty('pendingSetlistId');
+  expect(created).not.toHaveProperty('series_id');
+});
+test('setlist-origin creation preselects the programme without linking Practice even with an existing repertoire',()=>{
+  const created=newEventDraft('2027-01-10',{kind:'setlist',id:1,title:'Sunday programme'});
+  const choices=programmeChoices([rep('existing','Already linked',1)],setlists,created);
+  expect(created).toMatchObject({title:'Sunday programme',setlist_id:1,repertoire_id:null});
+  expect(created.pendingSetlistId).toBeUndefined();
+  expect(choices.setlists.find(c=>c.key===selectedProgrammeKey(created))).toMatchObject({kind:'setlist',id:1});
+  expect(setProgrammePractice(created,true).pendingSetlistId).toBe(1);
+});
+test('creating from a repertoire explicitly links that repertoire, including its setlist when available',()=>{
+  const custom=newEventDraft('2027-01-10',{kind:'repertoire',id:'custom',title:'Works in Progress'});
+  expect(selectedProgrammeKey(custom)).toBe('repertoire:custom');
+  expect(custom.setlist_id).toBeNull();
+  const linked=newEventDraft('2027-01-10',{kind:'repertoire',id:'linked',title:'Sunday programme',setlistId:2});
+  expect(selectedProgrammeKey(linked)).toBe('setlist:2');
+  expect(linked.repertoire_id).toBe('linked');
+  expect(linked.pendingSetlistId).toBeUndefined();
+  expect(setProgrammePractice(linked,false).repertoire_id).toBeNull();
 });

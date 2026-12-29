@@ -29,6 +29,7 @@ interface Props {
   onDelete: () => void;
   onExport?: () => void;
   onAddToPractice?: () => void;
+  onCreateEvent?: () => void;
 }
 
 export default function SetlistDetailHeader({
@@ -42,6 +43,7 @@ export default function SetlistDetailHeader({
   onDelete,
   onExport,
   onAddToPractice,
+  onCreateEvent,
 }: Props) {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
@@ -92,6 +94,7 @@ export default function SetlistDetailHeader({
               icon: "add-outline",
               onPress: onAddScores,
             },
+            ...(onCreateEvent?[{id:"event",label:"Create Event",icon:"calendar-outline" as const,afterClose:true,onPress:onCreateEvent}]:[]),
             ...(onAddToPractice?[{id:"practice",label:"Add to Practice",icon:"musical-notes-outline" as const,afterClose:true,onPress:onAddToPractice}]:[]),
             {
               id: "edit",
