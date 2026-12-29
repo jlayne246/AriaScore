@@ -4,7 +4,7 @@ export type EventType=typeof EVENT_TYPES[number];
 export interface MusicEvent {
   id:string; title:string; day:string; kind:EventType; location:string; notes:string;
   start_time?:string|null; end_time?:string|null; series_id?:string|null;
-  repertoire_id:string|null; setlist_id?:number|null; status:'planned'|'completed'|'cancelled';
+  repertoire_id:string|null; setlist_id?:number|null; reminder_minutes?:number|null; status:'planned'|'completed'|'cancelled';
 }
 export function validateEvent(event:MusicEvent){
   if(!event||typeof event.id!=='string'||!event.id||typeof event.title!=='string'||!event.title.trim()||
@@ -12,6 +12,7 @@ export function validateEvent(event:MusicEvent){
     !['planned','completed','cancelled'].includes(event.status)||
     !(event.repertoire_id===null||typeof event.repertoire_id==='string'&&!!event.repertoire_id))throw new Error('Enter a valid event title and details.');
   daysBetween(event.day,event.day);
+  if(event.reminder_minutes!=null&&!REMINDER_MINUTES.includes(event.reminder_minutes))throw new Error('Invalid event reminder.');
   if(event.setlist_id!=null&&(!Number.isSafeInteger(event.setlist_id)||event.setlist_id<1))throw new Error('Invalid event setlist.');
   if(event.series_id!=null&&(typeof event.series_id!=='string'||!event.series_id.trim()))throw new Error('Invalid event series.');
   if((event.start_time!=null && !isEventTime(event.start_time)) || (event.end_time!=null && !isEventTime(event.end_time)))
@@ -62,4 +63,31 @@ export function occurrenceDays(day:string,repeat:EventRepeat):string[]{
 }
 export function canChangeFollowing(event:MusicEvent,today:string):boolean{
   return !!event.series_id&&event.status==='planned'&&event.day>=today;
+}
+
+/** Offset in minutes before the local event start (midnight for date-only events). */
+export const REMINDER_MINUTES:readonly number[]=[15,30,60,120,1440,10080];
+export function eventReminderLabel(minutes:number|null|undefined):string{
+  if(minutes==null)return 'None';
+  if(minutes===10080)return '1 week before';
+  if(minutes===1440)return '1 day before';
+  if(minutes>=60)return (minutes/60)+' '+(minutes===60?'hour':'hours')+' before';
+  return minutes+' min before';
+}
+export function reminderIsDue(event:MusicEvent,now:Date):boolean{
+  if(event.status!=='planned'||event.reminder_minutes==null)return false;
+  const start=new Date(event.day+'T'+(event.start_time??'00:00')+':00').getTime();
+  const end=event.start_time
+    ?new Date(event.day+'T'+(event.end_time??event.start_time)+':00').getTime()
+    :new Date(addDays(event.day,1)+'T00:00:00').getTime();
+  return now.getTime()>=start-event.reminder_minutes*60000&&now.getTime()<end;
+}
+/** Surface due reminders first, while retaining chronological order within both groups. */
+export function prioritizeEventReminders(events:readonly MusicEvent[],now:Date):MusicEvent[]{
+  return [...events].sort((a,b)=>Number(reminderIsDue(b,now))-Number(reminderIsDue(a,now))||compareEvents(a,b));
+}
+/** Copies a single occurrence, never its identity, series membership or completion state. */
+export function duplicateEventDraft(event:MusicEvent,day:string):Omit<MusicEvent,'id'>{
+  const {id:_id,series_id:_series,...fields}=event;
+  return {...fields,day,status:'planned',series_id:null};
 }

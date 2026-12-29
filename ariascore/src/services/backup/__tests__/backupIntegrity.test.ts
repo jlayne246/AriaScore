@@ -380,6 +380,26 @@ function annotationSnapshot() {
     expect((await eventsRepo.listEvents()).find(e=>e.id==="standalone")).toMatchObject({setlist_id:7,repertoire_id:null});
   });
 
+  test("event reminders persist through duplication, series updates and backup",async()=>{
+    const fields={day:"2027-01-03",kind:"Service" as const,title:"Sunday service",location:"",notes:"",repertoire_id:null,status:"planned" as const,setlist_id:7,start_time:"09:00",reminder_minutes:60};
+    await eventsRepo.saveEvent(fields,"reminder-series",null,{repeat:{frequency:"Weekly",count:3}});
+    let events=await eventsRepo.listEvents();
+    expect(events.map(e=>e.reminder_minutes)).toEqual([60,60,60]);
+    const [first,second,third]=events;
+    await eventsRepo.saveEvent({...second,reminder_minutes:1440},second.id,null,{followingFrom:"2027-01-04"});
+    expect((await eventsRepo.listEvents()).map(e=>e.reminder_minutes)).toEqual([60,1440,1440]);
+    await eventsRepo.saveEvent({...third,reminder_minutes:null},third.id);
+    const {duplicateEventDraft}=require("../../events/model") as typeof import("../../events/model");
+    await eventsRepo.saveEvent(duplicateEventDraft({...first,status:"completed"},"2027-02-01"),"duplicate");
+    events=await eventsRepo.listEvents();
+    expect(events.find(e=>e.id==="duplicate")).toMatchObject({series_id:null,setlist_id:7,repertoire_id:null,status:"planned",reminder_minutes:60});
+    expect(await practice.listTargets()).toEqual([]);
+    const {uri}=await exporter.createBackup();
+    await db.runAsync("DELETE FROM music_events");
+    await importer.restoreBackup(uri,restoreOptions);
+    expect(await eventsRepo.listEvents()).toEqual(events);
+  });
+
   test("recurring events share one repertoire, preserve exceptions and round-trip series IDs",async()=>{
     const event={day:"2027-01-03",kind:"Service" as const,title:"Sunday Eucharist",location:"Church",notes:"",repertoire_id:null,status:"planned" as const,start_time:"09:00",end_time:"10:30"};
     await db.execAsync("CREATE TRIGGER abort_repeat BEFORE INSERT ON music_events WHEN NEW.day='2027-01-10' BEGIN SELECT RAISE(ABORT, 'test series error'); END;");

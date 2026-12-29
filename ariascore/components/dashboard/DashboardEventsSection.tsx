@@ -3,7 +3,9 @@ import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import { calendarDayLabel } from "../../src/services/practice/calendar";
-import { eventTimeLabel, type MusicEvent } from "../../src/services/events/model";
+import { eventTimeLabel, reminderIsDue, prioritizeEventReminders, type MusicEvent } from "../../src/services/events/model";
+
+import { useEventClock } from '../../src/services/events/useEventClock';
 
 interface Props {
   events: MusicEvent[];
@@ -12,6 +14,8 @@ interface Props {
 
 export default function DashboardEventsSection({ events, onOpenDay }: Props) {
   const { colors } = useAppTheme();
+  const now=useEventClock();
+  const visible=prioritizeEventReminders(events,now);
   if (!events.length) return null;
 
   return (
@@ -29,7 +33,7 @@ export default function DashboardEventsSection({ events, onOpenDay }: Props) {
           <Ionicons name="chevron-forward" size={15} color={colors.accent} />
         </TouchableOpacity>
       </View>
-      {events.slice(0, 3).map(event => {
+      {visible.slice(0, 3).map(event => {
         const date = new Date(event.day + "T12:00:00");
         return (
           <TouchableOpacity
@@ -37,7 +41,7 @@ export default function DashboardEventsSection({ events, onOpenDay }: Props) {
             style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.separator }]}
             onPress={() => onOpenDay(event.day)}
             accessibilityRole="button"
-            accessibilityLabel={[event.title, calendarDayLabel(event.day), event.kind, event.location].filter(Boolean).join(", ")}
+            accessibilityLabel={[event.title, calendarDayLabel(event.day), event.kind, event.location, reminderIsDue(event,now)?"Reminder":null].filter(Boolean).join(", ")}
             activeOpacity={0.75}
           >
             <View style={[styles.dateTile, { backgroundColor: colors.surfaceSecondary }]}>
@@ -48,6 +52,7 @@ export default function DashboardEventsSection({ events, onOpenDay }: Props) {
             </View>
             <View style={styles.details}>
               <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{event.title}</Text>
+              {reminderIsDue(event,now)&&<View style={{flexDirection:"row",gap:5,alignItems:"center"}}><Ionicons name="notifications-outline" color={colors.accent} size={15}/><Text style={{color:colors.accent,fontSize:12,fontWeight:"600"}}>Reminder</Text></View>}
               <Text style={[styles.subtitle, { color: colors.secondaryText }]} numberOfLines={2}>
                 {event.kind}{event.location ? " · " + event.location : ""}
               </Text>
