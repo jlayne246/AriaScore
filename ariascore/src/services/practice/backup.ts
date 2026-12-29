@@ -1,3 +1,6 @@
+import { validateRoutine, type PracticeRoutine, type RoutineItem } from './routines';
+import { validateActivity, type ActivityLog } from './journal';
+import { validateEvent, type MusicEvent } from '../events/model';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Target, Session } from './repository';
 import { targetColumns,targetProjection } from './repository';
@@ -8,7 +11,7 @@ import { targetKey } from './target';
 import type { Repertoire, RepertoireMember } from './repertoires';
 
 type StoredTarget = Omit<Target,'title'|'uri'|'composer'>;
-export interface PracticeBackup { version: 1; targets: StoredTarget[]; sessions: Session[]; repertoires?: Repertoire[]; members?: RepertoireMember[] }
+export interface PracticeBackup { version: 1; targets: StoredTarget[]; sessions: Session[]; repertoires?: Repertoire[]; members?: RepertoireMember[]; activities?: ActivityLog[]; events?: MusicEvent[]; routines?: PracticeRoutine[] }
 const sessionColumns = ['id','target_id','score_title','target_label','started_at','completed_at','active_seconds','status','outcome','achieved_tempo','notes','review_before_json','review_after_json'] as const;
 
 export async function snapshotPractice(db: SQLiteDatabase): Promise<PracticeBackup> {
@@ -16,7 +19,12 @@ export async function snapshotPractice(db: SQLiteDatabase): Promise<PracticeBack
   const sessions=await db.getAllAsync<Session>('SELECT * FROM practice_sessions');
   const repertoires=await db.getAllAsync<Repertoire>(`SELECT ${repertoireProjection} FROM practice_repertoires`);
   const members=await db.getAllAsync<RepertoireMember>('SELECT * FROM practice_repertoire_members');
-  return {version:1,targets,repertoires,members,sessions:sessions.map(s=>s.status==='running'?{...s,status:'paused'}:s)};
+  const activities=await db.getAllAsync<ActivityLog>('SELECT * FROM practice_activity_logs');
+  const events=await db.getAllAsync<MusicEvent>('SELECT * FROM music_events');
+  const routineRows=await db.getAllAsync<{id:string;name:string}>('SELECT id,name FROM practice_routines');
+  const routineItems=await db.getAllAsync<RoutineItem&{routine_id:string}>('SELECT routine_id,target_id,minutes,entry_label FROM practice_routine_items ORDER BY position');
+  const routines=routineRows.map(r=>({...r,items:routineItems.filter(i=>i.routine_id===r.id).map(({routine_id,...i})=>i)}));
+  return {version:1,targets,repertoires,members,activities,events,routines,sessions:sessions.map(s=>s.status==='running'?{...s,status:'paused'}:s)};
 }
 const bad=()=>{throw new Error('Invalid practice backup data.');};
 const isText=(v:unknown)=>typeof v==='string'&&v.length>0;
@@ -31,7 +39,7 @@ export function validatePracticeBackup(value:PracticeBackup|undefined,musicIds:S
     if(!t||!isText(t.id)||ids.has(t.id)||!musicIds.has(t.music_id)||!isText(t.label)||!isText(t.identity_key)||keys.has(t.identity_key)||
       !['exploration','acquisition','consolidation','refinement','performance-ready','maintenance'].includes(t.phase)||
       !PRIORITIES.includes(t.priority)||!optionalInteger(t.difficulty,1,5)||!optionalInteger(t.proficiency,1,5)||
-      !optionalInteger(t.target_tempo,20,400)||!optionalInteger(t.retention_interval_days,1,90)||![0,1].includes(t.archived)||
+      !optionalInteger(t.target_tempo,20,400)||!optionalInteger(t.retention_interval_days,1,365)||![0,1].includes(t.archived)||
       !(t.algorithm_version===null||t.algorithm_version==='practice-heuristic-v1'||t.algorithm_version==='practice-custom-v1')||
       !((t.start_page===null&&t.end_page===null)||(integer(t.start_page,1)&&integer(t.end_page,t.start_page!))))bad();
     const parts=JSON.parse(t.parts_json);
@@ -54,6 +62,20 @@ export function validatePracticeBackup(value:PracticeBackup|undefined,musicIds:S
       if(!m||!collections.has(m.repertoire_id)||!ids.has(m.target_id)||!integer(m.position,0)||!(m.label===null||typeof m.label==='string'))bad();
       const key=JSON.stringify([m.repertoire_id,m.position]);if(positions.has(key))bad();positions.add(key);
     }
+  }
+  const activityIds=new Set<string>(),eventIds=new Set<string>(),collectionIds=new Set((value.repertoires??[]).map(r=>r.id));
+  if(value.activities!==undefined){
+    if(!Array.isArray(value.activities))bad();
+    for(const a of value.activities){validateActivity(a);if(activityIds.has(a.id))bad();activityIds.add(a.id);}
+  }
+  if(value.events!==undefined){
+    if(!Array.isArray(value.events))bad();
+    for(const e of value.events){validateEvent(e);if(eventIds.has(e.id)||e.repertoire_id!==null&&!collectionIds.has(e.repertoire_id))bad();eventIds.add(e.id);}
+  }
+  if(value.routines!==undefined){
+    if(!Array.isArray(value.routines))bad();
+    const routineIds=new Set<string>();
+    for(const r of value.routines){validateRoutine(r,ids);if(routineIds.has(r.id))bad();routineIds.add(r.id);}
   }
   let pending=0;
   for(const s of value.sessions){
@@ -88,6 +110,12 @@ export async function restorePractice(db:SQLiteDatabase,data:PracticeBackup|unde
     await db.runAsync('INSERT INTO practice_repertoires(id,name,kind,setlist_id,priority,priority_level,deadline_on,planned_minutes,archived) VALUES(?,?,?,?,?,?,?,?,?)',
       r.id,r.name,r.kind,r.setlist_id,legacyPriority(r.priority),PRIORITY_RANK[r.priority],r.deadline_on,r.planned_minutes,r.archived);
   }
+  for(const r of data.routines??[]){
+    await db.runAsync('INSERT INTO practice_routines(id,name) VALUES(?,?)',r.id,r.name);
+    for(const [position,i] of r.items.entries())if(kept.has(i.target_id))await db.runAsync('INSERT INTO practice_routine_items(routine_id,position,target_id,minutes,entry_label) VALUES(?,?,?,?,?)',r.id,position,i.target_id,i.minutes,i.entry_label);
+  }
+  for(const a of data.activities??[])await db.runAsync('INSERT INTO practice_activity_logs(id,day,category,title,active_seconds,notes) VALUES(?,?,?,?,?,?)',a.id,a.day,a.category,a.title,a.active_seconds,a.notes);
+  for(const e of data.events??[])await db.runAsync('INSERT INTO music_events(id,title,day,kind,location,notes,repertoire_id,status) VALUES(?,?,?,?,?,?,?,?)',e.id,e.title,e.day,e.kind,e.location,e.notes,e.repertoire_id,e.status);
   for(const m of data.members??[])if(kept.has(m.target_id))
     await db.runAsync('INSERT INTO practice_repertoire_members VALUES(?,?,?,?)',m.repertoire_id,m.position,m.target_id,m.label);
 

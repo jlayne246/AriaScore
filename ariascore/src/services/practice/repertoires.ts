@@ -1,3 +1,4 @@
+import { eventDeadline, type MusicEvent } from '../events/model';
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { initDB, openDatabase } from '../../../utils/database';
@@ -104,9 +105,9 @@ export async function removeMember(id:string,position:number){
 }
 
 /** The earliest upcoming deadline and highest active priority affect planning only. */
-export function contextualTarget(t:Target,repertoires:RepertoireData[],today:string):Target{
+export function contextualTarget(t:Target,repertoires:RepertoireData[],today:string,events:readonly MusicEvent[]=[]):Target{
   const contexts=repertoires.filter(r=>!r.archived&&r.members.some(m=>m.target_id===t.id));
-  const deadlines=[t.deadline_on,...contexts.map(r=>r.deadline_on)].filter((d):d is string=>d!==null&&d>=today).sort();
+  const deadlines=[t.deadline_on,...contexts.flatMap(r=>[r.deadline_on,eventDeadline(events,r.id,today)])].filter((d):d is string=>d!==null&&d>=today).sort();
   const priority=contexts.reduce((p,r)=>PRIORITY_RANK[r.priority]>PRIORITY_RANK[p]?r.priority:p,t.priority);
   return {...t,priority,deadline_on:deadlines[0]??t.deadline_on};
 }
