@@ -27,7 +27,7 @@ import type { PracticeRoutine } from '../src/services/practice/routines';
 import * as activities from '../src/services/practice/activityRepository';
 import { ACTIVITY_TYPES, journalEntries, practiceSummary, practiceStreaks, type ActivityLog, type ActivityType, type JournalEntry } from '../src/services/practice/journal';
 import * as eventsRepo from '../src/services/events/repository';
-import { EVENT_TYPES, type MusicEvent } from '../src/services/events/model';
+import { EVENT_TYPES, upcomingMusicEvents, type MusicEvent } from '../src/services/events/model';
 import { NO_PROGRAMME, programmeChoices, selectedProgrammeKey, selectProgramme, filterProgrammeChoices, type EventDraft, type ProgrammeChoice } from '../src/services/events/selection';
 import * as practice from '../src/services/practice/repository';
 import type { ProfileFields, Score, Session, Target } from '../src/services/practice/repository';
@@ -418,7 +418,7 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const journal=useMemo(()=>journalEntries(logs,activityLogs,practice.localToday),[logs,activityLogs]);
   const completed=useMemo(()=>groupByDay(journal,s=>s.day),[journal]);
   const eventsByDay=useMemo(()=>groupByDay(events.filter(e=>e.status!=='cancelled'),e=>e.day),[events]);
-  const upcomingEvents=events.filter(e=>e.status==='planned'&&e.day>=today);
+  const upcomingEvents=upcomingMusicEvents(events,today);
   const weekSummary=practiceSummary(journal,monday,today),monthSummary=practiceSummary(journal,monthOf(today),today),streaks=practiceStreaks(journal,today);
   const openActivity=(day=today)=>{setActivityTimer(null);setActivityDraft({day,category:'Technique',title:'',minutes:'',notes:''});};
   const timerSeconds=activityTimer?Math.floor((activityTimer.elapsedMs+(activityTimer.startedAt===null?0:Math.max(0,timerNow-activityTimer.startedAt)))/1000):0;
@@ -465,6 +465,9 @@ export function PracticeScreen({route}:NativeStackScreenProps<RootStackParamList
   const scheduled=useMemo(()=>groupByDay(active,t=>planningById.get(t.id)!.dueOn),[active,planningById]);
   const upcoming=useMemo(()=>[...scheduled].filter(([day])=>day>today),[scheduled,today]);
   const selectCalendarDay=useCallback((day:string)=>{setCalendarDay(day);setCalendarMonth(monthOf(day));},[]);
+  useEffect(()=>{if(route.params?.eventDay){
+    selectCalendarDay(route.params.eventDay);setTab('Calendar');navigation.setParams({eventDay:undefined});
+  }},[route.params?.eventDay,navigation,selectCalendarDay]);
   const openCalendar=(day:string=today)=>{selectCalendarDay(day);setTab('Calendar');};
   const changeCalendarMonth=useCallback((month:string)=>{setCalendarMonth(month);setCalendarDay(monthOf(today)===month?today:month);},[today]);
   const renderScoreCards=(items:Target[],planned=false)=>groupBy(items,t=>t.music_id).map(([id,group])=><PracticeScoreCard key={id} item={scoreById.get(Number(id))} targets={group} onOpen={profile} onStart={start} busy={action.busy||!!pending} plannedMinutes={planned?t=>plan?.items.find(i=>i.targetId===t.id&&!i.skipped)?.minutes:undefined}/>);

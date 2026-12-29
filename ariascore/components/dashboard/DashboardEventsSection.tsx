@@ -1,0 +1,77 @@
+import React from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useAppTheme } from "../../utils/theme/useAppTheme";
+import { calendarDayLabel } from "../../src/services/practice/calendar";
+import type { MusicEvent } from "../../src/services/events/model";
+
+interface Props {
+  events: MusicEvent[];
+  onOpenDay: (day: string) => void;
+}
+
+export default function DashboardEventsSection({ events, onOpenDay }: Props) {
+  const { colors } = useAppTheme();
+  if (!events.length) return null;
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <Text style={[styles.heading, { color: colors.text }]}>Upcoming Events</Text>
+        <TouchableOpacity
+          style={styles.calendarAction}
+          onPress={() => onOpenDay(events[0].day)}
+          accessibilityRole="button"
+          accessibilityLabel="View event calendar"
+          activeOpacity={0.7}
+        >
+          <Text style={[styles.actionText, { color: colors.accent }]}>View Calendar</Text>
+          <Ionicons name="chevron-forward" size={15} color={colors.accent} />
+        </TouchableOpacity>
+      </View>
+      {events.slice(0, 3).map(event => {
+        const date = new Date(event.day + "T12:00:00");
+        return (
+          <TouchableOpacity
+            key={event.id}
+            style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.separator }]}
+            onPress={() => onOpenDay(event.day)}
+            accessibilityRole="button"
+            accessibilityLabel={[event.title, calendarDayLabel(event.day), event.kind, event.location].filter(Boolean).join(", ")}
+            activeOpacity={0.75}
+          >
+            <View style={[styles.dateTile, { backgroundColor: colors.surfaceSecondary }]}>
+              <Text style={[styles.month, { color: colors.accent }]}>
+                {date.toLocaleDateString(undefined, { month: "short" })}
+              </Text>
+              <Text style={[styles.day, { color: colors.text }]}>{date.getDate()}</Text>
+            </View>
+            <View style={styles.details}>
+              <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{event.title}</Text>
+              <Text style={[styles.subtitle, { color: colors.secondaryText }]} numberOfLines={2}>
+                {event.kind}{event.location ? " · " + event.location : ""}
+              </Text>
+              <Text style={[styles.subtitle, { color: colors.secondaryText }]}>{calendarDayLabel(event.day)}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.secondaryText} />
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { gap: 8 },
+  header: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
+  heading: { flex: 1, fontSize: 20, fontWeight: "600" },
+  calendarAction: { flexDirection: "row", alignItems: "center", minHeight: 44, gap: 4 },
+  actionText: { fontSize: 14, fontWeight: "500" },
+  row: { flexDirection: "row", alignItems: "center", borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 12, gap: 12 },
+  dateTile: { minWidth: 54, minHeight: 58, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  month: { fontSize: 12, fontWeight: "600" },
+  day: { fontSize: 23, fontWeight: "700" },
+  details: { flex: 1, minWidth: 0, gap: 4 },
+  title: { fontSize: 16, fontWeight: "600" },
+  subtitle: { fontSize: 13 },
+});

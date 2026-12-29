@@ -16,3 +16,9 @@ export function validateEvent(event:MusicEvent){
 export function eventDeadline(events:readonly MusicEvent[], repertoireId:string,today:string):string|null{
   return events.filter(e=>e.repertoire_id===repertoireId&&e.status==='planned'&&e.day>=today).map(e=>e.day).sort()[0]??null;
 }
+
+/** Planned events still relevant to the musician, in chronological order. */
+export function upcomingMusicEvents(events: readonly MusicEvent[], today: string): MusicEvent[] {
+  return events.filter(e => e.status === 'planned' && e.day >= today)
+    .sort((a, b) => a.day.localeCompare(b.day) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+}

@@ -7,7 +7,9 @@ import {
   getSetlistSummaries,
 } from "../database";
 
-import { countActiveTargets } from "../../src/services/practice/repository";
+import { listEvents } from "../../src/services/events/repository";
+import { upcomingMusicEvents, type MusicEvent } from "../../src/services/events/model";
+import { countActiveTargets, localToday } from "../../src/services/practice/repository";
 
 import type {
   MusicItemWithAllData,
@@ -47,6 +49,7 @@ export interface DashboardData {
   totalFavourites: number;
   totalSetlists: number;
   totalPracticeTargets: number;
+  upcomingEvents: MusicEvent[];
 
   continueReading:
     DashboardReadingPosition | null;
@@ -78,6 +81,7 @@ export const createEmptyDashboardData =
     totalFavourites: 0,
     totalSetlists: 0,
     totalPracticeTargets: 0,
+    upcomingEvents: [],
 
     continueReading: null,
 
@@ -260,6 +264,8 @@ export const getDashboardData = async (
   const totalPracticeTargets =
     await countActiveTargets();
 
+  const upcomingEvents = upcomingMusicEvents(await listEvents(), localToday());
+
   // Exclude incomplete records that
   // cannot be opened in the Reader.
   const availableMusic = music.filter(
@@ -306,6 +312,7 @@ export const getDashboardData = async (
     totalFavourites: favouriteMusic.length,
     totalSetlists: setlists.length,
     totalPracticeTargets,
+    upcomingEvents,
 
     continueReading,
 

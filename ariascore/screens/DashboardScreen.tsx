@@ -73,6 +73,8 @@ import DashboardScoreSection from
 import DashboardSetlistSection from
   "../components/dashboard/DashboardSetlistSection";
 
+import DashboardEventsSection from "../components/dashboard/DashboardEventsSection";
+
 import DashboardEmptyState from
   "../components/dashboard/DashboardEmptyState";
 
@@ -766,6 +768,11 @@ const DashboardScreen = () => {
               </Text>
             </View>
           )}
+
+          <DashboardEventsSection
+            events={dashboardData.upcomingEvents}
+            onOpenDay={eventDay => navigation.navigate("Practice", { eventDay })}
+          />
 
           {isEmpty ? (
             <DashboardEmptyState
