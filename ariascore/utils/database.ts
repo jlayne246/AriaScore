@@ -515,7 +515,15 @@ export const initDB = async (): Promise<void> => {
       await ensureColumn(db, "music_events", "start_time", "ALTER TABLE music_events ADD COLUMN start_time TEXT;");
       await ensureColumn(db, "music_events", "end_time", "ALTER TABLE music_events ADD COLUMN end_time TEXT;");
       await ensureColumn(db, "music_events", "series_id", "ALTER TABLE music_events ADD COLUMN series_id TEXT;");
-      await db.execAsync("CREATE INDEX IF NOT EXISTS idx_events_series ON music_events(series_id,day);");
+      await ensureColumn(db, "music_events", "reminder_minutes", "ALTER TABLE music_events ADD COLUMN reminder_minutes INTEGER;");
+      await ensureColumn(db, "music_events", "setlist_id", "ALTER TABLE music_events ADD COLUMN setlist_id INTEGER REFERENCES setlists(id) ON DELETE SET NULL;");
+      await db.execAsync(`CREATE INDEX IF NOT EXISTS idx_events_series ON music_events(series_id,day);
+        CREATE INDEX IF NOT EXISTS idx_events_setlist ON music_events(setlist_id);
+        UPDATE music_events SET setlist_id=(SELECT setlist_id FROM practice_repertoires r WHERE r.id=music_events.repertoire_id AND r.kind='linked')
+          WHERE setlist_id IS NULL AND EXISTS(SELECT 1 FROM practice_repertoires r WHERE r.id=music_events.repertoire_id AND r.kind='linked');
+        CREATE TRIGGER IF NOT EXISTS event_setlist_deleted BEFORE DELETE ON setlists BEGIN
+          UPDATE music_events SET setlist_id=NULL WHERE setlist_id=OLD.id;
+        END;`);
       // Recover interrupted timers from their last durable checkpoint.
       await db.runAsync("UPDATE practice_sessions SET status='paused' WHERE status='running'");
       await createLocalDeletionStore(db);

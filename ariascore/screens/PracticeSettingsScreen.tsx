@@ -68,7 +68,7 @@ export default function PracticeSettingsScreen({navigation}:Props){
         </>}
         {example!==null&&info('Example: a new consolidation target rated Good with neutral difficulty and proficiency is due in '+example+' days.')}
       </SettingsSection>
-      <SettingsSection title="Notifications">{info('Practice and performance reminders require a future app build. They are not available in this version.')}</SettingsSection>
+      <SettingsSection title="Notifications">{info('Event reminders are set per event and shown in AriaScore while the app is open. Export an event to your calendar to use its device notifications. Native background reminders for Practice require a future app build.')}</SettingsSection>
       <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled:saving}} disabled={saving} onPress={()=>void save()} style={{backgroundColor:colors.accent,borderRadius:12,padding:16,alignItems:'center',opacity:saving ? .6 : 1}}><Text style={{color:colors.onAccent,fontWeight:'700',fontSize:16}}>{saving?'Saving…':'Save settings'}</Text></TouchableOpacity>
     </>}
   </PracticeFormScroll></PracticeKeyboardViewport>;

@@ -42,8 +42,8 @@ export async function exportOriginalScore(
   return exportDocumentFile(sourceUri, scoreExportFilename(title), "pdf", destination);
 }
 
-export async function exportDocumentFile(sourceUri: string, filename: string, kind: "pdf" | "zip", destination: "save" | "share"): Promise<ScoreExportResult> {
-  const mimeType = kind === "zip" ? "application/zip" : "application/pdf";
+export async function exportDocumentFile(sourceUri: string, filename: string, kind: "pdf" | "zip" | "ics", destination: "save" | "share"): Promise<ScoreExportResult> {
+  const mimeType = kind === "zip" ? "application/zip" : kind === "ics" ? "text/calendar" : "application/pdf";
   const info = await FileSystem.getInfoAsync(sourceUri);
   if (!info.exists || info.isDirectory) throw new Error("Export file unavailable.");
 
@@ -85,7 +85,7 @@ export async function exportDocumentFile(sourceUri: string, filename: string, ki
     await FileSystem.copyAsync({ from: sourceUri, to: temporaryUri });
     await Sharing.shareAsync(temporaryUri, {
       mimeType,
-      UTI: kind === "zip" ? "public.zip-archive" : "com.adobe.pdf",
+      UTI: kind === "zip" ? "public.zip-archive" : kind === "ics" ? "com.apple.ical.ics" : "com.adobe.pdf",
       dialogTitle: "Share export",
     });
   } catch (error) {
