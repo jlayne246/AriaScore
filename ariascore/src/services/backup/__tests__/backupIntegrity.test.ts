@@ -352,6 +352,47 @@ function annotationSnapshot() {
     expect((await eventsRepo.listEvents()).map(e=>e.repertoire_id)).toEqual([groups[0].id,groups[0].id]);
   });
 
+  test("recurring events share one repertoire, preserve exceptions and round-trip series IDs",async()=>{
+    const event={day:"2027-01-03",kind:"Service" as const,title:"Sunday Eucharist",location:"Church",notes:"",repertoire_id:null,status:"planned" as const,start_time:"09:00",end_time:"10:30"};
+    await db.execAsync("CREATE TRIGGER abort_repeat BEFORE INSERT ON music_events WHEN NEW.day='2027-01-10' BEGIN SELECT RAISE(ABORT, 'test series error'); END;");
+    try{
+      await expect(eventsRepo.saveEvent(event,"failed",7,{repeat:{frequency:"Weekly",count:5}})).rejects.toThrow();
+      expect(await eventsRepo.listEvents()).toEqual([]);
+      expect(await repertoires.listRepertoires()).toEqual([]);
+    }finally{await db.execAsync("DROP TRIGGER abort_repeat");}
+    await eventsRepo.saveEvent(event,"series-first",7,{repeat:{frequency:"Weekly",count:5}});
+    let rows=await eventsRepo.listEvents();
+    expect(rows.map(e=>e.day)).toEqual(["2027-01-03","2027-01-10","2027-01-17","2027-01-24","2027-01-31"]);
+    const series=rows[0].series_id;
+    expect(series).toBeTruthy();
+    expect(new Set(rows.map(e=>e.series_id))).toEqual(new Set([series]));
+    expect(new Set(rows.map(e=>e.repertoire_id)).size).toBe(1);
+    expect(await repertoires.listRepertoires()).toHaveLength(1);
+    const [first,second,third,fourth,fifth]=rows;
+    await eventsRepo.saveEvent({...first,status:"completed"},first.id);
+    await eventsRepo.saveEvent({...third,status:"cancelled"},third.id);
+    await eventsRepo.saveEvent({...fourth,day:"2027-01-25"},fourth.id);
+    await expect(eventsRepo.saveEvent({...second,day:"2027-01-11"},second.id,null,{followingFrom:"2027-01-04"})).rejects.toThrow();
+    await eventsRepo.saveEvent({...second,title:"Sunday service",start_time:"08:30"},second.id,null,{followingFrom:"2027-01-04"});
+    rows=await eventsRepo.listEvents();
+    expect(rows.map(e=>[e.id,e.day,e.title,e.status,e.start_time])).toEqual([
+      [first.id,"2027-01-03","Sunday Eucharist","completed","09:00"],
+      [second.id,"2027-01-10","Sunday service","planned","08:30"],
+      [third.id,"2027-01-17","Sunday Eucharist","cancelled","09:00"],
+      [fourth.id,"2027-01-25","Sunday service","planned","08:30"],
+      [fifth.id,"2027-01-31","Sunday service","planned","08:30"],
+    ]);
+    const {uri}=await exporter.createBackup();
+    await eventsRepo.deleteEvent(second.id,"2027-01-04");
+    expect((await eventsRepo.listEvents()).map(e=>e.id)).toEqual([first.id,third.id]);
+    await importer.restoreBackup(uri,restoreOptions);
+    expect(await eventsRepo.listEvents()).toEqual(rows);
+    await eventsRepo.deleteEvent(fourth.id);
+    expect((await eventsRepo.listEvents()).map(e=>e.id)).toEqual([first.id,second.id,third.id,fifth.id]);
+    expect(await repertoires.listRepertoires()).toHaveLength(1);
+    await expect(eventsRepo.deleteEvent(first.id,"2027-01-04")).rejects.toThrow();
+  });
+
   test("linked and imported repertoires share excerpt targets, preserve order and round-trip", async()=>{
     const score=(await practice.listScores()).find(s=>s.id===2)!;
     const excerpt=await practice.createTarget(score,"My excerpt",2,4,null,5);
