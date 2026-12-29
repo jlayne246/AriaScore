@@ -993,6 +993,7 @@ const BufferedPDFViewer = ({ uri, musicId, score, context, initialPage, settings
   const keyboardSessionPreferences = useRef(initialKeyboardDock?.preferences);
   const [keyboardOpen,setKeyboardOpen] = useState(!!initialKeyboardDock);
   const [audioMode,setAudioMode]=useState<"playback"|"recording"|null>(null);
+  const [audioExpanded,setAudioExpanded]=useState(true);
   const [keyboardHeight,setKeyboardHeight] = useState(initialDockHeight);
   const [keyboardMounted,setKeyboardMounted] = useState(!!initialKeyboardDock);
   const showKeyboardDock=keyboardOpen||keyboardMounted;
@@ -4328,7 +4329,7 @@ const handleToggleFavourite = async () => {
 
 const handleMusicUtilityAction = (action: MusicUtilityAction) => {
   setAudioMode(action === "audio-playback" ? "playback" : action === "audio-recording" ? "recording" : null);
-  if(action === "audio-playback" || action === "audio-recording"){setMetronomeOpen(false);setPitchOpen(false);setKeyboardOpen(false);}
+  if(action === "audio-playback" || action === "audio-recording"){setAudioExpanded(true);setMetronomeOpen(false);setPitchOpen(false);setKeyboardOpen(false);}
   if (action === "metronome") { setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }
   if (action === "pitch-tuner") { setMetronomeOpen(false); setKeyboardOpen(false); setPitchOpen(true); }
   if (action === "keyboard") { setMetronomeOpen(false); setPitchOpen(false); setKeyboardOpen(true); }
@@ -5314,7 +5315,7 @@ const handleDeleteBookmark = async (
         />
       )} */}
       <MetronomePanel practiceTempo={practiceTempo} pulseOpacity={pulseOpacity} visible={metronomeOpen} focused={isFocused&&!audioMode} onOpen={() => { setAudioMode(null);setPitchOpen(false); setKeyboardOpen(false); setMetronomeOpen(true); }} onClose={() => setMetronomeOpen(false)} />
-      {audioMode&&<ScoreAudioPanel key={musicId} musicId={musicId} mode={audioMode} focused={isFocused} onClose={()=>setAudioMode(null)}/>}
+      {audioMode&&<ScoreAudioPanel key={musicId} musicId={musicId} mode={audioMode} focused={isFocused} expanded={audioExpanded} viewport={readerSize} onExpand={()=>setAudioExpanded(true)} onCollapse={()=>setAudioExpanded(false)} onClose={()=>setAudioMode(null)}/>}
       <PitchKeyboardPanel visible={pitchOpen||showKeyboardDock} mode={showKeyboardDock?"keyboard":"pitch"} focused={isFocused&&(showKeyboardDock?keyboardOpen:pitchOpen)} dockHeight={dockHeight} dockInteractive={keyboardOpen} dockAnchored={keyboardOpen&&dockSettled} initialKeyboardPreferences={initialKeyboardDock?.preferences} onKeyboardPreferences={captureKeyboardPreferences} onDockHeight={handleDockHeight} onClose={()=>{setPitchOpen(false);setKeyboardOpen(false);}} />
     </View>
   );
