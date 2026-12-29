@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import type { JsonValue } from "./types";
 import { canonicalJson } from "./revisionCodec";
 export interface PortableFolder {id:string;name:string;parentId:string|null}
-export interface PortableEntry {id:string;scoreId:string;position:number;title:string|null;notes:string|null;start:number|null;end:number|null}
+export interface PortableEntry {id:string;scoreId:string;position:number;title:string|null;notes:string|null;start:number|null;end:number|null;sectionName?:string}
 export interface SetlistPayload {name:string;description:string|null;notes:string|null;folders:PortableFolder[];memberships:string[];entries:PortableEntry[]}
 function record(v:unknown):Record<string,unknown>{if(!v||typeof v!=="object"||Array.isArray(v))throw Error("Invalid setlist record");return v as Record<string,unknown>;}
 function id(v:unknown):string{if(typeof v!=="string"||! /^[A-Za-z0-9_-]{1,128}$/.test(v))throw Error("Invalid setlist identity");return v;}
@@ -25,7 +25,9 @@ export function decodeSetlist(value:unknown):SetlistPayload{
   if(new Set(memberships).size!==memberships.length||memberships.some(x=>!seen.has(x)))throw Error("Invalid folder memberships");
   const entries=v.entries.map(e=>{const x=record(e);const start=integer(x.start,true),end=integer(x.end,true);
     if((start!==null&&start<1)||(end!==null&&end<1)||(start!==null&&end!==null&&end<start))throw Error("Invalid entry page range");
-    return {id:id(x.id),scoreId:id(x.scoreId),position:integer(x.position)!,title:text(x.title),notes:text(x.notes),start,end};});
+    const sectionName=x.sectionName==null?null:text(x.sectionName,true);
+    if(sectionName && sectionName.length>100)throw Error("Invalid section name");
+    return {...(sectionName?{sectionName}:{}),id:id(x.id),scoreId:id(x.scoreId),position:integer(x.position)!,title:text(x.title),notes:text(x.notes),start,end};});
   if(new Set(entries.map(e=>e.id)).size!==entries.length)throw Error("Duplicate entry identity");
   // Preserve the sender's entry order even when positions are tied. Never sort by
   // a device-local row ID after importing.
@@ -40,7 +42,7 @@ export interface LocalSetlist {id:number;cloudId:string;name:string}
 export async function readLocalSetlist(db:SQLiteDatabase,localId:number):Promise<SetlistPayload>{
   const s=await db.getFirstAsync<{name:string;description:string|null;notes:string|null}>("SELECT name,description,notes FROM setlists WHERE id=?",localId);
   if(!s)throw Error("Local setlist unavailable");
-  const entries=await db.getAllAsync<PortableEntry>(`SELECT e.cloud_id AS id,m.cloud_id AS scoreId,e.position,e.entry_title AS title,e.notes,e.start_page AS start,e.end_page AS end
+  const entries=await db.getAllAsync<PortableEntry>(`SELECT e.cloud_id AS id,m.cloud_id AS scoreId,e.position,e.entry_title AS title,e.notes,e.start_page AS start,e.end_page AS end,e.section_name AS sectionName
     FROM music_setlists e JOIN music m ON m.id=e.music_id WHERE e.setlist_id=? ORDER BY e.position,e.id`,localId);
   const memberships=(await db.getAllAsync<{id:string}>(`SELECT f.cloud_id AS id FROM setlist_folder_memberships sf JOIN setlist_folders f ON f.id=sf.folder_id WHERE sf.setlist_id=?`,localId)).map(x=>x.id);
   const all=await db.getAllAsync<PortableFolder>(`SELECT f.cloud_id AS id,f.name,p.cloud_id AS parentId FROM setlist_folders f LEFT JOIN setlist_folders p ON f.parent_id=p.id`);
@@ -84,7 +86,7 @@ export async function importNewSetlist(db:SQLiteDatabase,cloudId:string,payload:
   const s=await db.runAsync("INSERT INTO setlists(name,description,notes,cloud_id) VALUES (?,?,?,?)",p.name,p.description,p.notes,cloudId);
   for(const f of p.memberships)await db.runAsync("INSERT INTO setlist_folder_memberships(folder_id,setlist_id) VALUES (?,?)",folders.get(f)!,s.lastInsertRowId);
   // Input order determines row insertion order for ties, matching the sender.
-  for(const e of p.entries)await db.runAsync(`INSERT INTO music_setlists(music_id,setlist_id,position,entry_title,notes,start_page,end_page,cloud_id) VALUES (?,?,?,?,?,?,?,?)`,
-    scores.get(e.scoreId)!,s.lastInsertRowId,e.position,e.title,e.notes,e.start,e.end,e.id);
+  for(const e of p.entries)await db.runAsync(`INSERT INTO music_setlists(music_id,setlist_id,position,entry_title,notes,start_page,end_page,cloud_id,section_name) VALUES (?,?,?,?,?,?,?,?,?)`,
+    scores.get(e.scoreId)!,s.lastInsertRowId,e.position,e.title,e.notes,e.start,e.end,e.id,e.sectionName??null);
   return s.lastInsertRowId;
 }

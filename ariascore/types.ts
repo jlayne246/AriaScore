@@ -275,6 +275,7 @@ export type SetlistEntry = {
   position: number;
 
   entry_title: string | null;
+  section_name?: string | null;
 
   notes?: string | null;
 

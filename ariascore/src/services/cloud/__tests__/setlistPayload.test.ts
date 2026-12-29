@@ -12,3 +12,12 @@ describe("portable setlist",()=>{
    expect(()=>decodeSetlist({...fixture,entries:[fixture.entries[0],fixture.entries[0]]})).toThrow();
  });
 });
+
+test("setlist sections round-trip without changing legacy unsectioned payloads",()=>{
+  const legacy=decodeSetlist(fixture);
+  expect(legacy.entries[0]).not.toHaveProperty("sectionName");
+  const withSection=decodeSetlist({...fixture,entries:fixture.entries.map((e,i)=>i===0?{...e,sectionName:"Before the Service"}:e)});
+  expect(withSection.entries[0].sectionName).toBe("Before the Service");
+  expect(sameSetlist(legacy,withSection)).toBe(false);
+  expect(sameSetlist(withSection,decodeSetlist(withSection))).toBe(true);
+});

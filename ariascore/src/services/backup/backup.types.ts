@@ -117,6 +117,7 @@ export interface BackupSetlistItem {
   position: number;
 
   entryTitle: string | null;
+  sectionName?: string | null;
   notes: string | null;
 
   startPage: number | null;

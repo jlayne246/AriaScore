@@ -883,7 +883,11 @@ const canCreateSetlist =
                             }`
                         : "Full score";
 
+                        const section = item.section_name?.trim();
+                        const previousSection = index > 0 ? entries[index - 1].section_name?.trim() : undefined;
                         return (
+                        <View>
+                        {section && section !== previousSection && <Text style={{ color: colors.secondaryText, fontWeight: "700", paddingHorizontal: 12, paddingTop: 12, paddingBottom: 4 }}>{section}</Text>}
                         <MenuOption
                             value={{
                             setlist: selectedSetlist,
@@ -949,6 +953,7 @@ const canCreateSetlist =
                             }
                             />
                         </MenuOption>
+                        </View>
                         );
                     }}
                     />

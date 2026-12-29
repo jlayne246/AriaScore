@@ -24,7 +24,8 @@ export function validateSetlistOrganisation(library: AriaScoreLibraryBackup): Ba
 
   const entryIds = new Set<number>();
   for (const entry of library.setlistItems) {
-    if (!entry || !isId(entry.id) || entryIds.has(entry.id) || !isNullableText(entry.notes)) {
+    if (!entry || !isId(entry.id) || entryIds.has(entry.id) || !isNullableText(entry.notes) ||
+        (entry.sectionName != null && (typeof entry.sectionName !== "string" || !entry.sectionName.trim() || entry.sectionName.length > 100))) {
       throw new BackupError("The backup contains invalid or duplicate setlist entry records.");
     }
     entryIds.add(entry.id);

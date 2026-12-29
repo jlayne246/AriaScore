@@ -229,6 +229,9 @@ export const initDB = async (): Promise<void> => {
       `);
 
       await migrateMusicSetlists(db);
+      await ensureColumn(db, "music_setlists", "section_name",
+        "ALTER TABLE music_setlists ADD COLUMN section_name TEXT;");
+
 
       await ensureColumn(
         db,
@@ -1971,6 +1974,7 @@ export const getSetlistEntries = async (
         setlist_id,
         position,
         entry_title,
+        section_name,
         notes,
         start_page,
         end_page
@@ -2350,6 +2354,22 @@ export const updateSetlistOrder = async (
     }
   });
 };
+
+/** Update section assignments and the canonical playback order atomically. */
+export async function updateSetlistSections(setlistId: number, entries: readonly Pick<SetlistEntry, "id" | "section_name">[]): Promise<void> {
+  const db = await openDatabase();
+  await db.withExclusiveTransactionAsync(async tx => {
+    const current = await tx.getAllAsync<{id: number}>("SELECT id FROM music_setlists WHERE setlist_id=?", setlistId);
+    const ids = new Set(entries.map(e => e.id));
+    if (ids.size !== entries.length || current.length !== ids.size || current.some(e => !ids.has(e.id))) {
+      throw Error("The setlist changed. Reload and try again.");
+    }
+    for (const [index, entry] of entries.entries()) {
+      await tx.runAsync("UPDATE music_setlists SET position=?, section_name=?, updated_at=datetime('now') WHERE id=? AND setlist_id=?",
+        index + 1, entry.section_name?.trim() || null, entry.id, setlistId);
+    }
+  });
+}
 
 export async function markSetlistOpened(id: number) {
   const db = await openDatabase();

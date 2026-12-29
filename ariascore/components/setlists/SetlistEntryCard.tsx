@@ -25,6 +25,8 @@ interface Props {
   isActive?: boolean;
 
   onDrag: () => void;
+  dragDisabled?: boolean;
+  onSection?: () => void;
   onOpen: () => void;
   onEditNotes: () => void;
   onRemove: () => void;
@@ -37,6 +39,8 @@ export default function SetlistEntryCard({
   isActive = false,
 
   onDrag,
+  dragDisabled = false,
+  onSection,
   onOpen,
   onEditNotes,
   onRemove,
@@ -95,6 +99,7 @@ export default function SetlistEntryCard({
       ]}
     >
       <TouchableOpacity
+        disabled={dragDisabled}
         onLongPress={() => { if (!isActive) onDrag(); }}
         delayLongPress={180}
         activeOpacity={1}
@@ -115,11 +120,11 @@ export default function SetlistEntryCard({
           {index + 1}
         </Text>
 
-        <Ionicons
+        {!dragDisabled && <Ionicons
           name="reorder-two-outline"
           size={23}
           color={colors.tertiaryText}
-        />
+        />}
       </TouchableOpacity>
 
       <View style={styles.content} pointerEvents={isActive ? "none" : "auto"}>
@@ -202,7 +207,13 @@ export default function SetlistEntryCard({
                 : "Add entry notes"}
             </Text>
 
-            {hasNotes && (
+            {onSection && <TouchableOpacity onPress={onSection} accessibilityRole="button"
+            accessibilityLabel={`Change section for ${displayTitle}`} style={[styles.editButton, { flexDirection: "row", gap: 4, paddingHorizontal: 6 }]}>
+            <Ionicons name="albums-outline" size={17} color={colors.accent} />
+            <Text style={{ color: colors.accent, fontSize: 12 }}>Section</Text>
+          </TouchableOpacity>}
+
+          {hasNotes && (
               <Ionicons
                 name={
                   notesExpanded

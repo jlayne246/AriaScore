@@ -45,6 +45,7 @@ import {
   getSetlistById,
   removeSetlistEntry,
   updateSetlistOrder,
+  updateSetlistSections,
   updateSetlist,
   deleteSetlist,
   markSetlistOpened,
@@ -66,6 +67,8 @@ import SetlistDetailHeader from "../components/setlists/SetlistDetailHeader";
 import SetlistDetailOverview from "../components/setlists/SetlistDetailOverview";
 import SetlistEntryCard from "../components/setlists/SetlistEntryCard";
 import { applyEntryOrder, createSetlistOrderWriter } from "../utils/setlists/reordering";
+import { assignSection, moveSection, renameSection, sameSectionSlots, sectionGroups, sectionName } from "../utils/setlists/sections";
+import SetlistSectionModal from "../components/setlists/SetlistSectionModal";
 import SetlistFormModal from "../components/setlists/SetlistFormModal";
 import SetlistNotesModal from "../components/setlists/SetlistNotesModal";
 
@@ -100,6 +103,15 @@ export default function SetlistDetailScreen({
 
   const [entries, setEntries] =
     useState<SetlistEntryWithMusic[]>([]);
+
+  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
+  const [sectionEditor, setSectionEditor] = useState<{ mode: "assign"; entryId: number } | { mode: "rename"; name: string } | null>(null);
+  const sections = useMemo(() => sectionGroups(entries), [entries]);
+  const hasSections = sections.some(group => group.name !== null);
+  const sectionNames = useMemo(() => [...new Set(sections.flatMap(group => group.name ? [group.name] : []))], [sections]);
+  const groupByEntry = useMemo(() => new Map(sections.flatMap(group => group.entries.map(entry => [entry.id, group] as const))), [sections]);
+  const visibleEntries = useMemo(() => sections.flatMap(group => collapsedSections.has(group.key) ? group.entries.slice(0, 1) : group.entries), [sections, collapsedSections]);
+  const hasCollapsed = visibleEntries.length !== entries.length || sections.some(group => collapsedSections.has(group.key));
 
   const entriesRef =
     useRef<SetlistEntryWithMusic[]>([]);
@@ -498,6 +510,11 @@ export default function SetlistDetailScreen({
     failedOrder.current = null;
 
     const reordered = applyEntryOrder(previous, ids);
+    if (reordered && !sameSectionSlots(previous, reordered)) {
+      replaceEntries([...previous]);
+      AppAlert.alert("Move to section", "Use the section button on a score to move it between sections.");
+      return;
+    }
     const changed = reordered && ids.some((id, index) => id !== previous[index].id);
     if (!changed || !reordered) {
       if (rollback) {
@@ -705,14 +722,60 @@ export default function SetlistDetailScreen({
   // Render entry cards.
   // ----------------------------------
 
+  const changeSections = async (transform: (current: SetlistEntryWithMusic[]) => SetlistEntryWithMusic[]) => {
+    if (entryMutation.current || dragActive.current) throw Error("Finish the current edit first.");
+    entryMutation.current = true;
+    try {
+      await orderWriter.wait();
+      const next = transform(entriesRef.current);
+      await updateSetlistSections(setlistId, next);
+      orderRevision.current++;
+      replaceEntries(next.map((entry, index) => ({ ...entry, position: index + 1 })));
+    } finally { entryMutation.current = false; }
+  };
+
+  const saveSection = async (name: string | null) => {
+    if (!sectionEditor) return;
+    await changeSections(current => sectionEditor.mode === "assign"
+      ? assignSection(current, sectionEditor.entryId, name)
+      : renameSection(current, sectionEditor.name, name));
+    setCollapsedSections(new Set());
+    setSectionEditor(null);
+  };
+  const shiftSection = (key: string, direction: -1 | 1) => {
+    void changeSections(current => moveSection(current, key, direction)).catch(e => AppAlert.alert("Could not reorder section", String(e)));
+  };
+
   const renderEntry = ({
     item,
     drag,
     isActive,
   }: RenderItemParams<SetlistEntryWithMusic>) => {
+    const group = groupByEntry.get(item.id);
+    const first = group?.entries[0]?.id === item.id;
+    const collapsed = !!group && collapsedSections.has(group.key);
+    const groupIndex = group ? sections.indexOf(group) : -1;
     return (
-      <SetlistEntryCard
+      <View>
+      {hasSections && group && first && (
+        <View style={[styles.sectionHeader, { backgroundColor: colors.surfaceSecondary }]}>
+          <TouchableOpacity style={styles.sectionTitleButton} accessibilityRole="button" accessibilityState={{ expanded: !collapsed }}
+            onPress={() => setCollapsedSections(old => { const next = new Set(old); if (next.has(group.key)) next.delete(group.key); else next.add(group.key); return next; })}>
+            <Ionicons name={collapsed ? "chevron-forward" : "chevron-down"} size={18} color={colors.accent} />
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={2} style={{ color: colors.text, fontSize: 16, fontWeight: "700" }}>{group.name ?? "Unsectioned"}</Text>
+              <Text style={{ color: colors.secondaryText, fontSize: 12 }}>{group.entries.length} {group.entries.length === 1 ? "score" : "scores"}</Text>
+            </View>
+          </TouchableOpacity>
+          {group.name !== null && <TouchableOpacity style={styles.sectionIcon} accessibilityRole="button" accessibilityLabel={`Edit section ${group.name}`} onPress={() => setSectionEditor({ mode: "rename", name: group.name! })}><Ionicons name="create-outline" size={20} color={colors.accent} /></TouchableOpacity>}
+          <TouchableOpacity style={styles.sectionIcon} disabled={groupIndex === 0} accessibilityRole="button" accessibilityLabel="Move section up" onPress={() => shiftSection(group.key, -1)}><Ionicons name="arrow-up" size={20} color={groupIndex === 0 ? colors.tertiaryText : colors.accent} /></TouchableOpacity>
+          <TouchableOpacity style={styles.sectionIcon} disabled={groupIndex === sections.length - 1} accessibilityRole="button" accessibilityLabel="Move section down" onPress={() => shiftSection(group.key, 1)}><Ionicons name="arrow-down" size={20} color={groupIndex === sections.length - 1 ? colors.tertiaryText : colors.accent} /></TouchableOpacity>
+        </View>
+      )}
+      {!collapsed && <SetlistEntryCard
         entry={item}
+        dragDisabled={hasCollapsed}
+        onSection={() => setSectionEditor({ mode: "assign", entryId: item.id })}
 
         index={
           entryIndices.get(item.id) ?? 0
@@ -721,7 +784,7 @@ export default function SetlistDetailScreen({
         isActive={isActive}
 
         onDrag={() => {
-          if (!entryMutation.current && !dragActive.current && entriesRef.current.length > 1) {
+          if (!hasCollapsed && !entryMutation.current && !dragActive.current && entriesRef.current.length > 1) {
             drag();
           }
         }}
@@ -737,7 +800,8 @@ export default function SetlistDetailScreen({
         onRemove={() =>
           void handleRemoveEntry(item.id)
         }
-      />
+      />}
+      </View>
     );
   };
 
@@ -988,7 +1052,7 @@ export default function SetlistDetailScreen({
             { marginBottom: insets.bottom },
           ]}
           style={styles.listViewport}
-          data={entries}
+          data={visibleEntries}
 
           keyExtractor={entryKeyExtractor}
 
@@ -1146,12 +1210,22 @@ export default function SetlistDetailScreen({
       />
 
       {setlist && exportEntries && <SetlistPdfExportModal title={setlist.name} entries={exportEntries} onClose={() => setExportEntries(null)} />}
+      {sectionEditor && <SetlistSectionModal
+        mode={sectionEditor.mode}
+        current={sectionEditor.mode === "rename" ? sectionEditor.name : sectionName(entries.find(e => e.id === sectionEditor.entryId) ?? { id: -1 })}
+        names={sectionNames}
+        onClose={() => setSectionEditor(null)}
+        onSave={saveSection}
+      />}
       {renderDialog()}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  sectionHeader: { flexDirection: "row", alignItems: "center", marginHorizontal: 16, marginBottom: 10, borderRadius: 10, paddingLeft: 10, gap: 2 },
+  sectionTitleButton: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7, minHeight: 54 },
+  sectionIcon: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   container: {
     flex: 1,
   },

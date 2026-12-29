@@ -188,7 +188,7 @@ describe("explicit deletion intent",()=>{
       CREATE TABLE music_settings(music_id INTEGER);
       CREATE TABLE setlist_progress(setlist_entry_id INTEGER);
       CREATE TABLE setlists(id INTEGER PRIMARY KEY,cloud_id TEXT,name TEXT,description TEXT,notes TEXT);
-      CREATE TABLE music_setlists(id INTEGER PRIMARY KEY,cloud_id TEXT,music_id INTEGER REFERENCES music(id) ON DELETE CASCADE,setlist_id INTEGER REFERENCES setlists(id) ON DELETE CASCADE,position INTEGER,entry_title TEXT,notes TEXT,start_page INTEGER,end_page INTEGER);
+      CREATE TABLE music_setlists(id INTEGER PRIMARY KEY,cloud_id TEXT,music_id INTEGER REFERENCES music(id) ON DELETE CASCADE,setlist_id INTEGER REFERENCES setlists(id) ON DELETE CASCADE,position INTEGER,entry_title TEXT,notes TEXT,start_page INTEGER,end_page INTEGER,section_name TEXT);
       CREATE TABLE setlist_folders(id INTEGER PRIMARY KEY,cloud_id TEXT,name TEXT,parent_id INTEGER);
       CREATE TABLE setlist_folder_memberships(folder_id INTEGER,setlist_id INTEGER REFERENCES setlists(id) ON DELETE CASCADE);
       CREATE TABLE cloud_extra_baselines(scope TEXT,kind TEXT,cloud_id TEXT,revision_id TEXT,payload TEXT);
@@ -201,7 +201,7 @@ describe("explicit deletion intent",()=>{
   });
   afterEach(()=>raw.close());
   it("removes only the download and retains associated rows and cloud head",async()=>{
-    raw.exec("INSERT INTO music_bookmarks VALUES(1); INSERT INTO music_setlists VALUES(1,'entry-a',1,1,0,NULL,NULL,NULL,NULL)");
+    raw.exec("INSERT INTO music_bookmarks VALUES(1); INSERT INTO music_setlists VALUES(1,'entry-a',1,1,0,NULL,NULL,NULL,NULL,NULL)");
     await new RevisionStore(db,scope).record(revision());
     await db.withExclusiveTransactionAsync(tx=>markDownloadRemoved(tx,"score-a",1,"file:///score.pdf"));
     expect(await db.getFirstAsync("SELECT uri FROM music WHERE id=1")).toEqual({uri:""});
@@ -228,7 +228,7 @@ describe("explicit deletion intent",()=>{
     expect(head.status==="current"&&head.head.operation==="put"&&head.head.value).toEqual({...payload,entries:[{...entry,id:"entry-b",scoreId:"score-b",position:1}]});
   });
   it("cleans linked rows even on connections with foreign keys disabled",async()=>{
-    raw.exec("PRAGMA foreign_keys=OFF; INSERT INTO music_bookmarks VALUES(1); INSERT INTO music_setlists VALUES(1,'entry-a',1,1,0,NULL,NULL,NULL,NULL); INSERT INTO setlist_progress VALUES(1)");
+    raw.exec("PRAGMA foreign_keys=OFF; INSERT INTO music_bookmarks VALUES(1); INSERT INTO music_setlists VALUES(1,'entry-a',1,1,0,NULL,NULL,NULL,NULL,NULL); INSERT INTO setlist_progress VALUES(1)");
     await db.withExclusiveTransactionAsync(tx=>removeScoreRow(tx,1));
     for(const table of ["music","music_bookmarks","music_setlists","setlist_progress"])
       expect(await db.getFirstAsync("SELECT * FROM "+table)).toBeNull();
@@ -270,7 +270,7 @@ describe("explicit deletion intent",()=>{
     expect(await db.getFirstAsync("SELECT * FROM setlists WHERE id=1")).not.toBeNull();
   });
   it("prevents a score deletion from silently removing synced setlist entries",async()=>{
-    raw.exec("INSERT INTO music_setlists VALUES(1,'entry-a',1,1,0,NULL,NULL,NULL,NULL)");
+    raw.exec("INSERT INTO music_setlists VALUES(1,'entry-a',1,1,0,NULL,NULL,NULL,NULL,NULL)");
     await expect(deleteLocalEntity(db,"score",1)).rejects.toThrow("Remove this score from its setlists first");
     expect(await isLocallyDeleted(db,"score","score-a")).toBe(false);
     expect(await db.getFirstAsync("SELECT * FROM music_setlists WHERE id=1")).not.toBeNull();

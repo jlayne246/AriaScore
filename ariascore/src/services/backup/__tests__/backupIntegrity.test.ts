@@ -21,7 +21,8 @@ import { BackupExportService } from "../backup.export.service";
 import { BackupImportService } from "../backupImportService";
 import { BackupRepository } from "../backup.repository";
 import { getCachedCatalogue, getCatalogueCacheGeneration, setCachedCatalogue } from "../../../../utils/library/cache";
-import { getDatabase, initDB, resetDatabase } from "../../../../utils/database";
+import { duplicateSetlist } from "../../../../utils/setlists/duplication";
+import { getSetlistEntries, updateSetlistSections, getDatabase, initDB, resetDatabase } from "../../../../utils/database";
 
 type SqlValue = string | number | null;
 type TestSqlite = {
@@ -85,7 +86,8 @@ jest.mock("expo-sqlite", () => ({
           mockNextWriteFailure = undefined;
           throw new Error("Injected annotation insert failure");
         }
-        return db.prepare(sql).run(...parameters(args));
+        const result = db.prepare(sql).run(...parameters(args)) as { lastInsertRowid: number | bigint; changes: number | bigint };
+        return { lastInsertRowId: Number(result.lastInsertRowid), changes: Number(result.changes) };
       },
       withExclusiveTransactionAsync: async (task: (transaction: unknown) => Promise<void>) => {
         db.exec("BEGIN");
@@ -451,6 +453,23 @@ function annotationSnapshot() {
     await importer.restoreBackup(uri, restoreOptions);
     expect(await loadAnnotationDocument(1)).toEqual({annotations,layers});
     expect(await loadVisibleAnnotations(1)).toEqual([pen]);
+  });
+
+  test("setlist sections preserve canonical order, excerpts, duplication and backup round-trip", async () => {
+    await db.execAsync("INSERT INTO music_setlists(id,music_id,setlist_id,position) VALUES(8,1,7,2)");
+    await updateSetlistSections(7, [{ id: 8, section_name: "Prelude" }, { id: 6, section_name: "Service" }]);
+    const ordered = await getSetlistEntries(7);
+    expect(ordered.map(e=>[e.id,e.position,e.section_name])).toEqual([[8,1,"Prelude"],[6,2,"Service"]]);
+    expect(ordered[1]).toMatchObject({start_page:2,end_page:4});
+    await expect(updateSetlistSections(7,[{id:6,section_name:"Invalid"}])).rejects.toThrow();
+    expect(await getSetlistEntries(7)).toEqual(ordered);
+    const copy = await duplicateSetlist(7,{name:"Programme copy",copyFolderMemberships:false,copyReaderSettings:false});
+    expect((await getSetlistEntries(copy)).map(e=>[e.music_id,e.section_name,e.start_page,e.end_page])).toEqual(ordered.map(e=>[e.music_id,e.section_name,e.start_page,e.end_page]));
+    const {uri} = await exporter.createBackup();
+    await db.runAsync("UPDATE music_setlists SET section_name=NULL");
+    await importer.restoreBackup(uri,restoreOptions);
+    expect(await getSetlistEntries(7)).toEqual(ordered);
+    expect((await getSetlistEntries(copy)).map(e=>e.section_name)).toEqual(["Prelude","Service"]);
   });
 
   test("round-trips annotations, favourites, folder memberships, notes, and library records twice", async () => {

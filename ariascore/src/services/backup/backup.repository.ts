@@ -172,6 +172,7 @@ export class BackupRepository {
         setlist_id AS setlistId,
         position,
         entry_title AS entryTitle,
+        section_name AS sectionName,
         notes,
         start_page AS startPage,
         end_page AS endPage,
@@ -629,13 +630,14 @@ private async restoreSetlistItems(
           setlist_id,
           position,
           entry_title,
+          section_name,
           notes,
           start_page,
           end_page,
           created_at,
           updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       [
         item.id,
@@ -643,6 +645,7 @@ private async restoreSetlistItems(
         item.setlistId,
         item.position,
         item.entryTitle,
+        item.sectionName ?? null,
         item.notes,
         item.startPage,
         item.endPage,
