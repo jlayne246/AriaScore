@@ -1,5 +1,5 @@
 name: iOS Simulator preview (isolated)
-# Retry with the SDK 58 scene lifecycle and explicit Swift import access.
+# Apple Silicon simulator: remove the legacy ML Kit dependency on this isolated branch.
 
 on:
   push:
@@ -37,6 +37,10 @@ jobs:
           cache-dependency-path: ariascore/package-lock.json
       - name: Install locked dependencies
         run: npm ci
+      - name: Verify ML Kit is not installed
+        run: |
+          test ! -d node_modules/react-native-vision-camera-face-detector
+          node -e 'const p=require("./package-lock.json").packages; if (Object.keys(p).some(k=>k.includes("react-native-vision-camera-face-detector"))) throw new Error("Legacy detector in lockfile");'
       - name: Check TypeScript
         run: npx --no-install tsc --noEmit
       - name: Jest tests (including scanner wrappers)

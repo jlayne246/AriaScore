@@ -289,8 +289,8 @@ const SettingsScreen = () => {
 
         <SettingsToggleRow
           title="Facial Gestures"
-          subtitle="Use facial gestures for hands-free page turning in Performance Mode. (Coming Soon)"
-          value={settings.facialGestures}
+          subtitle="Unavailable in this iOS simulator preview."
+          value={false}
           onValueChange={value =>
             updateGlobalSetting(
               "facialGestures",
@@ -301,69 +301,7 @@ const SettingsScreen = () => {
           icon="happy-outline"
         />
 
-        {settings.facialGestures && (
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => {
-              navigation.navigate(
-                "FaceGestureCalibration" as never,
-              );
-            }}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              paddingVertical: 14,
-              borderTopWidth: 1,
-              borderTopColor: colors.separator,
-            }}
-          >
-            <View
-              style={{
-                width: 34,
-                alignItems: "center",
-              }}
-            >
-              <Ionicons
-                name="scan-outline"
-                size={21}
-                color={colors.accent}
-              />
-            </View>
 
-            <View
-              style={{
-                flex: 1,
-                marginLeft: 10,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 16,
-                  color: colors.text,
-                  fontWeight: "500",
-                }}
-              >
-                Facial Gesture Calibration
-              </Text>
-
-              <Text
-                style={{
-                  marginTop: 2,
-                  fontSize: 13,
-                  color: colors.secondaryText,
-                }}
-              >
-                Set up or recalibrate hands-free page turning.
-              </Text>
-            </View>
-
-            <Ionicons
-              name="chevron-forward"
-              size={20}
-              color={colors.tertiaryText}
-            />
-          </TouchableOpacity>
-        )}
       </SettingsSection>
     </ScrollView>
   );

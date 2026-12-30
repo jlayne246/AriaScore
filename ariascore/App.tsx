@@ -31,7 +31,6 @@ import MetadataScreen from './screens/MetadataScreen';
 import AboutScreen from './screens/AboutScreen';
 import BackupsScreen from './screens/BackupsScreen';
 import OpenSourceLicensesScreen from './screens/LicensesScreen';
-import FaceGestureDebugScreen from './screens/debug/face-gestures';
 
 import DevToolsButton from "./components/DevToolsButton";
 import TestComponent from "./components/TestTailwind";
@@ -61,11 +60,21 @@ import "./global.css";
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 import { createNavigationContainerRef } from "@react-navigation/native";
-import FaceGestureCalibrationScreen from './screens/FaceGestureCalibrationScreen';
 import AnnotationTestScreen from './screens/debug/AnnotationsTestScreen';
 
 export const navigationRef =
   createNavigationContainerRef<RootStackParamList>();
+
+function FaceGesturesUnavailableScreen() {
+    const { colors } = useAppTheme();
+    return (
+        <View style={{ flex: 1, justifyContent: "center", padding: 24, backgroundColor: colors.background }}>
+            <Text style={{ color: colors.text, textAlign: "center" }}>
+                Facial gestures are unavailable in this iOS simulator preview.
+            </Text>
+        </View>
+    );
+}
 
 function AppContent(){
     // The __DEV__ constant is true when in development mode
@@ -344,7 +353,7 @@ function AppContent(){
 
                     <Stack.Screen
                       name="FaceGestureCalibration"
-                      component={FaceGestureCalibrationScreen}
+                      component={FaceGesturesUnavailableScreen}
                       options={{
                         title: "Facial Gesture Calibration",
                       }}
@@ -353,7 +362,7 @@ function AppContent(){
                     {/* DEBUG SCREENS */}
                     <Stack.Screen
                       name="FaceGestureDebug"
-                      component={FaceGestureDebugScreen}
+                      component={FaceGesturesUnavailableScreen}
                       options={{
                         title: "Face Gesture Debug",
                       }}
