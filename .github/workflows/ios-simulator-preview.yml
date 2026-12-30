@@ -1,5 +1,5 @@
 name: iOS Simulator preview (isolated)
-# Retry after the PDF renderer/import exception fixes passed application validation.
+# Retry with the SDK 58 scene lifecycle and explicit Swift import access.
 
 on:
   push:
@@ -39,15 +39,25 @@ jobs:
         run: npm ci
       - name: Check TypeScript
         run: npx --no-install tsc --noEmit
-      - name: Verify iOS and Android scanner wrappers
-        run: npm test -- --ci --runInBand documentScannerIOS.test.ts documentScanner.test.ts
+      - name: Jest tests (including scanner wrappers)
+        run: npm test -- --ci --runInBand
       - name: Verify native scanner and deployment configuration
         run: |
           npx --no-install expo-modules-autolinking resolve --platform apple --json > /tmp/apple-modules.json
           node -e 'const m=require("/tmp/apple-modules.json"); if (!m.modules.some(x=>x.packageName==="ariascore-document-scanner")) throw new Error("VisionKit module missing");'
           python3 scripts/check-ota-config.py
+          python3 scripts/check-ios-scene-config.py
           grep -q '"ios.deploymentTarget": "16.4"' ios/Podfile.properties.json
           ! grep -q 'IPHONEOS_DEPLOYMENT_TARGET = 15.5' ios/AriaScorePreview.xcodeproj/project.pbxproj
+      - name: Expo Doctor (advisory)
+        run: npx --yes expo-doctor
+        continue-on-error: true
+      - name: Android JavaScript and assets export
+        run: npx --no-install expo export --platform android --output-dir dist/ci-android
+      - name: iOS JavaScript and assets export
+        run: npx --no-install expo export --platform ios --output-dir dist/ci-ios
+      - name: Verify native configuration unchanged
+        run: git diff --exit-code -- android/app/src/main/AndroidManifest.xml android/app/src/main/res/values/strings.xml ios/AriaScorePreview ios/AriaScorePreview.xcodeproj app.config.js eas.json
       - name: Set up EAS CLI
         uses: expo/expo-github-action@v8
         with:

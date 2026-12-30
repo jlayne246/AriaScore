@@ -186,7 +186,7 @@ public class AriaScoreFileExporterModule: Module {
 // MARK: - File Export Exception
 
 public final class FileExportException:
-  GenericException<String>
+  GenericException<String>, @unchecked Sendable
 {
   public init(
     _ message: String
