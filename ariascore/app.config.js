@@ -123,7 +123,7 @@ export default ({ config }) => {
     },
 
     // Bump this runtime whenever native code or native dependencies change.
-    runtimeVersion: "2.0.0-ios-simulator.2",
+    runtimeVersion: "2.0.0-ios-simulator.3",
 
     updates: {
       ...config.updates,

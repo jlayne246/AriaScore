@@ -30,18 +30,18 @@ public class AriaScorePdfRendererModule: Module {
         )
       }
 
-      guard let pageNumber = options["page"] as? Int else {
+      guard let pageNumber = PdfRenderArguments.positiveInteger(options["page"]) else {
         throw RendererException(
           code: "RENDER_PAGE_ERROR",
-          message: "page is required"
+          message: "page must be a positive integer"
         )
       }
 
-      guard let width = options["width"] as? Int,
-            let height = options["height"] as? Int else {
+      guard let width = PdfRenderArguments.positiveInteger(options["width"]),
+            let height = PdfRenderArguments.positiveInteger(options["height"]) else {
         throw RendererException(
           code: "RENDER_PAGE_ERROR",
-          message: "width and height are required"
+          message: "width and height must be positive integers"
         )
       }
 

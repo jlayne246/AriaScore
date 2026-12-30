@@ -1,5 +1,5 @@
 name: iOS Simulator preview (isolated)
-# Apple Silicon simulator: remove the legacy ML Kit dependency on this isolated branch.
+# Verify PDF numeric bridging before sending the isolated ARM64 simulator build to EAS.
 
 on:
   push:
@@ -35,6 +35,10 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: ariascore/package-lock.json
+      - name: Verify Swift PDF render argument conversion
+        run: |
+          swiftc modules/ariascore-pdf-renderer/ios/PdfRenderArguments.swift scripts/test-ios-pdf-render-arguments.swift -o /tmp/ariascore-pdf-arguments-test
+          /tmp/ariascore-pdf-arguments-test
       - name: Install locked dependencies
         run: npm ci
       - name: Verify ML Kit is not installed
