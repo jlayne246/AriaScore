@@ -1,4 +1,5 @@
 name: iOS Simulator preview (isolated)
+# Retry after the PDF renderer/import exception fixes passed application validation.
 
 on:
   push:
