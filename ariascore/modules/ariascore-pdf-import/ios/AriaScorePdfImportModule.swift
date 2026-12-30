@@ -120,15 +120,15 @@ public class AriaScorePdfImportModule: Module {
   }
 }
 
-final class PdfImportException: Exception {
+final class PdfImportException: Exception, @unchecked Sendable {
   override var reason: String {
-    message
+    errorDetail
   }
 
-  private let message: String
+  private let errorDetail: String
 
   init(_ message: String) {
-    self.message = message
+    self.errorDetail = message
     super.init()
   }
 }

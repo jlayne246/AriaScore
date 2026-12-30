@@ -320,18 +320,18 @@ public class AriaScorePdfRendererModule: Module {
   }
 }
 
-final class RendererException: Exception {
+final class RendererException: Exception, @unchecked Sendable {
   override var reason: String {
-    message
+    errorDetail
   }
 
-  private let message: String
+  private let errorDetail: String
 
   init(
     code: String,
     message: String
   ) {
-    self.message = message
+    self.errorDetail = message
     super.init()
   }
 }
