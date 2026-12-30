@@ -1,5 +1,9 @@
 import "dotenv/config";
 
+// Public native OAuth client ID; preview bundle only, never a client secret.
+const IOS_PREVIEW_GOOGLE_CLIENT_ID = "1050013111376-n3qav5gp7562i7pe6qcllbflanq4mg9i.apps.googleusercontent.com";
+const IOS_PREVIEW_GOOGLE_CALLBACK = "com.googleusercontent.apps.1050013111376-n3qav5gp7562i7pe6qcllbflanq4mg9i";
+
 const APP_VARIANTS = {
   development: {
     name: "AriaScore Dev",
@@ -91,6 +95,13 @@ export default ({ config }) => {
 
       infoPlist: {
         ...config.ios?.infoPlist,
+        ...(appVariant === "preview" ? {
+          GIDClientID: IOS_PREVIEW_GOOGLE_CLIENT_ID,
+          CFBundleURLTypes: [
+            ...(config.ios?.infoPlist?.CFBundleURLTypes ?? []),
+            { CFBundleURLSchemes: [IOS_PREVIEW_GOOGLE_CALLBACK] },
+          ],
+        } : {}),
 
         NSMicrophoneUsageDescription: "AriaScore uses the microphone to detect musical pitch for the chromatic tuner.",
         NSCameraUsageDescription:
@@ -123,7 +134,7 @@ export default ({ config }) => {
     },
 
     // Bump this runtime whenever native code or native dependencies change.
-    runtimeVersion: "2.0.0-ios-simulator.3",
+    runtimeVersion: "2.0.0-ios-simulator.4",
 
     updates: {
       ...config.updates,

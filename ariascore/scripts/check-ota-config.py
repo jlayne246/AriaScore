@@ -89,4 +89,29 @@ require(plist.get("EXUpdatesEnabled") is True, "iOS preview OTA is disabled")
 require(plist.get("EXUpdatesURL") == url, "iOS update URL differs")
 require(plist.get("EXUpdatesRuntimeVersion") == runtime, "iOS runtime differs")
 
+# Verify Google OAuth is restricted to the iOS preview variant.
+def schemes(info):
+    return {scheme for entry in info.get("CFBundleURLTypes", [])
+            for scheme in entry.get("CFBundleURLSchemes", [])}
+
+client_id = preview["ios"]["infoPlist"].get("GIDClientID")
+require(isinstance(client_id, str) and client_id.endswith(".apps.googleusercontent.com"),
+        "iOS preview Google client ID missing")
+callback = ".".join(reversed(client_id.split(".")))
+for name, config in configs.items():
+    info = config["ios"].get("infoPlist", {})
+    if config["extra"]["appVariant"] == "preview":
+        require(info.get("GIDClientID") == client_id and callback in schemes(info),
+                f"{name}: Google OAuth config differs")
+    else:
+        require("GIDClientID" not in info and callback not in schemes(info),
+                f"{name}: preview Google OAuth leaked into another variant")
+with (ROOT / "ios/AriaScorePreview/Info.plist").open("rb") as file:
+    native_info = plistlib.load(file)
+require(native_info.get("GIDClientID") == client_id and callback in schemes(native_info),
+        "native iOS preview Google OAuth config differs")
+require({"ariascore", "com.jlayne246.ariascore.preview", "exp+ariascore"} <= schemes(native_info),
+        "existing iOS URL schemes must remain registered")
+print("iOS preview OAuth configuration passed")
+
 print(f"OTA configuration passed: {runtime} ({project_id})")

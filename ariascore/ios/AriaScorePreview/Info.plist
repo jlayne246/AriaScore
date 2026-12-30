@@ -24,6 +24,8 @@
     <string>1.0.4</string>
     <key>CFBundleSignature</key>
     <string>????</string>
+    <key>GIDClientID</key>
+    <string>1050013111376-n3qav5gp7562i7pe6qcllbflanq4mg9i.apps.googleusercontent.com</string>
     <key>CFBundleURLTypes</key>
     <array>
       <dict>
@@ -37,6 +39,12 @@
         <key>CFBundleURLSchemes</key>
         <array>
           <string>exp+ariascore</string>
+        </array>
+      </dict>
+      <dict>
+        <key>CFBundleURLSchemes</key>
+        <array>
+          <string>com.googleusercontent.apps.1050013111376-n3qav5gp7562i7pe6qcllbflanq4mg9i</string>
         </array>
       </dict>
     </array>

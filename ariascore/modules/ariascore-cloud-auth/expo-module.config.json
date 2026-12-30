@@ -1,4 +1,19 @@
 {
-  "platforms": ["android"],
-  "android": { "modules": ["expo.modules.ariascorecloudauth.AriaScoreCloudAuthModule"] }
+  "platforms": [
+    "apple",
+    "android"
+  ],
+  "android": {
+    "modules": [
+      "expo.modules.ariascorecloudauth.AriaScoreCloudAuthModule"
+    ]
+  },
+  "apple": {
+    "modules": [
+      "AriaScoreCloudAuthModule"
+    ],
+    "appDelegateSubscribers": [
+      "AriaScoreCloudAuthSubscriber"
+    ]
+  }
 }

@@ -4,7 +4,7 @@ import { ActivityIndicator, Text, TouchableOpacity, View } from "react-native";
 import Constants from "expo-constants";
 import { useAppTheme } from "../../utils/theme/useAppTheme";
 import SettingsSection from "./SettingsSection";
-import { googleDriveAuthAvailable } from "../../src/services/cloud/drive/nativeAuth";
+import { googleDriveAuthAvailable, googleDriveUnavailableMessage } from "../../src/services/cloud/drive/nativeAuth";
 import { runCloudDiagnostics, type DiagnosticsResult } from "../../src/services/cloud/drive/diagnostics";
 
 export default function CloudDiagnosticsSection({embedded=false}:{embedded?:boolean}={}) {
@@ -34,7 +34,7 @@ export default function CloudDiagnosticsSection({embedded=false}:{embedded?:bool
         )} style={{ paddingVertical: 12, alignItems: "center", opacity: busy || !available ? 0.5 : 1 }}>
           {busy ? <ActivityIndicator color={colors.accent} /> : <Text style={{ color: colors.accent, fontWeight: "600" }}>Run diagnostic test</Text>}
         </TouchableOpacity>
-        {!available && <Text style={{ color: colors.secondaryText }}>Requires a new Android preview build.</Text>}
+        {!available && <Text style={{ color: colors.secondaryText }}>{googleDriveUnavailableMessage()}</Text>}
         {error && <Text accessibilityRole="alert" style={{ color: colors.text }}>Test failed: {error}</Text>}
         {result && <View style={{ gap: 4 }}>
           <Text style={{ color: colors.text, fontWeight: "600" }}>Diagnostic test passed</Text>
