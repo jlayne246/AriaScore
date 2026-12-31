@@ -6,7 +6,7 @@
   "preview_urls": false,
   "vars": {
     "IMPORT_DOMAIN": "layneinteractive.com",
-    "SELF_SERVICE_ENABLED": "false"
+    "SELF_SERVICE_ENABLED": "true"
   },
   "r2_buckets": [
     {
@@ -40,4 +40,3 @@
     }
   ]
 }
-

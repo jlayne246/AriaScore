@@ -6,10 +6,10 @@ import {enroll,digest,lookupToken,handleDynamic,authenticatedSender,reserve,revo
 const schema=readFileSync(new URL('../migrations/0001_mailboxes.sql',import.meta.url),'utf8');
 function setup(){
   const db=new DatabaseSync(':memory:');db.exec(schema);
-  const env={IMPORT_DOMAIN:'example.invalid',SELF_SERVICE_ENABLED:'true',MAILBOX_DB:{prepare(sql){return {bind(...args){return {async first(){return db.prepare(sql).get(...args);},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}};}};}};}}};
+  const env={IMPORT_DOMAIN:'example.invalid',SELF_SERVICE_ENABLED:'true',ENROLLMENT_INVITE:'test-only-invitation-0123456789',MAILBOX_DB:{prepare(sql){return {bind(...args){return {async first(){return db.prepare(sql).get(...args);},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}};}};}};}}};
   return {env,db};
 }
-const request=sender=>new Request('https://example.invalid/v1/enrollment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender})});
+const request=(sender,invite='test-only-invitation-0123456789')=>new Request('https://example.invalid/v1/enrollment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender,invite})});
 const parsed=(sender,auth='mx.cloudflare.net; spf=pass; dkim=pass; dmarc=pass (p=none) header.from=example.com')=>({from:{address:sender},headers:[{key:'authentication-results',value:auth},{key:'from',value:sender}],attachments:[]});
 async function provision(env,sender='alice@example.com'){const r=await enroll(request(sender),env);assert.equal(r.status,201);return r.json();}
 async function verify(env,p,sender='alice@example.com'){return handleDynamic(parsed(sender),{to:p.verificationAddress,from:sender},env);}
@@ -43,4 +43,11 @@ test('challenge expiry, daily cap and cleanup',async()=>{
  const {env,db}=setup();const p=await provision(env);db.prepare('UPDATE mailboxes SET expires_at=0').run();assert.equal(await verify(env,p),undefined);assert.equal(await lookupToken(await digest(p.token),env),undefined);
  for(let i=0;i<9;i++)await provision(env,'user'+i+'@example.com');assert.equal((await enroll(request('overflow@example.com'),env)).status,429);
  db.prepare('UPDATE mailboxes SET created_at=0,expires_at=0').run();await cleanupEnrollment(env);assert.equal(db.prepare('SELECT count(*) AS n FROM mailboxes').get().n,0);
+});
+
+test('beta enrollment requires a configured secret and correct invitation',async()=>{
+ const {env,db}=setup();delete env.ENROLLMENT_INVITE;assert.equal((await enroll(request('alice@example.com'),env)).status,503);
+ env.ENROLLMENT_INVITE='test-only-invitation-0123456789';assert.equal((await enroll(request('alice@example.com','wrong'),env)).status,403);
+ assert.equal(db.prepare('SELECT count(*) AS n FROM mailboxes').get().n,0);
+ await provision(env);assert.equal(db.prepare('SELECT count(*) AS n FROM mailboxes').get().n,1);
 });

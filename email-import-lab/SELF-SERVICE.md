@@ -1,6 +1,6 @@
 # Self-service enrollment — isolated research branch
 
-This branch is not the currently deployed Worker branch. The existing manually provisioned mailboxes remain supported, and registration is disabled in the checked-in configuration. Do not connect this branch to automatic deployment until the D1 migration has been applied and the test plan reviewed. No new EAS build is required for backend testing.
+This research code supports the existing manually provisioned mailboxes. D1 setup has been confirmed; self-service enrollment requires an administrator-configured private beta invitation. Without a secret, signup fails closed. No new EAS build is required for backend testing.
 
 ## Setup (after CI)
 
@@ -8,10 +8,10 @@ This branch is not the currently deployed Worker branch. The existing manually p
 * Enable subaddressing on the existing Email Routing zone; keep import@layneinteractive.com routed to the Worker. No catch-all rule.
 * D1 database binding MAILBOX_DB uses the supplied database ID in wrangler.jsonc. Confirm its account and database name in the dashboard.
 * From email-import-lab, after authenticated Wrangler login: `npx wrangler d1 migrations apply ariascore-email-import-lab --remote`. This creates only the research mailbox table/indexes. Never put API credentials in the repository.
-* Deploy the research code with SELF_SERVICE_ENABLED false first, verify existing manual inbox and logs, then deliberately enable limited enrollment. Do not expose public signup until capacity/abuse tests, real Gmail/Outlook authentication checks, client secure storage and privacy review are complete. Existing auto-deployment tracks research/email-import, not this branch.
+* Deploy with SELF_SERVICE_ENABLED true only for invitation-gated testing: add ENROLLMENT_INVITE as a Worker runtime secret (random, at least 24 characters). Do not use an existing mailbox access key. Share with selected testers privately; rotate/revoke after testing. Do not expose public signup until capacity/abuse tests, real Gmail/Outlook authentication checks, client secure storage and privacy review are complete. Existing auto-deployment tracks research/email-import, not this branch.
 
 ## API
-* POST /v1/enrollment (JSON {sender}): returns a 256-bit device bearer token, random import address and a separate one-time verification recipient, expires in 30 min. Token returned once, only its SHA-256 digest stored. Store securely on device; never send token by email. This route is disabled unless SELF_SERVICE_ENABLED is true.
+* POST /v1/enrollment (JSON {sender,invite}): returns a 256-bit device bearer token, random import address and a separate one-time verification recipient, expires in 30 min. Token returned once, only its SHA-256 digest stored. Store securely on device; never send token by email. This route is disabled unless SELF_SERVICE_ENABLED is true and the separate invitation secret is configured; the invitation must match.
 * User sends a blank plain email from sender to verificationAddress. Any subject works. No attachments. Worker requires trusted first Cloudflare Authentication-Results DMARC pass with aligned From domain, exactly one From and matching envelope sender. The implementation intentionally rejects uncommon or ambiguous header formats; validate real provider behavior before release. DMARC authenticates domain alignment, not individual mailbox ownership; possession of the one-time challenge and the sender match are additional defenses. No outbound email service.
 * GET /v1/mailbox with bearer token returns verification state and assigned address. Once verified, send PDFs to that permanent address with any subject. Existing /v1/inbox routes then work with the new device key. Unverified keys cannot list/read/delete PDFs.
 * DELETE /v1/mailbox revokes token and clears pending objects, with R2 expiry as interruption fallback. User must keep their token until local app supports secure storage. No recovery or device pairing yet.

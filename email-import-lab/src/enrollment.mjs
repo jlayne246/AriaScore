@@ -8,7 +8,7 @@ const randomHex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b=>
 export const digest = async s => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s))), b=>b.toString(16).padStart(2,'0')).join('');
 const stmt=(env,sql,...args)=>env.MAILBOX_DB.prepare(sql).bind(...args);
 const alias=(id,env)=>`import+${id}@${env.IMPORT_DOMAIN}`;
-const enabled=env=>env.SELF_SERVICE_ENABLED==='true' && !!env.MAILBOX_DB;
+const enabled=env=>env.SELF_SERVICE_ENABLED==='true' && !!env.MAILBOX_DB && typeof env.ENROLLMENT_INVITE==='string' && env.ENROLLMENT_INVITE.length>=24;
 export const isDynamicRecipient=(value,env)=>{const addr=String(value||'').toLowerCase();return addr.endsWith('@'+env.IMPORT_DOMAIN)&&/^import\+(?:verify-)?[a-f0-9]{32}$/.test(addr.split('@')[0]);};
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const normalized=s=>typeof s==='string'?s.trim().toLowerCase():'';
@@ -21,6 +21,11 @@ export async function enroll(request,env){
   for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>1024){await reader.cancel();return response({error:'Request too large'},413);}chunks.push(value);}
   const bytes=new Uint8Array(size);let off=0;for(const c of chunks){bytes.set(c,off);off+=c.length;}
   let payload;try{payload=JSON.parse(new TextDecoder().decode(bytes));}catch{return response({error:'Invalid request'},400);}
+  const invite=payload?.invite;
+  if(typeof invite!=='string'||invite.length>256)return response({error:'Invalid beta invitation'},403);
+  const [actual,expected]=await Promise.all([digest(invite),digest(env.ENROLLMENT_INVITE)]);
+  let diff=0;for(let i=0;i<actual.length;i++)diff|=actual.charCodeAt(i)^expected.charCodeAt(i);
+  if(diff!==0)return response({error:'Invalid beta invitation'},403);
   const sender=normalized(payload?.sender);if(sender.length>254||!emailPattern.test(sender))return response({error:'Invalid sender'},400);
   const now=Date.now(),id=randomHex(16),token=randomHex(32),challenge=randomHex(16);
   // Single atomic statement enforces both limits under concurrent enrollment.
