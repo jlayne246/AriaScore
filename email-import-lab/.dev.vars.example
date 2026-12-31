@@ -1,0 +1,2 @@
+# Use the provision script to generate disposable mailbox configuration; never commit real values.
+LAB_MAILBOXES=[]

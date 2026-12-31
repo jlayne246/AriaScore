@@ -1,0 +1,110 @@
+import PostalMime from "postal-mime";
+
+export const MAX_PDF = 10 * 1024 * 1024;
+const MAX_MESSAGE = 16 * 1024 * 1024;
+const MAX_PENDING = 25;
+const TTL = 7 * 86400_000;
+const hex64 = /^[a-f0-9]{64}$/;
+const hex32 = /^[a-f0-9]{32}$/;
+const address = /^[^\s@]+@[^\s@]+$/;
+const enc = new TextEncoder();
+
+export async function sha256(bytes) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), x=>x.toString(16).padStart(2,"0")).join("");
+}
+function equal(a,b) {
+  if(a.length!==b.length) return false;
+  let diff=0;
+  for(let i=0;i<a.length;i++) diff|=a.charCodeAt(i)^b.charCodeAt(i);
+  return diff===0;
+}
+function mailboxes(env) {
+  const data=JSON.parse(env.LAB_MAILBOXES || "[]");
+  if(!Array.isArray(data)||data.length>5) throw Error("Invalid lab configuration");
+  const seen=new Set();
+  for(const box of data){
+    if(!hex32.test(box.id)||!hex64.test(box.tokenSha256)||typeof box.sender!=="string"||!address.test(box.sender)||seen.has(box.id)) throw Error("Invalid lab configuration");
+    seen.add(box.id);
+  }
+  return data;
+}
+function prefix(box){return "pending/"+box.id+"/";}
+function key(box,id){return prefix(box)+id;}
+function nameOf(value){
+  const cleaned=String(value||"Email score.pdf").replace(/[/\\<>:"|?*\x00-\x1f\x7f]/g,"_").trim().slice(0,120);
+  return cleaned.replace(/\.pdf$/i,"")+".pdf";
+}
+function isPdf(bytes) {
+  return bytes.length>=5&&bytes[0]===37&&bytes[1]===80&&bytes[2]===68&&bytes[3]===70&&bytes[4]===45;
+}
+const expired=o=>Date.now()-o.uploaded.getTime()>=TTL;
+const headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
+function json(data,status=200){return Response.json(data,{status,headers});}
+async function authenticate(request,env){
+  const token=request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+  if(!token) return undefined;
+  const hash=await sha256(enc.encode(token));
+  return mailboxes(env).find(m=>equal(hash,m.tokenSha256));
+}
+async function list(env,box){
+  const page=await env.IMPORTS.list({prefix:prefix(box),limit:100,include:["customMetadata"]});
+  if(page.truncated) throw Error("Mailbox exceeds lab bounds");
+  return page.objects.filter(o=>!expired(o));
+}
+export async function receive(message,env){
+  const reject=()=>message.setReject("Import not accepted. Check lab address, sender, size, and available space.");
+  const domain=String(env.IMPORT_DOMAIN||"").toLowerCase();
+  const box=mailboxes(env).find(m=>message.to.toLowerCase()===m.id+"@"+domain);
+  if(!box||message.from.toLowerCase()!==box.sender.toLowerCase()||!Number.isFinite(message.rawSize)||message.rawSize>MAX_MESSAGE){reject();return;}
+  const parsed=await PostalMime.parse(message.raw,{maxNestingDepth:20,maxHeadersSize:64*1024});
+  const files=[];
+  for(const a of parsed.attachments||[]){
+    if(a.mimeType!=="application/pdf")continue;
+    const bytes=new Uint8Array(a.content);
+    if(!isPdf(bytes)||bytes.length>MAX_PDF){reject();return;}
+    const id=await sha256(bytes);
+    if(!files.some(f=>f.id===id))files.push({bytes,id,name:nameOf(a.filename)});
+  }
+  if(files.length===0||files.length>3){reject();return;}
+  const pending=await list(env,box);
+  if(pending.length+files.filter(f=>!pending.some(o=>o.key===key(box,f.id))).length>MAX_PENDING){reject();return;}
+  for(const f of files){
+    // Re-delivery of an identical pending PDF does not overwrite or extend its retention.
+    await env.IMPORTS.put(key(box,f.id),f.bytes,{onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:"application/pdf"},customMetadata:{name:f.name}});
+  }
+}
+export async function api(request,env){
+  const path=new URL(request.url).pathname;
+  const box=await authenticate(request,env);
+  if(!box)return json({error:"Unauthorized"},401);
+  if(request.method==="GET"&&path==="/v1/inbox"){
+    const files=(await list(env,box)).map(o=>({id:o.key.slice(prefix(box).length),name:o.customMetadata?.name||"Email score.pdf",bytes:o.size,receivedAt:o.uploaded.toISOString()}));
+    return json({address:box.id+"@"+env.IMPORT_DOMAIN,files});
+  }
+  const id=path.match(/^\/v1\/inbox\/([a-f0-9]{64})$/)?.[1];
+  if(!id)return json({error:"Not found"},404);
+  if(request.method==="GET"){
+    const object=await env.IMPORTS.get(key(box,id));
+    if(!object||expired(object))return json({error:"Not found"},404);
+    return new Response(object.body,{headers:{...headers,"Content-Type":"application/pdf","Content-Length":String(object.size),"Content-Disposition":"attachment"}});
+  }
+  if(request.method==="DELETE"){
+    await env.IMPORTS.delete(key(box,id)); // Idempotent acknowledgment after durable local save.
+    return new Response(null,{status:204,headers});
+  }
+  return json({error:"Method not allowed"},405);
+}
+export async function purge(env){
+  let cursor;
+  do{
+    const page=await env.IMPORTS.list({prefix:"pending/",limit:100,cursor});
+    const dead=page.objects.filter(expired).map(o=>o.key);
+    if(dead.length)await env.IMPORTS.delete(dead);
+    cursor=page.truncated?page.cursor:undefined;
+  }while(cursor);
+}
+export default {
+  async email(message,env){try{await receive(message,env);}catch{message.setReject("Temporary import failure. Please retry later.");}},
+  async fetch(request,env){try{return await api(request,env);}catch{return json({error:"Import service unavailable"},503);}},
+  async scheduled(_event,env){await purge(env);}
+};
