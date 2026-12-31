@@ -4,7 +4,7 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
-  "vars": { "IMPORT_DOMAIN": "import-lab.example.invalid" },
+  "vars": { "IMPORT_DOMAIN": "layneinteractive.com" },
   "r2_buckets": [{ "binding": "IMPORTS", "bucket_name": "ariascore-email-import-lab" }],
   "triggers": { "crons": ["0 */6 * * *"] },
   "observability": { "enabled": false }
