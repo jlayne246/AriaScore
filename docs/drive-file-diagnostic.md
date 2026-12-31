@@ -1,6 +1,6 @@
 # Drive file-only diagnostic
 
-Android package: `com.jlayne246.ariascore.diagnostic`. No OTA updates; no EAS deployment. APK is signed using the existing repository diagnostic/debug key. Its SHA-1 is `5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25`. If Google authorization fails due to OAuth client configuration, register/verify that package and SHA-1 in the ariascore-cloud Google Cloud project.
+Android package: `com.jlayne246.ariascore.diagnostic`. No OTA updates or store submission. The single EAS Android build uses the existing `diagnostic` profile and its configured signing credentials. Verify the actual APK signing SHA-1 for this package in the ariascore-cloud Google Cloud project; the repository debug key's fingerprint is not necessarily the EAS signing fingerprint. GitHub Actions requires the explicitly marked commit to initiate the build and will not initiate a new paid build on a workflow rerun.
 
 Use a fresh test Google account (add it as an OAuth test user if necessary), not one that previously granted restricted Drive permission. Use disposable PDFs only. The app creates or uses a real AriaScore library on that account and may move successfully imported Inbox test PDFs to Trash.
 
