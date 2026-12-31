@@ -15,7 +15,8 @@ class AriaScoreCloudAuthModule : Module() {
   private var pending: Promise? = null
   private val requestCode = 27421
   private val driveScope = "https://www.googleapis.com/auth/drive.file"
-  private val inboxScope = "https://www.googleapis.com/auth/drive"
+  // Diagnostic: use the same per-file grant for library and Inbox access.
+  private val inboxScope = driveScope
   private var requestedScope = driveScope
 
   private fun reject(code: String, message: String) {
@@ -28,6 +29,11 @@ class AriaScoreCloudAuthModule : Module() {
     val token = result.accessToken
     if (token.isNullOrBlank() || !result.grantedScopes.contains(requestedScope)) {
       reject("ERR_DRIVE_SCOPE", "Google Drive permission was not granted.")
+      return
+    }
+    // Refuse previously granted broader Drive scopes so they cannot invalidate this experiment.
+    if (result.grantedScopes.any { it.startsWith("https://www.googleapis.com/auth/drive") && it != driveScope }) {
+      reject("ERR_DRIVE_SCOPE", "Broader Drive permission detected. Use a fresh test Google account with only per-file access.")
       return
     }
     val promise = pending

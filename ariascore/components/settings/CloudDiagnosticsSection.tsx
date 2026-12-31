@@ -12,7 +12,7 @@ export default function CloudDiagnosticsSection({embedded=false}:{embedded?:bool
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<DiagnosticsResult>();
   const [error, setError] = useState<string>();
-  if (Constants.expoConfig?.extra?.appVariant !== "preview") return null;
+  if (!["preview", "diagnostic"].includes(Constants.expoConfig?.extra?.appVariant ?? "")) return null;
   const available = googleDriveAuthAvailable();
 
   const run = async () => {
