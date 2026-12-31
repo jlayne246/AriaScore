@@ -5,7 +5,8 @@
   "workers_dev": true,
   "preview_urls": false,
   "vars": {
-    "IMPORT_DOMAIN": "layneinteractive.com"
+    "IMPORT_DOMAIN": "layneinteractive.com",
+    "SELF_SERVICE_ENABLED": "false"
   },
   "r2_buckets": [
     {
@@ -29,5 +30,14 @@
     "traces": {
       "enabled": false
     }
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "MAILBOX_DB",
+      "database_name": "ariascore-email-import-lab",
+      "database_id": "955115ee-3080-4a0b-bf60-834bd58eca37",
+      "migrations_dir": "migrations"
+    }
+  ]
 }
+

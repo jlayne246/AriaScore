@@ -1,4 +1,5 @@
 import PostalMime from "postal-mime";
+import {enroll,lookupToken,isDynamicRecipient,handleDynamic,reserve,revoke,cleanupEnrollment,candidate} from "./enrollment.mjs";
 
 export const MAX_PDF = 10 * 1024 * 1024;
 const MAX_MESSAGE = 16 * 1024 * 1024;
@@ -29,7 +30,7 @@ function mailboxes(env) {
   }
   return data;
 }
-function recipientOf(box,env){return box.recipient||box.id+"@"+env.IMPORT_DOMAIN;}
+function recipientOf(box,env){return box.address||box.recipient||box.id+"@"+env.IMPORT_DOMAIN;}
 function prefix(box){return "pending/"+box.id+"/";}
 function key(box,id){return prefix(box)+id;}
 function nameOf(value){
@@ -46,7 +47,7 @@ async function authenticate(request,env){
   const token=request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
   if(!token) return undefined;
   const hash=await sha256(enc.encode(token));
-  return mailboxes(env).find(m=>equal(hash,m.tokenSha256));
+  return mailboxes(env).find(m=>equal(hash,m.tokenSha256)) || await lookupToken(hash,env);
 }
 async function list(env,box){
   const page=await env.IMPORTS.list({prefix:prefix(box),limit:100,include:["customMetadata"]});
@@ -58,14 +59,25 @@ export async function receive(message,env,stage=()=>{}){
   const reject=()=>message.setReject("Import not accepted. Check lab address, sender, size, and available space.");
   const configured=mailboxes(env);
   stage("sender_recipient");
+  const dynamic=isDynamicRecipient(message.to,env);
   const candidates=configured.filter(m=>message.to.toLowerCase()===recipientOf(m,env).toLowerCase()&&message.from.toLowerCase()===m.sender.toLowerCase());
-  if(!candidates.length||!Number.isFinite(message.rawSize)||message.rawSize>MAX_MESSAGE){reject();return;}
+  if((!dynamic&&!candidates.length)||!Number.isFinite(message.rawSize)||message.rawSize>MAX_MESSAGE){reject();return;}
+  if(dynamic&&message.to.toLowerCase().startsWith("import+verify-")&&message.rawSize>64*1024){reject();return;}
+  if(dynamic&&!await candidate(message,env)){reject();return;}
   stage("mime_parse");
   const parsed=await PostalMime.parse(message.raw,{maxNestingDepth:20,maxHeadersSize:64*1024});
-  stage("subject_check");
-  const matches=candidates.filter(m=>!m.recipient||equal(parsed.subject||"",m.subjectTag));
-  if(matches.length!==1){reject();return;}
-  const box=matches[0];
+  let box;
+  if(dynamic){
+    stage("dynamic_auth");
+    box=await handleDynamic(parsed,message,env);
+    if(!box){reject();return;}
+    if(box.verification)return;
+  }else{
+    stage("subject_check");
+    const matches=candidates.filter(m=>!m.recipient||equal(parsed.subject||"",m.subjectTag));
+    if(matches.length!==1){reject();return;}
+    box=matches[0];
+  }
   stage("attachment_validation");
   const files=[];
   for(const a of parsed.attachments||[]){
@@ -80,6 +92,8 @@ export async function receive(message,env,stage=()=>{}){
   stage("r2_list");
   const pending=await list(env,box);
   if(pending.length+files.filter(f=>!pending.some(o=>o.key===key(box,f.id))).length>MAX_PENDING){reject();return;}
+  stage("quota_reservation");
+  if(!await reserve(box,files.length,env)){reject();return;}
   stage("r2_write");
   for(const f of files){
     // Re-delivery of an identical pending PDF does not overwrite or extend its retention.
@@ -88,8 +102,18 @@ export async function receive(message,env,stage=()=>{}){
 }
 export async function api(request,env){
   const path=new URL(request.url).pathname;
+  if(request.method==="POST"&&path==="/v1/enrollment")return enroll(request,env);
   const box=await authenticate(request,env);
   if(!box)return json({error:"Unauthorized"},401);
+  if(path==="/v1/mailbox"&&request.method==="GET")return json({address:recipientOf(box,env),verified:!box.dynamic||box.verified});
+  if(path==="/v1/mailbox"&&request.method==="DELETE"&&box.dynamic){
+    await revoke(box,env);
+    // Revoke access before deleting blobs; lifecycle expiry is a fallback if interrupted.
+    const page=await env.IMPORTS.list({prefix:prefix(box),limit:100});
+    if(page.objects.length)await env.IMPORTS.delete(page.objects.map(o=>o.key));
+    return new Response(null,{status:204,headers});
+  }
+  if(box.dynamic&&!box.verified)return json({error:"Sender verification required"},403);
   if(request.method==="GET"&&path==="/v1/inbox"){
     const files=(await list(env,box)).map(o=>({id:o.key.slice(prefix(box).length),name:o.customMetadata?.name||"Email score.pdf",bytes:o.size,receivedAt:o.uploaded.toISOString()}));
     return json({address:recipientOf(box,env),...(box.recipient?{subjectCode:box.subjectTag}:{}),files});
@@ -128,5 +152,6 @@ export default {
     }
   },
   async fetch(request,env){try{return await api(request,env);}catch{return json({error:"Import service unavailable"},503);}},
-  async scheduled(_event,env){await purge(env);}
+  async scheduled(_event,env){await purge(env);await cleanupEnrollment(env);}
 };
+
