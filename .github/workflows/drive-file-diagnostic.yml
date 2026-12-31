@@ -2,17 +2,18 @@ name: Drive file-only diagnostic APK
 on:
   push:
     branches: [diagnostic/drive-file-only]
-  workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: drive-file-diagnostic
-  cancel-in-progress: true
 jobs:
   android:
-    if: github.ref == 'refs/heads/diagnostic/drive-file-only'
+    # A deliberately marked push is required. Never repeat paid builds on job reruns.
+    if: ${{ github.ref == 'refs/heads/diagnostic/drive-file-only' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[drive-file-eas-once]') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
+    environment: eas-preview
+    concurrency:
+      group: ariascore-drive-file-diagnostic-eas
+      cancel-in-progress: false
     defaults:
       run:
         working-directory: ariascore
@@ -32,23 +33,13 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: ariascore/package-lock.json
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 21
       - run: npm ci
       - run: npx --no-install tsc --noEmit
       - run: npm test -- --ci --runInBand
-      - run: sdkmanager 'platforms;android-37' 'build-tools;36.0.0'
-      - name: Compile isolated Android APK
-        working-directory: ariascore/android
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDiagnosticRelease -PreactNativeArchitectures=arm64-v8a --max-workers=2 --no-parallel --stacktrace
-      - name: Upload diagnostic APK
-        uses: actions/upload-artifact@v4
+      - name: Set up Expo and EAS CLI
+        uses: expo/expo-github-action@v8
         with:
-          name: ariascore-drive-file-diagnostic-arm64
-          path: ariascore/android/app/build/outputs/apk/diagnostic/release/*.apk
-          if-no-files-found: error
-          retention-days: 14
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - name: Submit one isolated Android diagnostic APK build
+        run: eas build --platform android --profile diagnostic --non-interactive --wait
