@@ -8,7 +8,7 @@ test("rejects unsafe endpoints and malformed mailbox results",()=>{
 });
 test("acknowledges only after a durable import",async()=>{
  const events:string[]=[];
- const client={download:jest.fn(async()=>{events.push("download");return new Uint8Array(5);}),acknowledge:jest.fn(async()=>{events.push("ack");}),list:jest.fn()} as EmailImportClient;
+ const client={download:jest.fn(async()=>{events.push("download");return new Uint8Array(5);}),acknowledge:jest.fn(async()=>{events.push("ack");}),list:jest.fn(),mailbox:jest.fn(async()=>({address:"import@example.com",verified:true})),revoke:jest.fn(async()=>{})} as EmailImportClient;
  await expect(deliverEmailImport(client,item,async()=>{throw Error("save failed");})).rejects.toThrow("save failed");
  expect(client.acknowledge).not.toHaveBeenCalled();
  events.length=0;

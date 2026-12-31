@@ -23,7 +23,7 @@ jest.mock("../../cloud/drive/liveLibrary",()=>({requestAutomaticSync:jest.fn()})
 const item:EmailImportItem={id:"a".repeat(64),name:"Test.pdf",bytes:5,receivedAt:"2026-12-31T00:00:00Z"};
 const {File}=jest.requireMock("expo-file-system");
 const {fingerprintFile}=jest.requireMock("../../cloud/drive/expoMedia");
-const client=()=>({download:jest.fn(async()=>new Uint8Array(5)),acknowledge:jest.fn(async()=>{}),list:jest.fn()} as EmailImportClient);
+const client=()=>({download:jest.fn(async()=>new Uint8Array(5)),acknowledge:jest.fn(async()=>{}),list:jest.fn(),mailbox:jest.fn(async()=>({address:"import@example.com",verified:true})),revoke:jest.fn(async()=>{})} as EmailImportClient);
 
 beforeEach(()=>{
   jest.clearAllMocks();
