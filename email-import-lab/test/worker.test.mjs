@@ -13,8 +13,8 @@ async function setup(){
  }};
  return {env,data};
 }
-function email({sender="tester@example.com",to=id+"@"+domain,bytes=pdf,mime="application/pdf"}={}){
- const raw=enc.encode(["From: "+sender,"To: "+to,"Subject: Test","MIME-Version: 1.0","Content-Type: multipart/mixed; boundary=sample","","--sample","Content-Type: text/plain","","Test","--sample","Content-Type: "+mime,"Content-Disposition: attachment; filename=Score.pdf","Content-Transfer-Encoding: base64","",Buffer.from(bytes).toString("base64"),"--sample--",""].join("\r\n"));
+function email({sender="tester@example.com",to=id+"@"+domain,bytes=pdf,mime="application/pdf",subject="Test"}={}){
+ const raw=enc.encode(["From: "+sender,"To: "+to,"Subject: "+subject,"MIME-Version: 1.0","Content-Type: multipart/mixed; boundary=sample","","--sample","Content-Type: text/plain","","Test","--sample","Content-Type: "+mime,"Content-Disposition: attachment; filename=Score.pdf","Content-Transfer-Encoding: base64","",Buffer.from(bytes).toString("base64"),"--sample--",""].join("\r\n"));
  return {from:sender,to,raw,rawSize:raw.length,rejected:false,setReject(){this.rejected=true;}};
 }
 const req=(path,token=tok,method="GET")=>new Request("https://lab.example.invalid"+path,{method,headers:{Authorization:"Bearer "+token}});
@@ -38,4 +38,12 @@ test("authenticated isolation, idempotent deletion, expiry",async()=>{
  await receive(email(),env);[...data.values()][0].uploaded=new Date(Date.now()-8*86400_000);
  assert.equal((await api(req("/v1/inbox/"+hash),env)).status,404);
  assert.equal((await (await api(req("/v1/inbox"),env)).json()).files.length,0);await purge(env);assert.equal(data.size,0);
+});
+
+test("fixed Worker address requires correct sender and private subject",async()=>{
+ const {env,data}=await setup();const boxes=JSON.parse(env.LAB_MAILBOXES),recipient="worker@example.invalid",subjectTag="f".repeat(32);
+ boxes[0].recipient=recipient;boxes[0].subjectTag=subjectTag;env.LAB_MAILBOXES=JSON.stringify(boxes);
+ const missing=email({to:recipient});await receive(missing,env);assert.equal(missing.rejected,true);
+ const good=email({to:recipient,subject:subjectTag});await receive(good,env);assert.equal(good.rejected,false);assert.equal(data.size,1);
+ const result=await (await api(req("/v1/inbox"),env)).json();assert.equal(result.subjectCode,subjectTag);assert.equal(result.address,recipient);
 });

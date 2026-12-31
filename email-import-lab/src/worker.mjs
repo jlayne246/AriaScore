@@ -21,13 +21,15 @@ function equal(a,b) {
 function mailboxes(env) {
   const data=JSON.parse(env.LAB_MAILBOXES || "[]");
   if(!Array.isArray(data)||data.length>5) throw Error("Invalid lab configuration");
-  const seen=new Set();
+  const seen=new Set(), tokens=new Set();
   for(const box of data){
-    if(!hex32.test(box.id)||!hex64.test(box.tokenSha256)||typeof box.sender!=="string"||!address.test(box.sender)||seen.has(box.id)) throw Error("Invalid lab configuration");
-    seen.add(box.id);
+    if(!hex32.test(box.id)||!hex64.test(box.tokenSha256)||typeof box.sender!=="string"||!address.test(box.sender)||seen.has(box.id)||tokens.has(box.tokenSha256)) throw Error("Invalid lab configuration");
+    if(box.recipient!==undefined&&(!address.test(box.recipient)||!hex32.test(box.subjectTag||"")))throw Error("Fixed receiver requires a private subject code");
+    seen.add(box.id);tokens.add(box.tokenSha256);
   }
   return data;
 }
+function recipientOf(box,env){return box.recipient||box.id+"@"+env.IMPORT_DOMAIN;}
 function prefix(box){return "pending/"+box.id+"/";}
 function key(box,id){return prefix(box)+id;}
 function nameOf(value){
@@ -53,10 +55,12 @@ async function list(env,box){
 }
 export async function receive(message,env){
   const reject=()=>message.setReject("Import not accepted. Check lab address, sender, size, and available space.");
-  const domain=String(env.IMPORT_DOMAIN||"").toLowerCase();
-  const box=mailboxes(env).find(m=>message.to.toLowerCase()===m.id+"@"+domain);
-  if(!box||message.from.toLowerCase()!==box.sender.toLowerCase()||!Number.isFinite(message.rawSize)||message.rawSize>MAX_MESSAGE){reject();return;}
+  const candidates=mailboxes(env).filter(m=>message.to.toLowerCase()===recipientOf(m,env).toLowerCase()&&message.from.toLowerCase()===m.sender.toLowerCase());
+  if(!candidates.length||!Number.isFinite(message.rawSize)||message.rawSize>MAX_MESSAGE){reject();return;}
   const parsed=await PostalMime.parse(message.raw,{maxNestingDepth:20,maxHeadersSize:64*1024});
+  const matches=candidates.filter(m=>!m.recipient||equal(parsed.subject||"",m.subjectTag));
+  if(matches.length!==1){reject();return;}
+  const box=matches[0];
   const files=[];
   for(const a of parsed.attachments||[]){
     if(a.mimeType!=="application/pdf")continue;
@@ -79,7 +83,7 @@ export async function api(request,env){
   if(!box)return json({error:"Unauthorized"},401);
   if(request.method==="GET"&&path==="/v1/inbox"){
     const files=(await list(env,box)).map(o=>({id:o.key.slice(prefix(box).length),name:o.customMetadata?.name||"Email score.pdf",bytes:o.size,receivedAt:o.uploaded.toISOString()}));
-    return json({address:box.id+"@"+env.IMPORT_DOMAIN,files});
+    return json({address:recipientOf(box,env),...(box.recipient?{subjectCode:box.subjectTag}:{}),files});
   }
   const id=path.match(/^\/v1\/inbox\/([a-f0-9]{64})$/)?.[1];
   if(!id)return json({error:"Not found"},404);

@@ -1,10 +1,11 @@
 export const MAX_EMAIL_PDF_BYTES=10*1024*1024;
 export type EmailImportItem={id:string;name:string;bytes:number;receivedAt:string};
-export type EmailInbox={address:string;files:EmailImportItem[]};
+export type EmailInbox={address:string;subjectCode?:string;files:EmailImportItem[]};
 const digest=/^[a-f0-9]{64}$/;
 export function validateInbox(input:unknown):EmailInbox {
   const value=input as EmailInbox;
   if(!value||typeof value.address!=="string"||!/^\S+@\S+$/.test(value.address)||!Array.isArray(value.files)||value.files.length>100)throw new Error("Invalid import mailbox response.");
+  if(value.subjectCode!==undefined&&!/^[a-f0-9]{32}$/.test(value.subjectCode))throw new Error("Invalid email subject code.");
   for(const i of value.files){
     if(!i||!digest.test(i.id)||typeof i.name!=="string"||!i.name.toLowerCase().endsWith(".pdf")||i.name.length>125||/[/\\\x00-\x1f]/.test(i.name)||!Number.isSafeInteger(i.bytes)||i.bytes<5||i.bytes>MAX_EMAIL_PDF_BYTES||!Number.isFinite(Date.parse(i.receivedAt)))throw new Error("Invalid pending import.");
   }
