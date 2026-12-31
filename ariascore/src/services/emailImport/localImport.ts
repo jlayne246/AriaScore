@@ -21,7 +21,9 @@ export async function importEmailPdf(client:EmailImportClient,item:EmailImportIt
       await FS.makeDirectoryAsync(dir,{intermediates:true});
       try{
         const scratch=new File(temp);
-        scratch.create();scratch.write(bytes);
+        scratch.create();
+        // SDK 58 writes asynchronously. Hash only after all bytes are on disk.
+        await scratch.write(bytes);
         const actual=await fingerprintFile(temp);
         if(actual.sha256!==file.id||actual.bytes!==file.bytes)throw new Error("PDF checksum mismatch. Import retained on server.");
         if(await AriaScorePdfRenderer.getPageCount(temp)<1)throw new Error("PDF cannot be opened.");
