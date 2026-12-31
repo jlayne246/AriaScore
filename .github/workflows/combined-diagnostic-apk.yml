@@ -40,7 +40,11 @@ jobs:
       - name: Install Android SDK command-line tools and required packages
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools platforms;android-37 build-tools;36.0.0'
+          packages: 'platform-tools build-tools;36.0.0'
+      - name: Install API 37 from any SDK release channel
+        run: |
+          sdkmanager --list --channel=3
+          sdkmanager --channel=3 'platforms;android-37'
       - name: Verify Android SDK tools
         run: |
           command -v sdkmanager
