@@ -53,25 +53,34 @@ async function list(env,box){
   if(page.truncated) throw Error("Mailbox exceeds lab bounds");
   return page.objects.filter(o=>!expired(o));
 }
-export async function receive(message,env){
+export async function receive(message,env,stage=()=>{}){
+  stage("mailbox_config");
   const reject=()=>message.setReject("Import not accepted. Check lab address, sender, size, and available space.");
-  const candidates=mailboxes(env).filter(m=>message.to.toLowerCase()===recipientOf(m,env).toLowerCase()&&message.from.toLowerCase()===m.sender.toLowerCase());
+  const configured=mailboxes(env);
+  stage("sender_recipient");
+  const candidates=configured.filter(m=>message.to.toLowerCase()===recipientOf(m,env).toLowerCase()&&message.from.toLowerCase()===m.sender.toLowerCase());
   if(!candidates.length||!Number.isFinite(message.rawSize)||message.rawSize>MAX_MESSAGE){reject();return;}
+  stage("mime_parse");
   const parsed=await PostalMime.parse(message.raw,{maxNestingDepth:20,maxHeadersSize:64*1024});
+  stage("subject_check");
   const matches=candidates.filter(m=>!m.recipient||equal(parsed.subject||"",m.subjectTag));
   if(matches.length!==1){reject();return;}
   const box=matches[0];
+  stage("attachment_validation");
   const files=[];
   for(const a of parsed.attachments||[]){
     if(a.mimeType!=="application/pdf")continue;
     const bytes=new Uint8Array(a.content);
     if(!isPdf(bytes)||bytes.length>MAX_PDF){reject();return;}
+    stage("attachment_hash");
     const id=await sha256(bytes);
     if(!files.some(f=>f.id===id))files.push({bytes,id,name:nameOf(a.filename)});
   }
   if(files.length===0||files.length>3){reject();return;}
+  stage("r2_list");
   const pending=await list(env,box);
   if(pending.length+files.filter(f=>!pending.some(o=>o.key===key(box,f.id))).length>MAX_PENDING){reject();return;}
+  stage("r2_write");
   for(const f of files){
     // Re-delivery of an identical pending PDF does not overwrite or extend its retention.
     await env.IMPORTS.put(key(box,f.id),f.bytes,{onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:"application/pdf"},customMetadata:{name:f.name}});
@@ -108,7 +117,16 @@ export async function purge(env){
   }while(cursor);
 }
 export default {
-  async email(message,env){try{await receive(message,env);}catch{message.setReject("Temporary import failure. Please retry later.");}},
+  async email(message,env){
+    let stage="start";
+    try { await receive(message,env,value=>{stage=value;}); }
+    catch(error){
+      // Fixed diagnostic fields only. Never log addresses, subjects, credentials, object keys or exception messages.
+      const kind=error instanceof SyntaxError?"syntax":error instanceof TypeError?"type":"other";
+      console.error(JSON.stringify({event:"email_import_failure",stage,kind}));
+      message.setReject("Temporary import failure. Please retry later.");
+    }
+  },
   async fetch(request,env){try{return await api(request,env);}catch{return json({error:"Import service unavailable"},503);}},
   async scheduled(_event,env){await purge(env);}
 };
