@@ -130,6 +130,7 @@ android {
         diagnostic {
             dimension "environment"
             applicationId 'com.jlayne246.ariascore.diagnostic'
+            manifestPlaceholders["otaUpdatesEnabled"] = "true"
             versionNameSuffix "-diagnostic"
             resValue "string", "app_name", "AriaScore Diagnostic"
         }

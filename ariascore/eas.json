@@ -42,12 +42,15 @@
         "APP_VARIANT": "diagnostic",
         "EXPO_PUBLIC_BUILD_MODE": "preview",
         "APP_VERSION": "2.0.0",
-        "USE_DEV_CLIENT": "false"
+        "USE_DEV_CLIENT": "false",
+        "EXPO_PUBLIC_EMAIL_IMPORT_API_URL": "https://ariascore-email-import-lab.layneinteractive.workers.dev"
       },
       "android": {
         "resourceClass": "large",
         "gradleCommand": ":app:assembleDiagnosticRelease -PreactNativeArchitectures=arm64-v8a --max-workers=2 --no-parallel"
-      }
+      },
+      "channel": "diagnostic-email",
+      "environment": "preview"
     },
     "production": {
       "developmentClient": false,

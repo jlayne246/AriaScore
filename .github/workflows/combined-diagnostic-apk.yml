@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 90
     concurrency:
       group: ariascore-combined-diagnostic
-      cancel-in-progress: false
+      cancel-in-progress: true
     defaults:
       run:
         working-directory: ariascore
@@ -64,11 +64,24 @@ jobs:
           apk=app/build/outputs/apk/diagnostic/release/app-diagnostic-release.apk
           test -s "$apk"
           "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | tee diagnostic-signing.txt
+      - name: Verify isolated OTA configuration in assembled APK
+        working-directory: ariascore/android
+        run: |
+          set -o pipefail
+          apk=app/build/outputs/apk/diagnostic/release/app-diagnostic-release.apk
+          aapt="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/36.0.0/aapt"
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > diagnostic-manifest.txt
+          "$aapt" dump --values resources "$apk" > diagnostic-resources.txt
+          grep -F 'expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY' diagnostic-manifest.txt
+          grep -F 'diagnostic-email' diagnostic-manifest.txt
+          grep -F '2.0.0-diagnostic-email.1' diagnostic-resources.txt
+          grep -A 1 -F 'expo.modules.updates.ENABLED' diagnostic-manifest.txt | grep -E '0xffffffff|true'
       - uses: actions/upload-artifact@v7
         with:
           name: ariascore-combined-diagnostic-arm64
           path: |
             ariascore/android/app/build/outputs/apk/diagnostic/release/app-diagnostic-release.apk
             ariascore/android/diagnostic-signing.txt
+            ariascore/android/diagnostic-manifest.txt
           if-no-files-found: error
           retention-days: 7

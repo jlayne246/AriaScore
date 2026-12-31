@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <meta-data android:name="expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY"
+            android:value="{&quot;expo-channel-name&quot;:&quot;diagnostic-email&quot;}" />
+    </application>
+</manifest>

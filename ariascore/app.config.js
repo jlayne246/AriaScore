@@ -42,6 +42,9 @@ function getAppVariant() {
 export default ({ config }) => {
   const appVariant = getAppVariant();
   const variantConfig = APP_VARIANTS[appVariant];
+  if (process.env.DIAGNOSTIC_OTA === "1" && (appVariant !== "diagnostic" || process.env.EXPO_PUBLIC_BUILD_MODE !== "preview" || process.env.EXPO_PUBLIC_EMAIL_IMPORT_API_URL !== "https://ariascore-email-import-lab.layneinteractive.workers.dev")) {
+    throw new Error("Refusing to publish a diagnostic OTA with the wrong variant or public configuration.");
+  }
 
   const shareExtensionBundleIdentifier =
   `${variantConfig.packageName}.share-extension`;
@@ -122,12 +125,13 @@ export default ({ config }) => {
       package: variantConfig.packageName,
     },
 
-    // Bump this runtime whenever native code or native dependencies change.
-    runtimeVersion: "2.0.0-cloud.4",
+    // The diagnostic native scope and build must never accept normal updates.
+    runtimeVersion: appVariant === "diagnostic" ? "2.0.0-diagnostic-email.1" : "2.0.0-cloud.4",
 
     updates: {
       ...config.updates,
-      enabled: appVariant === "preview" || appVariant === "production",
+      enabled: appVariant === "preview" || appVariant === "production" || appVariant === "diagnostic",
+      ...(appVariant === "diagnostic" ? { requestHeaders: { "expo-channel-name": "diagnostic-email" } } : {}),
       url: "https://u.expo.dev/3d7912dd-b338-46d4-9545-b1933e85224a",
       checkAutomatically: "ON_LOAD",
       fallbackToCacheTimeout: 0,
