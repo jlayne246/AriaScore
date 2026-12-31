@@ -1,4 +1,4 @@
-import {createEmailImportClient,deliverEmailImport,validateInbox,type EmailImportClient} from "../client";
+import {createEmailImportClient,deliverEmailImport,validateInbox,validateEnrollment,enrollEmailMailbox,type EmailImportClient} from "../client";
 const id="a".repeat(64);
 const item={id,name:"Test.pdf",bytes:5,receivedAt:"2026-12-31T00:00:00Z"};
 test("rejects unsafe endpoints and malformed mailbox results",()=>{
@@ -14,4 +14,13 @@ test("acknowledges only after a durable import",async()=>{
  events.length=0;
  await deliverEmailImport(client,item,async()=>{events.push("save");});
  expect(events).toEqual(["download","save","ack"]);
+});
+
+test("validates assigned addresses and sends an invitation only in the enrollment request",async()=>{
+ const enrollment={token:"c".repeat(64),address:"import+"+"a".repeat(32)+"@example.com",verificationAddress:"import+verify-"+"b".repeat(32)+"@example.com",expiresAt:"2027-01-01T00:00:00Z"};
+ expect(validateEnrollment(enrollment)).toEqual(enrollment);
+ expect(()=>validateEnrollment({...enrollment,verificationAddress:"evil@example.com?bcc=x@y.com"})).toThrow();
+ const request=jest.fn(async()=>({ok:true,json:async()=>enrollment} as Response));
+ await expect(enrollEmailMailbox("https://example.com","test@example.com","test-invite",request as typeof fetch)).resolves.toEqual(enrollment);
+ expect(request).toHaveBeenCalledWith("https://example.com/v1/enrollment",expect.objectContaining({method:"POST",body:JSON.stringify({sender:"test@example.com",invite:"test-invite"})}));
 });
