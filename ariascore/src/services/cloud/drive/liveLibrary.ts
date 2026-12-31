@@ -5,7 +5,7 @@ import { randomUUID } from "expo-crypto";
 import { getDatabase, initDB } from "../../../../utils/database";
 import { clearCachedCatalogue } from "../../../../utils/library/cache";
 import { GoogleDriveClient, GoogleDriveProvider } from "./GoogleDriveProvider";
-import { authorizeGoogleDrive, authorizeDriveDiscovery } from "./nativeAuth";
+import { authorizeGoogleDrive } from "./nativeAuth";
 import { createDriveLedger, SQLiteDriveLedger } from "./driveLedger";
 import { expoDriveMedia, expoRevisionFiles, fingerprintFile } from "./expoMedia";
 import { recordScoreDeletion, pruneCloudSetlists, withoutDeletedScores, scoreSupplementKinds, removeScoreRow, markDownloadRemoved } from "../scoreDeletion";
@@ -17,10 +17,9 @@ import { SyncEngine } from "../syncEngine";
 import { ScoreBlobService } from "../scoreBlob";
 import { decodeScorePayload, sameScoreContent, scoreWireValue, type ScorePayload, type ScoreMetadata } from "../scorePayload";
 import type { CloudRevision, CloudQuota } from "../types";
-import { canonicalJson, revisionObjectName } from "../revisionCodec";
 import { uniqueIdentityMatches, fingerprintKey, type LocalCandidate, type RemoteCandidate } from "../identityReconciliation";
-import { automaticSyncEnabled,saveAutoStatus,discoveryEnabled,setDiscovery,type AutoStatus } from "../autoPreferences";
-import { rememberQuota, rememberInboxResult, notifyInboxImports } from "../cloudActivity";
+import { automaticSyncEnabled,saveAutoStatus,setDiscovery,type AutoStatus } from "../autoPreferences";
+import { rememberQuota } from "../cloudActivity";
 import { safeBulkMessage, BulkSkip, makeBulkTasks, runBulkTasks, type BulkOptions, type BulkPlan, type BulkProgress } from "../bulkUpload";
 import { CLOUD_SCORE_TITLE_SQL } from "../scoreTitle";
 import { decodeExtra, emptyExtra, extraValue, sameExtra, type ExtraData, type ExtraKind, type PortableBookmark, type PortableLabel } from "../scoreExtras";
@@ -84,7 +83,7 @@ export async function disconnectCloud(): Promise<void> {
   await exclusive(async () => {
     const b = await getCloudBinding();
     if (b) await AsyncStorage.setItem(BINDING, JSON.stringify({ ...b, enabled: false }));
-    cachedAuthorization=undefined;discoveryAuthorization=undefined;autoPaused=false;
+    cachedAuthorization=undefined;autoPaused=false;
   });
 }
 async function openSession(connect = false, automatic=false) {
@@ -294,120 +293,15 @@ export async function readCachedCloudView():Promise<CloudView|null>{
   if(!running)await exclusive(()=>reconcileExistingScores(db,scope));
   return view({binding,db,scope});
 }
-let discoveryAuthorization:{token:string;accountId:string;expires:number}|undefined;
-async function discoveryClient(binding:CloudBinding,interactive:boolean){
-  let cached=discoveryAuthorization;
-  if(!cached||cached.accountId!==binding.accountId||cached.expires<=Date.now()){
-    const token=await authorizeDriveDiscovery(interactive);
-    const client=new GoogleDriveClient({accessToken:async()=>token});
-    const about=await client.json<{user?:{permissionId?:string}}>("/about",{fields:"user(permissionId)"});
-    if(about.user?.permissionId!==binding.accountId)throw Error("Select the connected Google account for PDF discovery.");
-    cached={token,accountId:binding.accountId,expires:Date.now()+40*60*1000};
-    discoveryAuthorization=cached;
-  }
-  const token=cached.token;
-  return new GoogleDriveClient({accessToken:async()=>token});
-}
+/** Compatibility entry point: discovery is retired, including old saved preferences. */
 export async function configurePdfDiscovery(enabled:boolean):Promise<CloudView>{
-  return exclusive(async()=>{
-    const s=await openSession();
-    if(enabled)await discoveryClient(s.binding,true);
-    else discoveryAuthorization=undefined;
-    await setDiscovery(s.binding,enabled);
-    await drain(s);
-    if(enabled)await discoverPdfs(s,true);
-    return view(s);
-  });
-}
-/** Only current, non-deleted score heads authorize cleanup. Historical or
- * conflicted copies prevent duplicate registration but never justify trashing. */
-async function discoverPdfs(s:Session,interactive:boolean,canContinue=()=>true):Promise<number>{
-  if(!await discoveryEnabled(s.binding))return 0;
-  const inboxId=await s.client.ensureImportInbox(s.binding.rootId);
-  const client=await discoveryClient(s.binding,interactive);
-  const store=new RevisionStore(s.db,s.scope);
-  const known=await s.db.getAllAsync<{entity_id:string}>("SELECT DISTINCT entity_id FROM cloud_revisions WHERE scope=? AND entity_kind='score'",scopeKey(s.scope));
-  const hashes=new Set<string>();
-  const current=new Map<string,CloudRevision[]>();
-  const register=(rev:CloudRevision)=>{
-    if(rev.operation!=="put")return;
-    const hash=decodeScorePayload(rev.value).blob.sha256;
-    const candidates=current.get(hash)??[];
-    candidates.push(rev);current.set(hash,candidates);
-  };
-  for(const {entity_id:id} of known){
-    const revisions=await store.revisions({kind:"score",id});
-    for(const r of revisions)if(r.operation==="put")hashes.add(decodeScorePayload(r.value).blob.sha256);
-    const h=await store.resolve({kind:"score",id});
-    if(h.status==="current")register(h.head);
-  }
-  const clean=async(file:{id:string;sha256:string;bytes:number})=>{
-    for(const candidate of current.get(file.sha256)??[]){
-      // Re-read current head after drain; never rely on a stale or deleted head.
-      const h=await store.resolve(candidate.entity);
-      if(h.status!=="current"||h.head.operation!=="put"||h.head.revisionId!==candidate.revisionId)continue;
-      const revision=h.head;
-      const blob=decodeScorePayload(revision.value).blob;
-      if(blob.sha256!==file.sha256||blob.bytes!==file.bytes)continue;
-      const temp=await expoRevisionFiles.allocate();
-      try{
-        await expoRevisionFiles.writeText(temp,canonicalJson(revision));
-        await s.provider.verifyPublishedScore(blob,revisionObjectName(revision.revisionId),await fingerprintFile(temp));
-      }finally{await expoRevisionFiles.remove(temp);}
-      if(!canContinue()||!await discoveryEnabled(s.binding))return false;
-      await client.trashImportedPdf(s.binding.rootId,inboxId,file);
-      return true;
-    }
-    return false;
-  };
-  let imported=0,attempted=0,failed=0,processed=0;
-  for(const file of await client.listImportPdfs(inboxId)){
-    if(!canContinue()||!await discoveryEnabled(s.binding))break;
-    if(!interactive&&attempted>=12)break;
-    attempted++;
-    let temp:string|undefined;
-    let success=false;
-    try{
-      if(hashes.has(file.sha256)){
-        // Previously processed originals are retried without re-uploading.
-        success=await clean(file);if(!success)failed++;
-        continue;
-      }
-      const entity={kind:"score" as const,id:"import-"+file.sha256};
-      if((await store.resolve(entity)).status!=="empty"){failed++;continue;}
-      temp=await expoRevisionFiles.allocate();
-      await client.downloadImportPdf(inboxId,file,temp,expoDriveMedia);
-      const blob=await s.blobs.publish(temp);
-      const payload=decodeScorePayload({title:file.name.replace(/\.pdf$/i,"").trim()||"Untitled score",originalFilename:file.name,favourite:false,metadata:null,blob});
-      await drain(s);
-      const existing=await store.resolve(entity);
-      if(existing.status!=="empty"){
-        if(existing.status==="current")register(existing.head);
-        success=await clean(file);if(!success)failed++;
-        continue;
-      }
-      const revision:CloudRevision={schemaVersion:1,entity,revisionId:randomUUID(),deviceId:s.device,parentRevisionIds:[],operation:"put",value:scoreWireValue(payload)};
-      await s.db.withExclusiveTransactionAsync(async tx=>{
-        await new RevisionStore(tx,s.scope).recordLocal(revision);
-      });
-      hashes.add(file.sha256);imported++;
-      await drain(s);
-      const head=await store.resolve(entity);
-      if(head.status==="current")register(head.head);
-      success=await clean(file);if(!success)failed++;
-    }catch{failed++;}finally{
-      if(success)processed++;
-      await rememberInboxResult(s.binding,{at:Date.now(),fileName:file.name,status:success?"processed":"failed",detail:success?undefined:"Import or cleanup needs review; retry sync."}).catch(()=>{});
-      if(temp)await expoRevisionFiles.remove(temp);
-    }
-  }
-  if(imported){clearCachedCatalogue();notifyCloudChanges();}
-  notifyInboxImports(processed);
-  if(failed)throw Error(`${failed} Inbox PDF(s) need review or cleanup retry; unverified originals were retained.`);
-  return imported;
+  if(enabled)throw new Error("Drive Inbox discovery is retired. Use Email Imports in the Library.");
+  const binding=await getCloudBinding();
+  if(binding)await setDiscovery(binding,false);
+  return refreshCloud();
 }
 export async function refreshCloud(connect = false): Promise<CloudView> {
-  return exclusive(async () => { const s = await openSession(connect); await drain(s); await applyScoreDeletions(s); await applySetlistDeletions(s.db,s.scope); await drain(s); await discoverPdfs(s,true); await reconcileExistingScores(s.db,s.scope,true); return view(s); });
+  return exclusive(async () => { const s = await openSession(connect); await drain(s); await applyScoreDeletions(s); await applySetlistDeletions(s.db,s.scope); await drain(s); await reconcileExistingScores(s.db,s.scope,true); return view(s); });
 }
 
 /** Explicit publish only. A competing remote edit is never overwritten. */
@@ -957,7 +851,7 @@ async function pullMissingSetlists(s:Session,canContinue:()=>boolean,limit=Infin
 /** Full-library foreground reconciliation (push and pull); selected-score publication remains separate. */
 export async function syncEntireLibrary(cancel:()=>boolean,report:(progress:BulkProgress)=>void):Promise<BulkProgress>{
  return exclusive(async()=>{
-  const s=await openSession();await drain(s);await applyScoreDeletions(s);await applySetlistDeletions(s.db,s.scope);await drain(s);await discoverPdfs(s,true,()=>!cancel());await reconcileExistingScores(s.db,s.scope,true);
+  const s=await openSession();await drain(s);await applyScoreDeletions(s);await applySetlistDeletions(s.db,s.scope);await drain(s);await reconcileExistingScores(s.db,s.scope,true);
   const store=new RevisionStore(s.db,s.scope);
   const initial=await view(s);
   const total=initial.local.length+initial.remote.filter(x=>!initial.local.some(y=>y.cloudId===x.id)).length+initial.localSetlists.length+initial.remoteSetlists.filter(x=>!initial.localSetlists.some(y=>y.cloudId===x.id)).length;
@@ -1019,7 +913,6 @@ export async function runAutomaticSync(canContinue:()=>boolean):Promise<void>{
     await drain(s);
     const scoreDeletionResult=await applyScoreDeletions(s);status.changed+=scoreDeletionResult.changed;status.needsReview+=scoreDeletionResult.needsReview;
     const deletionResult=await applySetlistDeletions(s.db,s.scope);status.changed+=deletionResult.changed;status.needsReview+=deletionResult.needsReview;
-    try{status.changed+=await discoverPdfs(s,false,canContinue);}catch{discoveryAuthorization=undefined;status.needsReview++;}
     status.changed+=await reconcileExistingScores(s.db,s.scope);
     const keepGoing=()=>canContinue();
     await pullMissingScores(s,keepGoing,12,(changed,error)=>{status.changed+=changed;if(error)status.needsReview++;});

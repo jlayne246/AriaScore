@@ -13,12 +13,8 @@ export async function authorizeGoogleDrive(): Promise<string> {
   return native.authorize();
 }
 
-export const driveDiscoveryAvailable = () => typeof native?.authorizeDiscovery === "function";
-export async function authorizeDriveDiscovery(interactive = true): Promise<string> {
-  if (!native?.authorizeDiscovery) throw new Error("Automatic PDF discovery requires a new Android build.");
-  if (!interactive) {
-    if (!native.refreshDiscovery) throw new Error("Discovery authorization needs a native update.");
-    return native.refreshDiscovery();
-  }
-  return native.authorizeDiscovery();
+// Do not expose the old native discovery authorization through JavaScript.
+export const driveDiscoveryAvailable = ():boolean => false;
+export async function authorizeDriveDiscovery(_interactive = true): Promise<string> {
+  throw new Error("Drive Inbox discovery is retired.");
 }

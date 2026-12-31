@@ -40,5 +40,12 @@ jobs:
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
+      - name: Establish dedicated diagnostic channel and branch
+        run: |
+          set -e
+          eas branch:view diagnostic-email --json || eas branch:create diagnostic-email --non-interactive
+          eas channel:view diagnostic-email --json || eas channel:create diagnostic-email --non-interactive
+          eas channel:edit diagnostic-email --branch diagnostic-email --non-interactive
+          eas channel:view diagnostic-email --json
       - name: Publish Android diagnostic JavaScript and assets only
-        run: eas update --channel diagnostic-email --platform android --environment preview --message "Diagnostic ${GITHUB_SHA:0:12}" --non-interactive
+        run: eas update --branch diagnostic-email --platform android --environment preview --message "Diagnostic ${GITHUB_SHA:0:12}" --non-interactive

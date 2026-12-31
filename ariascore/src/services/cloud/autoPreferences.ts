@@ -7,5 +7,6 @@ export interface AutoStatus{at:number;checked:number;changed:number;needsReview:
 export async function saveAutoStatus(s:Scope,status:AutoStatus){await AsyncStorage.setItem(key(s)+":status",JSON.stringify(status));}
 export async function readAutoStatus(s:Scope):Promise<AutoStatus|undefined>{const raw=await AsyncStorage.getItem(key(s)+":status");return raw?JSON.parse(raw) as AutoStatus:undefined;}
 
-export async function discoveryEnabled(s:Scope):Promise<boolean>{return (await AsyncStorage.getItem(key(s)+":discovery"))==="true";}
-export async function setDiscovery(s:Scope,enabled:boolean):Promise<void>{await AsyncStorage.setItem(key(s)+":discovery",String(enabled));}
+// Old stored true values never reactivate retired Drive Inbox discovery.
+export async function discoveryEnabled(_s:Scope):Promise<boolean>{return false;}
+export async function setDiscovery(s:Scope,enabled:boolean):Promise<void>{if(enabled)throw new Error("Drive Inbox discovery is retired.");await AsyncStorage.setItem(key(s)+":discovery","false");}

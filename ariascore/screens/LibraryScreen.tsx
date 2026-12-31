@@ -59,6 +59,8 @@ import {
 
 import MusicItemCard from "../components/MusicItemCard";
 import BulkCloudUploadModal from "../components/settings/BulkCloudUploadModal";
+import EmailImportModal from "../components/library/EmailImportModal";
+import {emailImportAvailable} from "../components/settings/EmailImportLabSection";
 import { subscribeCloudChanges, readCachedCloudView, refreshCloud, downloadCloudScore, removeScoreDownload, deleteCloudScoreEverywhere, resolveScoreIdentityDetails, publishLocalScore, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
 import { mergeCloudCatalogue, filterCloudAvailability, type CloudAvailability } from "../utils/library/cloudCatalogue";
 import LibraryScoreExportModal from "../components/library/LibraryScoreExportModal";
@@ -160,6 +162,7 @@ const LibraryScreen = () => {
 
   const [cloudView,setCloudView]=useState<CloudView|null>(null);
   const [cloudBusy,setCloudBusy]=useState(false);
+  const [emailImportOpen,setEmailImportOpen]=useState(false);
   const [bulkSelection,setBulkSelection]=useState(false);
   const [selectedCloudIds,setSelectedCloudIds]=useState<Set<string>>(new Set());
   const [bulkOpen,setBulkOpen]=useState(false);
@@ -558,7 +561,7 @@ const LibraryScreen = () => {
   // Import
   // -----------------------------
 
-  const handleImport = async () => {
+  const handleLocalImport = async () => {
     try {
       const file =
         await UploadLocalPDF();
@@ -591,6 +594,15 @@ const LibraryScreen = () => {
         "Unable to import the selected PDF."
       );
     }
+  };
+
+  const handleImport = () => {
+    if(!emailImportAvailable){void handleLocalImport();return;}
+    AppAlert.alert("Import score","Choose where to import a PDF from.",[
+      {text:"Cancel",style:"cancel"},
+      {text:"Files",onPress:()=>{void handleLocalImport();}},
+      {text:"Email imports",onPress:()=>setEmailImportOpen(true)},
+    ]);
   };
 
   // -----------------------------
@@ -1299,6 +1311,8 @@ const LibraryScreen = () => {
           </View>
         </View>
       </View>
+
+      {emailImportOpen&&<EmailImportModal onClose={()=>setEmailImportOpen(false)} onImported={()=>{void loadMusic();}}/>}
 
       {showDeleteForm &&
         deletedMusicId != null && (
