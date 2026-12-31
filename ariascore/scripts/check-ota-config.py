@@ -37,7 +37,7 @@ for name, variant, channel in [
     ("production-apk", "production", "production"),
     ("ios-simulator", "preview", "preview"),
     ("development", "development", None),
-    ("diagnostic", "diagnostic", None),
+    ("diagnostic", "diagnostic", "diagnostic-email"),
 ]:
     if name == "diagnostic" and name not in profiles:
         continue
@@ -48,15 +48,27 @@ for name, variant, channel in [
     require(config["updates"]["enabled"] is (channel is not None), f"{name}: wrong update state")
     require(profile.get("channel") == channel, f"{name}: wrong EAS channel")
     if channel:
-        require(profile.get("environment") == channel, f"{name}: wrong EAS environment")
+        expected_environment = "preview" if name == "diagnostic" else channel
+        require(profile.get("environment") == expected_environment, f"{name}: wrong EAS environment")
 
 preview = configs["preview"]
 runtime = preview["runtimeVersion"]
 project_id = preview["extra"]["eas"]["projectId"]
 url = f"https://u.expo.dev/{project_id}"
 require(isinstance(runtime, str) and bool(runtime.strip()), "runtime must be a nonempty explicit string")
+diagnostic_runtime = "2.0.0-diagnostic-email.1"
 for name, config in configs.items():
-    require(config["runtimeVersion"] == runtime, f"{name}: runtime differs")
+    expected_runtime = diagnostic_runtime if name == "diagnostic" else runtime
+    require(config["runtimeVersion"] == expected_runtime, f"{name}: runtime differs")
+    if name == "diagnostic":
+        require(diagnostic_runtime != runtime, "diagnostic runtime must be isolated")
+        require(config["updates"].get("requestHeaders") == {"expo-channel-name": "diagnostic-email"},
+                "diagnostic: incorrect OTA request headers")
+        require(config["android"]["package"] == "com.jlayne246.ariascore.diagnostic",
+                "diagnostic: incorrect Android package")
+    else:
+        require(config["updates"].get("requestHeaders", {}).get("expo-channel-name") != "diagnostic-email",
+                f"{name}: unexpectedly uses the diagnostic channel")
     require(config["updates"]["url"] == url, f"{name}: wrong update URL")
 
 manifest = ET.parse(ANDROID / "src/main/AndroidManifest.xml").getroot()
@@ -76,11 +88,33 @@ require(resource is not None and resource.text == runtime, "Android runtime diff
 require(resource.get("translatable") == "false", "Android runtime must not be translated")
 
 gradle = (ANDROID / "build.gradle").read_text()
-for block, enabled in [("defaultConfig", "false"), ("preview", "true"), ("production", "true")]:
+flags = [("defaultConfig", "false"), ("preview", "true"), ("production", "true")]
+if "diagnostic" in configs:
+    flags.append(("diagnostic", "true"))
+for block, enabled in flags:
     match = re.search(r"\b" + block + r"\s*\{([^{}]*)", gradle)
     require(match and re.search(
         r'manifestPlaceholders\["otaUpdatesEnabled"\]\s*=\s*"' + enabled + '"', match[1]
     ), f"Android {block}: incorrect OTA flag")
+
+if "diagnostic" in configs:
+    overlay = ANDROID / "src/diagnostic"
+    diagnostic_resources = ET.parse(overlay / "res/values/strings.xml").getroot()
+    diagnostic_resource = diagnostic_resources.find("./string[@name='expo_runtime_version']")
+    require(diagnostic_resource is not None and diagnostic_resource.text == diagnostic_runtime,
+            "Android diagnostic runtime differs")
+    require(diagnostic_resource.get("translatable") == "false",
+            "Android diagnostic runtime must not be translated")
+    diagnostic_manifest = ET.parse(overlay / "AndroidManifest.xml").getroot()
+    diagnostic_headers = {
+        entry.get(NS + "name"): entry.get(NS + "value")
+        for entry in diagnostic_manifest.findall("./application/meta-data")
+    }
+    require(json.loads(diagnostic_headers.get(prefix + "UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY", "{}"))
+            == {"expo-channel-name": "diagnostic-email"},
+            "Android diagnostic channel header differs")
+    require(re.search(r"\bdiagnostic\s*\{[^{}]*applicationId\s+['\"]com\.jlayne246\.ariascore\.diagnostic['\"]", gradle),
+            "Android diagnostic package differs")
 
 plist_path = ROOT / "ios/AriaScorePreview/Supporting/Expo.plist"
 with plist_path.open("rb") as file:
