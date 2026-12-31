@@ -15,6 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Alert } from "react-native";
 
 import CloudLibrarySection from "../components/settings/CloudLibrarySection";
+import EmailImportLabSection from "../components/settings/EmailImportLabSection";
 import { useAppTheme } from "../utils/theme/useAppTheme";
 import { ThemePreference } from "../utils/theme/types";
 
@@ -158,6 +159,7 @@ const SettingsScreen = () => {
       </SettingsSection>
 
       <CloudLibrarySection />
+      <EmailImportLabSection />
 
       <SettingsSection title="Reading">
         <SettingsToggleRow

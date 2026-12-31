@@ -1,0 +1,72 @@
+name: Combined AriaScore diagnostic APK
+on:
+  push:
+    branches: [diagnostic/drive-file-only]
+permissions:
+  contents: read
+jobs:
+  android:
+    # Only explicitly requested builds; no Expo EAS invocation.
+    if: ${{ github.ref == 'refs/heads/diagnostic/drive-file-only' && contains(github.event.head_commit.message, '[diagnostic-email-apk]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: ariascore-combined-diagnostic
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: ariascore
+    env:
+      CI: 'true'
+      APP_VARIANT: diagnostic
+      APP_VERSION: '2.0.0'
+      EXPO_PUBLIC_BUILD_MODE: preview
+      EXPO_PUBLIC_EMAIL_IMPORT_API_URL: https://ariascore-email-import-lab.layneinteractive.workers.dev
+      USE_DEV_CLIENT: 'false'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ariascore/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK command-line tools and required packages
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37 build-tools;36.0.0'
+      - name: Verify Android SDK tools
+        run: |
+          command -v sdkmanager
+          sdkmanager --version
+          test -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/platforms/android-37"
+          test -x "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/36.0.0/apksigner"
+      - run: npm ci
+      - run: npx --no-install tsc --noEmit
+      - run: npm test -- --ci --runInBand
+      - name: Assemble isolated ARM64 diagnostic APK (local Gradle, no EAS)
+        working-directory: ariascore/android
+        run: |
+          test -f app/debug.keystore
+          bash gradlew :app:assembleDiagnosticRelease -PreactNativeArchitectures=arm64-v8a --max-workers=2 --no-parallel --no-daemon --stacktrace
+      - name: Check APK signature and publish signing fingerprint
+        working-directory: ariascore/android
+        run: |
+          set -o pipefail
+          apk=app/build/outputs/apk/diagnostic/release/app-diagnostic-release.apk
+          test -s "$apk"
+          "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | tee diagnostic-signing.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ariascore-combined-diagnostic-arm64
+          path: |
+            ariascore/android/app/build/outputs/apk/diagnostic/release/app-diagnostic-release.apk
+            ariascore/android/diagnostic-signing.txt
+          if-no-files-found: error
+          retention-days: 7
