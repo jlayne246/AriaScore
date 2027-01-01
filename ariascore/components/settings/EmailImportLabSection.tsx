@@ -49,9 +49,9 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
    const mailbox=await client.mailbox();
    if(!mailbox.verified){if(alive.current)setStatus("Verification pending. Send the verification email, then check again.");return;}
    if(connectedKey!==key.trim()||pendingEnrollment||!saved)await persist(key.trim());
-   if(alive.current){setEnrollment(undefined);setManual(true);}
+   if(alive.current)setEnrollment(undefined);
    const next=await client.list();
-   if(alive.current)setInbox(next);
+   if(alive.current){setInbox(next);setManual(false);}
   }catch(e){if(alive.current)setStatus(e instanceof Error?e.message:"Email import failed.");}
   finally{locked.current=false;if(alive.current)setBusy(false);onBusyChange?.(false);}
  };
@@ -66,15 +66,18 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
      if(cancelled)return;
      if(restored&&!connectedKey){connectedKey=restored.token;pendingEnrollment=restored.enrollment;}
      if(restored&&restored.token===connectedKey)setSaved(true);
-     if(connectedKey){setToken(connectedKey);setEnrollment(pendingEnrollment);setManual(!pendingEnrollment);}
+     if(connectedKey){setToken(connectedKey);setEnrollment(pendingEnrollment);setManual(false);}
     }
    }catch{
     if(!cancelled)setStatus("Could not restore saved mailbox. Connect using your private access key, or forget the saved mailbox.");
    }finally{
     locked.current=false;
-    if(!cancelled){setLoading(false);setBusy(false);onBusyChange?.(false);}
    }
-   if(!cancelled&&connectedKey)void run(undefined,connectedKey);
+   if(cancelled)return;
+   // Keep the restoration screen mounted until the saved key has been authenticated
+   // and the inbox has loaded. Never route automatic restores through manual entry.
+   try{if(connectedKey)await run(undefined,connectedKey);}
+   finally{if(!cancelled){setLoading(false);setBusy(false);onBusyChange?.(false);}}
   })();
   return()=>{cancelled=true;alive.current=false;};
  },[]);
@@ -122,11 +125,12 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
  ]);
  const fieldStyle={borderWidth:1,borderColor:colors.border,borderRadius:10,padding:12,color:colors.text};
  const primaryStyle={flexDirection:"row" as const,gap:8,alignItems:"center" as const,justifyContent:"center" as const,padding:12,backgroundColor:colors.accent,borderRadius:10};
- const dynamic=!!enrollment||!!inbox?.address.match(/^import\+[a-f0-9]{32}@/);
- if(loading)return <View style={{padding:16,gap:10}}><ActivityIndicator color={colors.accent}/><Text style={{color:colors.secondaryText}}>Restoring mailbox…</Text></View>;
+ const needsReconnect=!inbox&&!enrollment&&!manual&&!!token.trim()&&token===connectedKey;
+ const dynamic=!!enrollment||!!inbox?.address.match(/^import\+[a-f0-9]{32}@/)||needsReconnect;
+ if(loading)return <View style={{padding:16,gap:10}}><ActivityIndicator color={colors.accent}/><Text style={{color:colors.secondaryText}}>Connecting to your inbox…</Text></View>;
  return <View style={{gap:14,padding:16}}>
    <Text style={{color:colors.secondaryText,lineHeight:19}}>Send PDFs from your configured email account. Files are removed from the server after import or expire after seven days.</Text>
-   {!inbox&&!enrollment&&!manual&&<>
+   {!inbox&&!enrollment&&!manual&&!needsReconnect&&<>
     <Text style={{color:colors.text,fontWeight:"700",fontSize:16}}>Create your import inbox</Text>
     <TextInput value={sender} onChangeText={setSender} editable={!busy} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="Your sending email address" placeholderTextColor={colors.secondaryText} style={fieldStyle}/>
     <TextInput value={invite} onChangeText={setInvite} editable={!busy} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="Private beta invitation" placeholderTextColor={colors.secondaryText} style={fieldStyle}/>
@@ -136,6 +140,12 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
     <TouchableOpacity disabled={busy} onPress={()=>setManual(true)}><Text style={{color:colors.accent}}>Connect an existing mailbox</Text></TouchableOpacity>
     {!!status&&mailboxStorageAvailable&&<TouchableOpacity disabled={busy} onPress={()=>void forget()}><Text style={{color:colors.accent}}>Forget saved mailbox on this device</Text></TouchableOpacity>}
    </>}
+   {needsReconnect&&<View style={{gap:10,padding:14,backgroundColor:colors.surfaceSecondary,borderRadius:12}}>
+    <Text style={{color:colors.text,fontWeight:"700"}}>Mailbox connection</Text>
+    <Text style={{color:colors.secondaryText}}>Your existing mailbox is remembered. Retry to reconnect, or forget the connection on this device.</Text>
+    <TouchableOpacity disabled={busy} onPress={()=>void run(undefined,connectedKey)} style={{...primaryStyle,opacity:busy?0.5:1}}>{busy&&<ActivityIndicator color={colors.onAccent}/>}<Text style={{color:colors.onAccent,fontWeight:"600"}}>Retry connection</Text></TouchableOpacity>
+    <TouchableOpacity disabled={busy} onPress={()=>void forget()}><Text style={{color:colors.accent}}>Forget mailbox on this device</Text></TouchableOpacity>
+   </View>}
    {enrollment&&!inbox&&<View style={{gap:10,padding:14,backgroundColor:colors.surfaceSecondary,borderRadius:12}}>
     <Text style={{color:colors.text,fontWeight:"700"}}>Verify your sending address</Text>
     <Text style={{color:colors.secondaryText}}>Send a blank email from the address you entered to this one-time address. Any subject is accepted. Expires at {new Date(enrollment.expiresAt).toLocaleString()}.</Text>
