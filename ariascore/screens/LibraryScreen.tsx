@@ -284,7 +284,7 @@ const LibraryScreen = () => {
     useCallback(() => {
       void loadMusic();
       const offCloud=subscribeCloudChanges(()=>{void loadMusic();});
-      const offEmail=subscribeEmailImportResults(()=>{void loadMusic();});
+      const offEmail=subscribeEmailImportResults(result=>{if(result.processed>0)void loadMusic();});
       return ()=>{offCloud();offEmail();};
     }, [loadMusic])
   );

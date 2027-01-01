@@ -7,7 +7,15 @@ import {importEmailPdf} from "./localImport";
 const preference="ariascore.email-import.automatic.v1";
 const endpoint=process.env.EXPO_PUBLIC_EMAIL_IMPORT_API_URL;
 export async function automaticEmailImportsEnabled(){return await AsyncStorage.getItem(preference)==="true";}
-export async function setAutomaticEmailImports(enabled:boolean){await AsyncStorage.setItem(preference,String(enabled));}
+const requests=new Set<()=>void>();
+export function requestAutomaticEmailImport(){for(const listener of requests)try{listener();}catch{}}
+export function subscribeAutomaticEmailImportRequest(listener:()=>void){
+ requests.add(listener);return ()=>{requests.delete(listener);};
+}
+export async function setAutomaticEmailImports(enabled:boolean){
+ await AsyncStorage.setItem(preference,String(enabled));
+ if(enabled)requestAutomaticEmailImport();
+}
 
 let busy=false;
 export function tryEmailOperation():undefined|(()=>void){
@@ -34,9 +42,8 @@ export async function processPending(client:EmailImportClient,safe:()=>boolean,i
  }
  return result;
 }
-let lastCheck=0;
 export async function runAutomaticEmailImports(safe:()=>boolean):Promise<"busy"|"done">{
- if(!ENABLE_INTERNAL_FEATURES||!endpoint||!safe()||Date.now()-lastCheck<30000)return "done";
+ if(!ENABLE_INTERNAL_FEATURES||!endpoint||!safe())return "done";
  const release=tryEmailOperation();
  if(!release)return "busy";
  let result:Result|undefined;
@@ -45,9 +52,11 @@ export async function runAutomaticEmailImports(safe:()=>boolean):Promise<"busy"|
   const record=await loadMailbox(endpoint);
   if(!record||record.enrollment||!safe())return "done";
   const client=createEmailImportClient(endpoint,record.token);
-  lastCheck=Date.now();
   if(!(await client.mailbox()).verified||!safe())return "done";
   result=await processPending(client,safe);
+ }catch{
+  // No sensitive endpoint, token, or attachment information in diagnostics.
+  result={imported:0,processed:0,failed:1};
  }finally{
   release();
   if(result&&(result.processed||result.failed))for(const listener of listeners)try{listener(result);}catch{}

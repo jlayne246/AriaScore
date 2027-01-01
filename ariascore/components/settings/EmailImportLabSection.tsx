@@ -6,7 +6,7 @@ import SettingsSection from "./SettingsSection";
 import {createEmailImportClient,enrollEmailMailbox,type EmailEnrollment,type EmailInbox,type EmailImportItem} from "../../src/services/emailImport/client";
 import {importEmailPdf} from "../../src/services/emailImport/localImport";
 import {clearMailbox,loadMailbox,mailboxStorageAvailable,saveMailbox} from "../../src/services/emailImport/mailboxStorage";
-import {automaticEmailImportsEnabled,setAutomaticEmailImports,tryEmailOperation,subscribeEmailImportResults} from "../../src/services/emailImport/automaticImport";
+import {automaticEmailImportsEnabled,setAutomaticEmailImports,tryEmailOperation,subscribeEmailImportResults,requestAutomaticEmailImport} from "../../src/services/emailImport/automaticImport";
 import {ENABLE_INTERNAL_FEATURES} from "../../config/build";
 
 const endpoint=process.env.EXPO_PUBLIC_EMAIL_IMPORT_API_URL;
@@ -87,7 +87,14 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
   })();
   return()=>{cancelled=true;alive.current=false;};
  },[]);
- useEffect(()=>subscribeEmailImportResults(()=>{if(connectedKey&&!locked.current)void run(undefined,connectedKey);}),[]);
+ useEffect(()=>subscribeEmailImportResults(result=>{
+  if(!connectedKey||locked.current)return;
+  // Don't refresh an unchanged inbox on every failed network request.
+  if(result.processed>0)void run(undefined,connectedKey).then(()=>{
+    if(result.failed&&alive.current)setStatus("Some automatic imports could not finish. Pending files will be retried.");
+  });
+  else if(result.failed&&alive.current)setStatus("Automatic import could not finish. Pending files will be retried.");
+ }),[]);
  if(!emailImportAvailable)return null;
  const disconnect=async()=>{
   await setAutomaticEmailImports(false);
@@ -178,13 +185,13 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
      {inbox.subjectCode&&<><Text style={{color:colors.secondaryText,fontSize:12}}>Required email subject (copy exactly)</Text><Text selectable style={{color:colors.text,fontWeight:"600"}}>{inbox.subjectCode}</Text></>}
      <TouchableOpacity disabled={busy} onPress={()=>void forget()} accessibilityRole="button" style={{alignSelf:"flex-start",paddingVertical:6}}><Text style={{color:colors.accent}}>Forget mailbox on this device</Text></TouchableOpacity>
    </View>}
-   {(inbox||enrollment||manual)&&<TouchableOpacity accessibilityRole="button" disabled={busy||!token.trim()} onPress={()=>void run()} style={{flexDirection:"row",gap:8,alignItems:"center",justifyContent:"center",padding:12,backgroundColor:colors.accent,borderRadius:10,opacity:busy||!token.trim()?0.5:1}}>
+   {(inbox||enrollment||manual)&&<TouchableOpacity accessibilityRole="button" disabled={busy||!token.trim()} onPress={()=>{void run().then(()=>{if(inbox&&automatic)requestAutomaticEmailImport();});}} style={{flexDirection:"row",gap:8,alignItems:"center",justifyContent:"center",padding:12,backgroundColor:colors.accent,borderRadius:10,opacity:busy||!token.trim()?0.5:1}}>
     {busy?<ActivityIndicator color={colors.onAccent}/>:<Ionicons name={inbox?"refresh":"mail-outline"} size={20} color={colors.onAccent}/>}
     <Text style={{color:colors.onAccent,fontWeight:"600"}}>{inbox?"Refresh inbox":enrollment?"Check verification":"Connect mailbox"}</Text>
    </TouchableOpacity>}
    {dynamic&&<View style={{gap:7}}><Text style={{color:colors.secondaryText,fontSize:12}}>{saved?"Your mailbox is saved securely on this device. Keep a private backup of your access key to connect another device or recover after reinstalling. Never send it by email.":"Your mailbox key is held in memory. Save it privately in your password manager before closing the app. Never send it by email."}</Text><TouchableOpacity disabled={busy} onPress={()=>setReveal(!reveal)}><Text style={{color:colors.accent}}>{reveal?"Hide private access key":"Show private access key"}</Text></TouchableOpacity>{reveal&&<Text selectable style={{color:colors.text}}>{token}</Text>}{inbox&&<TouchableOpacity disabled={busy} onPress={revoke}><Text style={{color:colors.accent}}>Delete mailbox</Text></TouchableOpacity>}</View>}
    {inbox&&saved&&<View style={{flexDirection:"row",gap:12,alignItems:"center"}}>
-    <View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Automatically import PDFs</Text><Text style={{color:colors.secondaryText,fontSize:12}}>Import new scores when AriaScore opens or returns to the foreground, outside the reader.</Text></View>
+    <View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Automatically import PDFs</Text><Text style={{color:colors.secondaryText,fontSize:12}}>Import new scores while AriaScore is open, outside the reader.</Text></View>
     <Switch accessibilityLabel="Automatically import PDFs" value={automatic} disabled={busy} onValueChange={value=>{void (async()=>{const release=tryEmailOperation();if(!release){setStatus("Email imports are already running. Try again shortly.");return;}locked.current=true;setBusy(true);try{await setAutomaticEmailImports(value);if(alive.current)setAutomatic(value);}catch{if(alive.current)setStatus("Could not save automatic import preference.");}finally{release();locked.current=false;if(alive.current)setBusy(false);}})();}}/>
    </View>}
    {inbox&&<>

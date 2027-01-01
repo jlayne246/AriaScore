@@ -170,8 +170,16 @@ const DashboardScreen = () => {
       setLoadError(null);
 
       try {
-        const data =
-          await getDashboardData();
+        // An import or cloud sync may briefly hold an exclusive SQLite write lock.
+        // Retry transient lock contention without showing a misleading error banner.
+        let data:DashboardData;
+        try{data=await getDashboardData();}
+        catch(error){
+          if(!/database is locked|database table is locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(String(error)))throw error;
+          await new Promise(resolve=>setTimeout(resolve,300));
+          if(requestId!==loadRequestRef.current)return;
+          data=await getDashboardData();
+        }
 
         // Ignore obsolete requests,
         // including requests completed
@@ -225,7 +233,7 @@ const DashboardScreen = () => {
         false;
 
       void loadDashboard("focus");
-      const offEmail=subscribeEmailImportResults(()=>{void loadDashboard("focus");});
+      const offEmail=subscribeEmailImportResults(result=>{if(result.processed>0)void loadDashboard("focus");});
 
       return () => {
         offEmail();
@@ -746,15 +754,14 @@ const DashboardScreen = () => {
               <Ionicons
                 name="alert-circle-outline"
                 size={22}
-                color={colors.onDanger}
+                color={colors.text}
               />
 
               <Text
                 style={[
                   styles.errorBannerText,
                   {
-                    color:
-                      colors.onDanger,
+                    color: colors.text,
                   },
                 ]}
               >
