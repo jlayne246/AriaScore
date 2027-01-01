@@ -126,7 +126,7 @@ export default ({ config }) => {
     },
 
     // The diagnostic native scope and build must never accept normal updates.
-    runtimeVersion: appVariant === "diagnostic" ? "2.0.0-diagnostic-email.1" : "2.0.0-cloud.4",
+    runtimeVersion: appVariant === "diagnostic" ? "2.0.0-diagnostic-email.2" : "2.0.0-cloud.4",
 
     updates: {
       ...config.updates,

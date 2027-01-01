@@ -56,7 +56,7 @@ runtime = preview["runtimeVersion"]
 project_id = preview["extra"]["eas"]["projectId"]
 url = f"https://u.expo.dev/{project_id}"
 require(isinstance(runtime, str) and bool(runtime.strip()), "runtime must be a nonempty explicit string")
-diagnostic_runtime = "2.0.0-diagnostic-email.1"
+diagnostic_runtime = "2.0.0-diagnostic-email.2"
 for name, config in configs.items():
     expected_runtime = diagnostic_runtime if name == "diagnostic" else runtime
     require(config["runtimeVersion"] == expected_runtime, f"{name}: runtime differs")

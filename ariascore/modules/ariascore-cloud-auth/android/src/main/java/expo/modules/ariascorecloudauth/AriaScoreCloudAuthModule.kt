@@ -91,6 +91,15 @@ class AriaScoreCloudAuthModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("AriaScoreCloudAuth")
+    AsyncFunction("readEmailMailbox") {
+      MailboxCredentialVault(requireNotNull(appContext.reactContext)).read()
+    }
+    AsyncFunction("writeEmailMailbox") { value: String ->
+      MailboxCredentialVault(requireNotNull(appContext.reactContext)).write(value)
+    }
+    AsyncFunction("clearEmailMailbox") {
+      MailboxCredentialVault(requireNotNull(appContext.reactContext)).clear()
+    }
     AsyncFunction("authorize") { promise: Promise -> authorize(driveScope, promise) }.runOnQueue(Queues.MAIN)
     AsyncFunction("authorizeDiscovery") { promise: Promise -> authorize(inboxScope, promise) }.runOnQueue(Queues.MAIN)
     AsyncFunction("refreshDiscovery") { promise: Promise -> authorize(inboxScope, promise, false) }.runOnQueue(Queues.MAIN)

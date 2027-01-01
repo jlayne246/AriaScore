@@ -74,7 +74,7 @@ jobs:
           "$aapt" dump --values resources "$apk" > diagnostic-resources.txt
           grep -F 'expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY' diagnostic-manifest.txt
           grep -F 'diagnostic-email' diagnostic-manifest.txt
-          grep -F '2.0.0-diagnostic-email.1' diagnostic-resources.txt
+          grep -F '2.0.0-diagnostic-email.2' diagnostic-resources.txt
           grep -A 1 -F 'expo.modules.updates.ENABLED' diagnostic-manifest.txt | grep -E '0xffffffff|true'
       - uses: actions/upload-artifact@v7
         with:
