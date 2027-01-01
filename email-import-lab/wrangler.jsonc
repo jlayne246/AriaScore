@@ -7,7 +7,8 @@
   "vars": {
     "IMPORT_DOMAIN": "layneinteractive.com",
     "SELF_SERVICE_ENABLED": "true",
-    "OPEN_ENROLLMENT_ENABLED": "true"
+    "OPEN_ENROLLMENT_ENABLED": "false",
+    "ACCOUNT_AUTH_ENABLED": "false"
   },
   "r2_buckets": [
     {

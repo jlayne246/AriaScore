@@ -1,4 +1,5 @@
 import PostalMime from "postal-mime";
+import {accountEnabled,authenticateAccount,accountMailbox,claimMailbox,readClaim} from "./account.mjs";
 import {enroll,lookupToken,isDynamicRecipient,handleDynamic,reserve,revoke,cleanupEnrollment,candidate} from "./enrollment.mjs";
 
 export const MAX_PDF = 10 * 1024 * 1024;
@@ -101,10 +102,25 @@ export async function receive(message,env,stage=()=>{}){
   }
 }
 export async function api(request,env){
-  const path=new URL(request.url).pathname;
-  if(request.method==="POST"&&path==="/v1/enrollment")return enroll(request,env);
-  const box=await authenticate(request,env);
-  if(!box)return json({error:"Unauthorized"},401);
+  let path=new URL(request.url).pathname;
+  let box;
+  if(path.startsWith("/v2/")){
+    if(!accountEnabled(env))return json({error:"Account access disabled"},503);
+    const account=await authenticateAccount(request,env);
+    if(!account)return json({error:"Unauthorized"},401);
+    if(path==="/v2/mailbox/claim"&&request.method==="POST"){
+      const claimed=await claimMailbox(account.uid,await readClaim(request),env);
+      if(!claimed)return json({error:"Mailbox cannot be linked"},409);
+      return json({address:recipientOf(claimed,env),verified:true},201);
+    }
+    box=await accountMailbox(account.uid,env);
+    if(!box)return json({error:"No linked mailbox"},404);
+    path=path.replace(/^\/v2\//,"/v1/");
+  }else{
+    if(request.method==="POST"&&path==="/v1/enrollment")return enroll(request,env);
+    box=await authenticate(request,env);
+    if(!box)return json({error:"Unauthorized"},401);
+  }
   if(path==="/v1/mailbox"&&request.method==="GET")return json({address:recipientOf(box,env),verified:!box.dynamic||box.verified});
   if(path==="/v1/mailbox"&&request.method==="DELETE"&&box.dynamic){
     await revoke(box,env);
