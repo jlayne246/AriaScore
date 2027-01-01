@@ -1,11 +1,12 @@
 import React,{useEffect,useRef,useState} from "react";
-import {ActivityIndicator,Alert,Linking,Text,TextInput,TouchableOpacity,View} from "react-native";
+import {ActivityIndicator,Alert,Linking,Switch,Text,TextInput,TouchableOpacity,View} from "react-native";
 import {Ionicons} from "@expo/vector-icons";
 import {useAppTheme} from "../../utils/theme/useAppTheme";
 import SettingsSection from "./SettingsSection";
 import {createEmailImportClient,enrollEmailMailbox,type EmailEnrollment,type EmailInbox,type EmailImportItem} from "../../src/services/emailImport/client";
 import {importEmailPdf} from "../../src/services/emailImport/localImport";
 import {clearMailbox,loadMailbox,mailboxStorageAvailable,saveMailbox} from "../../src/services/emailImport/mailboxStorage";
+import {automaticEmailImportsEnabled,setAutomaticEmailImports,tryEmailOperation,subscribeEmailImportResults} from "../../src/services/emailImport/automaticImport";
 import {ENABLE_INTERNAL_FEATURES} from "../../config/build";
 
 const endpoint=process.env.EXPO_PUBLIC_EMAIL_IMPORT_API_URL;
@@ -20,6 +21,8 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
  const [enrollment,setEnrollment]=useState(pendingEnrollment);
  const [sender,setSender]=useState("");
  const [invite,setInvite]=useState("");
+ const [needsInvite,setNeedsInvite]=useState(false);
+ const [automatic,setAutomatic]=useState(false);
  const [manual,setManual]=useState(false);
  const [reveal,setReveal]=useState(false);
  const [busy,setBusy]=useState(false);
@@ -39,6 +42,7 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
  };
  const run=async(item?:EmailImportItem,key=token)=>{
   if(!endpoint||locked.current||!key.trim())return;
+  const release=tryEmailOperation();if(!release){setStatus("Email imports are already running. Try again shortly.");return;}
   locked.current=true;setBusy(true);onBusyChange?.(true);setStatus("");
   try{
    const client=createEmailImportClient(endpoint,key.trim());
@@ -53,7 +57,7 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
    const next=await client.list();
    if(alive.current){setInbox(next);setManual(false);}
   }catch(e){if(alive.current)setStatus(e instanceof Error?e.message:"Email import failed.");}
-  finally{locked.current=false;if(alive.current)setBusy(false);onBusyChange?.(false);}
+  finally{release();locked.current=false;if(alive.current)setBusy(false);onBusyChange?.(false);}
  };
  useEffect(()=>{
   alive.current=true;
@@ -63,6 +67,8 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
    try{
     if(endpoint&&emailImportAvailable){
      const restored=await loadMailbox(endpoint);
+     const auto=await automaticEmailImportsEnabled();
+     if(!cancelled)setAutomatic(auto);
      if(cancelled)return;
      if(restored&&!connectedKey){connectedKey=restored.token;pendingEnrollment=restored.enrollment;}
      if(restored&&restored.token===connectedKey)setSaved(true);
@@ -81,28 +87,32 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
   })();
   return()=>{cancelled=true;alive.current=false;};
  },[]);
+ useEffect(()=>subscribeEmailImportResults(()=>{if(connectedKey&&!locked.current)void run(undefined,connectedKey);}),[]);
  if(!emailImportAvailable)return null;
  const disconnect=async()=>{
+  await setAutomaticEmailImports(false);
   await clearMailbox();
   connectedKey="";pendingEnrollment=undefined;
-  if(alive.current){setEnrollment(undefined);setToken("");setInbox(undefined);setStatus("");setReveal(false);setManual(false);setSaved(false);}
+  if(alive.current){setEnrollment(undefined);setToken("");setInbox(undefined);setStatus("");setReveal(false);setManual(false);setSaved(false);setAutomatic(false);}
  };
  const forget=async()=>{
   if(locked.current)return;
+  const release=tryEmailOperation();if(!release){setStatus("Email imports are already running. Try again shortly.");return;}
   locked.current=true;setBusy(true);onBusyChange?.(true);
   try{await disconnect();}
   catch{if(alive.current)setStatus("Could not remove the saved mailbox from this device. Please retry.");}
-  finally{locked.current=false;if(alive.current)setBusy(false);onBusyChange?.(false);}
+  finally{release();locked.current=false;if(alive.current)setBusy(false);onBusyChange?.(false);}
  };
  const create=async()=>{
-  if(!endpoint||locked.current||!sender.trim()||!invite.trim())return;
+  if(!endpoint||locked.current||!sender.trim()||(needsInvite&&!invite.trim()))return;
+  const release=tryEmailOperation();if(!release){setStatus("Email imports are already running. Try again shortly.");return;}
   locked.current=true;setBusy(true);onBusyChange?.(true);setStatus("");
   try{
-   const result=await enrollEmailMailbox(endpoint,sender,invite);
-   if(alive.current){setEnrollment(result);setToken(result.token);setInvite("");setManual(false);}
+   const result=await enrollEmailMailbox(endpoint,sender,needsInvite?invite:"");
+   if(alive.current){setEnrollment(result);setToken(result.token);setInvite("");setNeedsInvite(false);setManual(false);}
    await persist(result.token,result);
-  }catch(e){if(alive.current)setStatus(e instanceof Error?e.message:"Could not create mailbox.");}
-  finally{locked.current=false;if(alive.current)setBusy(false);onBusyChange?.(false);}
+  }catch(e){if(alive.current){if(e instanceof Error&&e.message==="Invitation required by this server.")setNeedsInvite(true);setStatus(e instanceof Error?e.message:"Could not create mailbox.");}}
+  finally{release();locked.current=false;if(alive.current)setBusy(false);onBusyChange?.(false);}
  };
  const openVerification=async()=>{
   if(!enrollment)return;
@@ -113,6 +123,7 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
    {text:"Cancel",style:"cancel"},
    {text:"Delete",style:"destructive",onPress:()=>{void (async()=>{
     if(!endpoint||locked.current||!token.trim())return;
+    const release=tryEmailOperation();if(!release){setStatus("Email imports are already running. Try again shortly.");return;}
     locked.current=true;setBusy(true);onBusyChange?.(true);setStatus("");
     try{
      await createEmailImportClient(endpoint,token.trim()).revoke();
@@ -120,7 +131,7 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
      catch{if(alive.current)setStatus("Mailbox deleted on the server, but the device could not remove its stored key. Use Forget mailbox to retry.");}
     }
     catch(e){if(alive.current)setStatus(e instanceof Error?e.message:"Could not delete mailbox.");}
-    finally{locked.current=false;if(alive.current)setBusy(false);onBusyChange?.(false);}
+    finally{release();locked.current=false;if(alive.current)setBusy(false);onBusyChange?.(false);}
    })();}}
  ]);
  const fieldStyle={borderWidth:1,borderColor:colors.border,borderRadius:10,padding:12,color:colors.text};
@@ -133,8 +144,8 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
    {!inbox&&!enrollment&&!manual&&!needsReconnect&&<>
     <Text style={{color:colors.text,fontWeight:"700",fontSize:16}}>Create your import inbox</Text>
     <TextInput value={sender} onChangeText={setSender} editable={!busy} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="Your sending email address" placeholderTextColor={colors.secondaryText} style={fieldStyle}/>
-    <TextInput value={invite} onChangeText={setInvite} editable={!busy} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="Private beta invitation" placeholderTextColor={colors.secondaryText} style={fieldStyle}/>
-    <TouchableOpacity accessibilityRole="button" disabled={busy||!sender.trim()||!invite.trim()} onPress={()=>void create()} style={{...primaryStyle,opacity:busy||!sender.trim()||!invite.trim()?0.5:1}}>
+    {needsInvite&&<TextInput value={invite} onChangeText={setInvite} editable={!busy} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="Private beta invitation" placeholderTextColor={colors.secondaryText} style={fieldStyle}/>}
+    <TouchableOpacity accessibilityRole="button" disabled={busy||!sender.trim()||(needsInvite&&!invite.trim())} onPress={()=>void create()} style={{...primaryStyle,opacity:busy||!sender.trim()||(needsInvite&&!invite.trim())?0.5:1}}>
      {busy&&<ActivityIndicator color={colors.onAccent}/>}<Text style={{color:colors.onAccent,fontWeight:"600"}}>Create mailbox</Text>
     </TouchableOpacity>
     <TouchableOpacity disabled={busy} onPress={()=>setManual(true)}><Text style={{color:colors.accent}}>Connect an existing mailbox</Text></TouchableOpacity>
@@ -172,6 +183,10 @@ export function EmailImportPanel({onImported,onBusyChange}:{onImported?:()=>void
     <Text style={{color:colors.onAccent,fontWeight:"600"}}>{inbox?"Refresh inbox":enrollment?"Check verification":"Connect mailbox"}</Text>
    </TouchableOpacity>}
    {dynamic&&<View style={{gap:7}}><Text style={{color:colors.secondaryText,fontSize:12}}>{saved?"Your mailbox is saved securely on this device. Keep a private backup of your access key to connect another device or recover after reinstalling. Never send it by email.":"Your mailbox key is held in memory. Save it privately in your password manager before closing the app. Never send it by email."}</Text><TouchableOpacity disabled={busy} onPress={()=>setReveal(!reveal)}><Text style={{color:colors.accent}}>{reveal?"Hide private access key":"Show private access key"}</Text></TouchableOpacity>{reveal&&<Text selectable style={{color:colors.text}}>{token}</Text>}{inbox&&<TouchableOpacity disabled={busy} onPress={revoke}><Text style={{color:colors.accent}}>Delete mailbox</Text></TouchableOpacity>}</View>}
+   {inbox&&saved&&<View style={{flexDirection:"row",gap:12,alignItems:"center"}}>
+    <View style={{flex:1,gap:4}}><Text style={{color:colors.text,fontWeight:"600"}}>Automatically import PDFs</Text><Text style={{color:colors.secondaryText,fontSize:12}}>Import new scores when AriaScore opens or returns to the foreground, outside the reader.</Text></View>
+    <Switch accessibilityLabel="Automatically import PDFs" value={automatic} disabled={busy} onValueChange={value=>{void (async()=>{const release=tryEmailOperation();if(!release){setStatus("Email imports are already running. Try again shortly.");return;}locked.current=true;setBusy(true);try{await setAutomaticEmailImports(value);if(alive.current)setAutomatic(value);}catch{if(alive.current)setStatus("Could not save automatic import preference.");}finally{release();locked.current=false;if(alive.current)setBusy(false);}})();}}/>
+   </View>}
    {inbox&&<>
     <Text style={{color:colors.text,fontWeight:"700",fontSize:16}}>Pending imports ({inbox.files.length})</Text>
     {inbox.files.length===0&&<Text style={{color:colors.secondaryText}}>No pending PDFs. Send an attachment and refresh.</Text>}

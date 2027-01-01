@@ -12,6 +12,7 @@ let busy=false;
 export async function importEmailPdf(client:EmailImportClient,item:EmailImportItem){
   if(busy)throw new Error("Another email import is running.");
   busy=true;
+  let inserted=false;
   try{
     await deliverEmailImport(client,item,async(bytes,file)=>{
       if(!FS.cacheDirectory||!FS.documentDirectory)throw new Error("Device storage unavailable.");
@@ -38,10 +39,12 @@ export async function importEmailPdf(client:EmailImportClient,item:EmailImportIt
           const title=file.name.replace(/\.pdf$/i,"").trim()||"Email import";
           const now=new Date().toISOString();
           await tx.runAsync("INSERT INTO music(title,uri,original_filename,created_at,updated_at) VALUES (?,?,?,?,?)",title,dest,file.name,now,now);
+          inserted=true;
         });
         clearCachedCatalogue();
         requestAutomaticSync();
       }finally{await FS.deleteAsync(temp,{idempotent:true});}
     });
+    return inserted;
   }finally{busy=false;}
 }

@@ -20,11 +20,11 @@ export function validateEnrollment(input:unknown):EmailEnrollment {
   if(!e||typeof e.token!=="string"||!digest.test(e.token)||typeof e.address!=="string"||!alias.test(e.address)||typeof e.verificationAddress!=="string"||!verificationAlias.test(e.verificationAddress)||e.address.split("@")[1]!==e.verificationAddress.split("@")[1]||typeof e.expiresAt!=="string"||!Number.isFinite(Date.parse(e.expiresAt)))throw Error("Invalid mailbox enrollment response.");
   return e;
 }
-export async function enrollEmailMailbox(origin:string,sender:string,invite:string,request:typeof fetch=fetch){
+export async function enrollEmailMailbox(origin:string,sender:string,invite="",request:typeof fetch=fetch){
   const url=new URL(origin);
   if(url.protocol!=="https:"||url.username||url.password||url.pathname!=="/"||url.search||url.hash)throw Error("Invalid email import endpoint.");
-  const response=await request(url.origin+"/v1/enrollment",{method:"POST",redirect:"error",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({sender:sender.trim(),invite:invite.trim()})});
-  if(!response.ok)throw Error(response.status===403?"Invalid beta invitation.":response.status===429?"Mailbox enrollment is temporarily full.":response.status===400?"Enter a valid email address.":"Mailbox enrollment unavailable ("+response.status+").");
+  const response=await request(url.origin+"/v1/enrollment",{method:"POST",redirect:"error",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({sender:sender.trim(),...(invite.trim()?{invite:invite.trim()}:{})})});
+  if(!response.ok)throw Error(response.status===403?(invite.trim()?"Invalid beta invitation.":"Invitation required by this server."):response.status===429?"Mailbox enrollment is temporarily full.":response.status===400?"Enter a valid email address.":"Mailbox enrollment unavailable ("+response.status+").");
   return validateEnrollment(await response.json());
 }
 export function createEmailImportClient(origin:string,token:string,request:typeof fetch=fetch){

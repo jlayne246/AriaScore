@@ -39,6 +39,7 @@ import { MenuProvider } from 'react-native-popup-menu';
 import { RootStackParamList } from './types';
 import { useEffect, useState, useMemo } from 'react';
 import { runAutomaticSync, subscribeAutomaticSyncRequest } from "./src/services/cloud/drive/liveLibrary";
+import {runAutomaticEmailImports,subscribeEmailImportResults} from "./src/services/emailImport/automaticImport";
 import { subscribeInboxImports } from "./src/services/cloud/cloudActivity";
 import { initDB } from './utils/database';
 import { importPdfFromUri } from './utils/fileUtils';
@@ -104,6 +105,27 @@ function AppContent(){
     const [dbReady, setDbReady] = useState(false);
     useEffect(()=>subscribeInboxImports(count=>{if(Platform.OS==="android"&&AppState.currentState==="active")ToastAndroid.show(`${count} Inbox PDF${count===1?"":"s"} processed`,ToastAndroid.SHORT);}),[]);
     const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent();
+    useEffect(()=>subscribeEmailImportResults(result=>{
+      if(result.imported>0&&Platform.OS==="android"&&AppState.currentState==="active"&&navigationRef.getCurrentRoute()?.name!=="Reader")
+        ToastAndroid.show(`${result.imported} score${result.imported===1?"":"s"} imported`,ToastAndroid.SHORT);
+    }),[]);
+    useEffect(()=>{
+      if(!dbReady)return;
+      let alive=true, pending=true, running=false;
+      let retry:ReturnType<typeof setTimeout>|undefined;
+      const safe=()=>alive&&AppState.currentState==="active"&&navigationRef.isReady()&&["Dashboard","Library","Setlists","SetlistDetail","Settings"].includes(navigationRef.getCurrentRoute()?.name??"");
+      const tick=()=>{
+        if(!pending||running||!safe())return;
+        pending=false;running=true;
+        void runAutomaticEmailImports(safe).then(outcome=>{
+          if(outcome==="busy"&&alive){pending=true;if(retry===undefined)retry=setTimeout(()=>{retry=undefined;tick();},2000);}
+        }).catch(()=>{}).finally(()=>{running=false;});
+      };
+      const navigation=navigationRef.addListener("state",()=>{if(!safe())pending=true;else tick();});
+      const listener=AppState.addEventListener("change",state=>{if(state==="active"){pending=true;tick();}else pending=true;});
+      const first=setTimeout(tick,1500);
+      return()=>{alive=false;clearTimeout(first);if(retry!==undefined)clearTimeout(retry);navigation();listener.remove();};
+    },[dbReady]);
     useEffect(()=>{
       if(!dbReady)return;
       let alive=true;

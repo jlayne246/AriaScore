@@ -60,6 +60,7 @@ import {
 import MusicItemCard from "../components/MusicItemCard";
 import BulkCloudUploadModal from "../components/settings/BulkCloudUploadModal";
 import EmailImportModal from "../components/library/EmailImportModal";
+import {subscribeEmailImportResults} from "../src/services/emailImport/automaticImport";
 import {emailImportAvailable} from "../components/settings/EmailImportLabSection";
 import { subscribeCloudChanges, readCachedCloudView, refreshCloud, downloadCloudScore, removeScoreDownload, deleteCloudScoreEverywhere, resolveScoreIdentityDetails, publishLocalScore, chooseScoreVersion, type CloudView } from "../src/services/cloud/drive/liveLibrary";
 import { mergeCloudCatalogue, filterCloudAvailability, type CloudAvailability } from "../utils/library/cloudCatalogue";
@@ -282,7 +283,9 @@ const LibraryScreen = () => {
   useFocusEffect(
     useCallback(() => {
       void loadMusic();
-      return subscribeCloudChanges(()=>{void loadMusic();});
+      const offCloud=subscribeCloudChanges(()=>{void loadMusic();});
+      const offEmail=subscribeEmailImportResults(()=>{void loadMusic();});
+      return ()=>{offCloud();offEmail();};
     }, [loadMusic])
   );
 

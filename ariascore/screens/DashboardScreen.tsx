@@ -1,3 +1,4 @@
+import {subscribeEmailImportResults} from "../src/services/emailImport/automaticImport";
 import { AppAlert } from "../utils/appAlert";
 
 import React, {
@@ -224,8 +225,10 @@ const DashboardScreen = () => {
         false;
 
       void loadDashboard("focus");
+      const offEmail=subscribeEmailImportResults(()=>{void loadDashboard("focus");});
 
       return () => {
+        offEmail();
         // Invalidate any in-flight query.
         loadRequestRef.current += 1;
       };
