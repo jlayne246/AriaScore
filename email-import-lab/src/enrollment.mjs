@@ -4,16 +4,27 @@ const enc = new TextEncoder();
 const idPattern = /^[a-f0-9]{32}$/;
 const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/i;
 const MAX_BOXES=20, MAX_ENROLLMENTS_PER_DAY=10, MAX_DAILY_FILES=10;
+const MAX_PER_NETWORK=4,MAX_PER_SENDER=2;
 const randomHex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b=>b.toString(16).padStart(2,'0')).join('');
 export const digest = async s => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s))), b=>b.toString(16).padStart(2,'0')).join('');
 const stmt=(env,sql,...args)=>env.MAILBOX_DB.prepare(sql).bind(...args);
 const alias=(id,env)=>`import+${id}@${env.IMPORT_DOMAIN}`;
-const enabled=env=>env.SELF_SERVICE_ENABLED==='true' && !!env.MAILBOX_DB && typeof env.ENROLLMENT_INVITE==='string' && env.ENROLLMENT_INVITE.length>=24;
+const enabled=env=>env.SELF_SERVICE_ENABLED==='true' && !!env.MAILBOX_DB;
+const validSecret=s=>typeof s==='string'&&s.length>=24;
+const openMode=env=>env.OPEN_ENROLLMENT_ENABLED==='true';
+async function networkRateKey(request,env){
+  const ip=request.headers.get('CF-Connecting-IP');
+  if(!ip||ip.length>64||!/^[a-f0-9:.]+$/i.test(ip))return undefined;
+  // Keyed pseudonym; never store the raw connecting IP or expose the key.
+  const key=await crypto.subtle.importKey('raw',enc.encode(env.ENROLLMENT_RATE_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const signature=await crypto.subtle.sign('HMAC',key,enc.encode(ip.toLowerCase()));
+  return Array.from(new Uint8Array(signature),b=>b.toString(16).padStart(2,'0')).join('');
+}
 export const isDynamicRecipient=(value,env)=>{const addr=String(value||'').toLowerCase();return addr.endsWith('@'+env.IMPORT_DOMAIN)&&/^import\+(?:verify-)?[a-f0-9]{32}$/.test(addr.split('@')[0]);};
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const normalized=s=>typeof s==='string'?s.trim().toLowerCase():'';
 export async function enroll(request,env){
-  if(!enabled(env))return response({error:'Enrollment disabled'},503);
+  if(!enabled(env)||!(openMode(env)?validSecret(env.ENROLLMENT_RATE_SECRET):validSecret(env.ENROLLMENT_INVITE)))return response({error:'Enrollment disabled'},503);
   if(!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||''))return response({error:'JSON required'},415);
   // Read a small bounded request, including when Content-Length is absent.
   const reader=request.body?.getReader(); if(!reader)return response({error:'Invalid request'},400);
@@ -21,15 +32,30 @@ export async function enroll(request,env){
   for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>1024){await reader.cancel();return response({error:'Request too large'},413);}chunks.push(value);}
   const bytes=new Uint8Array(size);let off=0;for(const c of chunks){bytes.set(c,off);off+=c.length;}
   let payload;try{payload=JSON.parse(new TextDecoder().decode(bytes));}catch{return response({error:'Invalid request'},400);}
-  const invite=payload?.invite;
-  if(typeof invite!=='string'||invite.length>256)return response({error:'Invalid beta invitation'},403);
-  const [actual,expected]=await Promise.all([digest(invite),digest(env.ENROLLMENT_INVITE)]);
-  let diff=0;for(let i=0;i<actual.length;i++)diff|=actual.charCodeAt(i)^expected.charCodeAt(i);
-  if(diff!==0)return response({error:'Invalid beta invitation'},403);
+  const open=openMode(env);
+  if(!open){
+    const invite=payload?.invite;
+    if(typeof invite!=='string'||invite.length>256)return response({error:'Invalid beta invitation'},403);
+    const [actual,expected]=await Promise.all([digest(invite),digest(env.ENROLLMENT_INVITE)]);
+    let diff=0;for(let i=0;i<actual.length;i++)diff|=actual.charCodeAt(i)^expected.charCodeAt(i);
+    if(diff!==0)return response({error:'Invalid beta invitation'},403);
+  }
   const sender=normalized(payload?.sender);if(sender.length>254||!emailPattern.test(sender))return response({error:'Invalid sender'},400);
   const now=Date.now(),id=randomHex(16),token=randomHex(32),challenge=randomHex(16);
   // Single atomic statement enforces both limits under concurrent enrollment.
-  const result=await stmt(env,`INSERT INTO mailboxes(id,token_hash,sender,challenge_hash,created_at,expires_at)
+  let result;
+  if(open){
+    const network=await networkRateKey(request,env);
+    if(!network)return response({error:'Enrollment temporarily unavailable'},503);
+    // All limits share the same atomic insert. Pending challenges can expire;
+    // verified mailboxes do not require invitations. Existing legacy rows still count.
+    result=await stmt(env,`INSERT INTO mailboxes(id,token_hash,sender,challenge_hash,created_at,expires_at,enrollment_rate_key)
+      SELECT ?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM mailboxes WHERE revoked_at IS NULL AND (verified_at IS NOT NULL OR expires_at>?)) < ?
+      AND (SELECT COUNT(*) FROM mailboxes WHERE created_at>=?) < ?
+      AND (SELECT COUNT(*) FROM mailboxes WHERE enrollment_rate_key=? AND created_at>=?) < ?
+      AND (SELECT COUNT(*) FROM mailboxes WHERE sender=? AND created_at>=?) < ?
+      AND NOT EXISTS (SELECT 1 FROM mailboxes WHERE sender=? AND verified_at IS NULL AND revoked_at IS NULL AND expires_at>?)`,id,await digest(token),sender,await digest(challenge),now,now+30*60000,network,now,MAX_BOXES,now-DAY,MAX_ENROLLMENTS_PER_DAY,network,now-DAY,MAX_PER_NETWORK,sender,now-DAY,MAX_PER_SENDER,sender,now).run();
+  }else result=await stmt(env,`INSERT INTO mailboxes(id,token_hash,sender,challenge_hash,created_at,expires_at)
     SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM mailboxes WHERE revoked_at IS NULL AND (verified_at IS NOT NULL OR expires_at>?)) < ?
     AND (SELECT COUNT(*) FROM mailboxes WHERE created_at>=?) < ?`,id,await digest(token),sender,await digest(challenge),now,now+30*60000,now,MAX_BOXES,now-DAY,MAX_ENROLLMENTS_PER_DAY).run();
   if(!result.meta.changes)return response({error:'Enrollment temporarily full'},429);
@@ -103,6 +129,7 @@ export async function revoke(box,env){
 export async function cleanupEnrollment(env){
   if(!env.MAILBOX_DB)return;
   await stmt(env,'DELETE FROM mailboxes WHERE created_at<? AND ((verified_at IS NULL AND expires_at<?) OR revoked_at IS NOT NULL)',Date.now()-DAY,Date.now()).run();
+  if(openMode(env))await stmt(env,'UPDATE mailboxes SET enrollment_rate_key=NULL WHERE enrollment_rate_key IS NOT NULL AND created_at<?',Date.now()-DAY).run();
 }
 // Avoid MIME decoding large messages addressed to unknown or inactive aliases.
 export async function candidate(message,env){

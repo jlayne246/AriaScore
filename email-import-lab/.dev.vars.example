@@ -1,2 +1,5 @@
 # Use the provision script to generate disposable mailbox configuration; never commit real values.
 LAB_MAILBOXES=[]
+
+# For local open-enrollment testing only; configure a different secret on the live Worker.
+# ENROLLMENT_RATE_SECRET=replace-with-random-server-only-secret
